@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261127-106';
+var APP_BUILD = '20261127-107';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -4206,10 +4206,10 @@ var APP_BUILD = '20261127-106';
             <div class="flex flex-wrap border-b border-green-200 mb-0" id="settingsTabNav">
                 <button onclick="switchSettingsTab('item-files')" id="stab-btn-item-files"
                     class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-b-white border-green-200 bg-white text-green-800 mr-1">📦 Item Files</button>
-                <button onclick="switchSettingsTab('manuring-prog')" id="stab-btn-manuring-prog"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1">🌿 Manuring Program</button>
-                <button onclick="switchSettingsTab('maint-prog')" id="stab-btn-maint-prog"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1">🔧 Maintenance Program</button>
+                <a href="../budget/index.html"
+                    class="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1 inline-flex items-center gap-1 no-underline" style="text-decoration:none;">🌿 Manuring Program ↗</a>
+                <a href="../budget/index.html"
+                    class="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1 inline-flex items-center gap-1 no-underline" style="text-decoration:none;">🔧 Maintenance Program ↗</a>
                 <button onclick="switchSettingsTab('chem-limits')" id="stab-btn-chem-limits"
                     class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800">🧪 Chemical Usage Limits</button>
             </div>
@@ -4310,164 +4310,18 @@ var APP_BUILD = '20261127-106';
 
             <!-- ── Tab 3: Manuring Program ── -->
             <div id="stab-manuring-prog" class="stab-panel hidden pt-6">
-
-                <!-- Panel A: Rounds list (default) -->
-                <div id="mrListPanel">
-                    <div class="bg-white p-6 rounded-xl shadow">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                            <h3 class="text-xl font-bold">Manuring Rounds</h3>
-                            <button onclick="showAddManuringPanel(false)" class="btn btn-primary">➕ Add Manuring Round</button>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full text-sm">
-                                <thead class="bg-green-100 text-green-800">
-                                    <tr>
-                                        <th class="px-3 py-2 text-left">Round</th>
-                                        <th class="px-3 py-2 text-left">Fertilizer</th>
-                                        <th class="px-3 py-2 text-left">Target Period</th>
-                                        <th class="px-3 py-2 text-center">Active</th>
-                                        <th class="px-3 py-2 text-left">Blocks Involved</th>
-                                        <th class="px-3 py-2 text-right">Budgeted Fertilizer Needed</th>
-                                        <th class="px-3 py-2 text-left">Notes</th>
-                                        <th class="px-3 py-2 text-left">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="manuringRoundsBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
+                <div class="bg-white p-8 rounded-xl shadow text-center text-gray-500">
+                    <p class="text-lg">🌿 Manuring Program has moved to the <strong class="text-green-800">Budgeted Program</strong> module.</p>
+                    <a href="../budget/index.html" class="inline-block mt-4 px-5 py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-lg text-sm no-underline" style="text-decoration:none;">Open Budgeted Program →</a>
                 </div>
-
-                <!-- Panel B: Add / Edit form (hidden by default) -->
-                <div id="mrFormPanel" class="hidden">
-                    <div class="bg-white p-6 rounded-xl shadow" style="max-width:680px;">
-                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-                            <button onclick="cancelEditRound()" style="padding:6px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">← Back</button>
-                            <h3 class="text-xl font-bold" id="mrFormTitle">Add Manuring Round</h3>
-                        </div>
-                        <p class="text-sm text-green-700 mb-4">Define manuring rounds. When fertilizer stock is issued (Out), the user links it to a round + block.</p>
-                        <form id="manuringForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Round Name</label>
-                                <input id="mrName" type="text" placeholder="e.g. Round 1 - 2026" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Fertilizer</label>
-                                <select id="mrFertilizer" class="w-full border border-green-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-green-600">
-                                    <option value="">-- Select Fertilizer --</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">kg per Palm</label>
-                                <input id="mrKgPerPalm" type="number" min="0" step="0.01" placeholder="e.g. 2" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                                <p class="text-xs text-green-700 mt-1 italic">Budget = (Blocks' Palms × kg/palm) ÷ Qty/Package. Set Qty/Package in Item Files.</p>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Target Period <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                <input id="mrTargetPeriod" type="month" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div class="md:col-span-2">
-                                <div class="flex items-center justify-between mb-2">
-                                    <label class="block text-sm font-semibold">Blocks Involved <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="mrSelectAllBlocks(true)" class="text-xs bg-green-100 hover:bg-green-200 text-green-800 font-semibold px-3 py-1 rounded">✔ Select All</button>
-                                        <button type="button" onclick="mrSelectAllBlocks(false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-3 py-1 rounded">✖ Clear All</button>
-                                    </div>
-                                </div>
-                                <div id="mrBlocksGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 border border-green-200 rounded-lg p-3 bg-green-50">
-                                    <p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estates &amp; Blocks first.</p>
-                                </div>
-                                <p class="text-xs text-green-700 mt-1 italic">If no blocks are selected, budget uses all registered blocks.</p>
-                            </div>
-                            <div class="md:col-span-2">
-                                <label class="block text-sm font-semibold mb-1">Notes</label>
-                                <textarea id="mrNotes" rows="2" placeholder="e.g. Apply pre-rainy season" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"></textarea>
-                            </div>
-                            <div class="md:col-span-2 flex gap-3">
-                                <button id="mrSubmitBtn" type="button" onclick="saveManuringRound()" class="btn btn-primary">Save Round</button>
-                                <button id="mrCancelBtn" type="button" class="hidden" style="display:none!important"></button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-
             </div>
 
             <!-- ── Tab 4: Maintenance Program ── -->
             <div id="stab-maint-prog" class="stab-panel hidden pt-6">
-
-                <!-- Panel A: Rounds list (default) -->
-                <div id="fmListPanel">
-                    <div class="bg-white p-6 rounded-xl shadow">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                            <h3 class="text-xl font-bold">Maintenance Rounds</h3>
-                            <button onclick="showAddMaintPanel(false)" class="btn btn-primary">➕ Add Maintenance Round</button>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full text-sm">
-                                <thead class="bg-green-100 text-green-800">
-                                    <tr>
-                                        <th class="px-3 py-2 text-left">Round Name</th>
-                                        <th class="px-3 py-2 text-left">Type of Maintenance</th>
-                                        <th class="px-3 py-2 text-left">Target Period</th>
-                                        <th class="px-3 py-2 text-center">Active</th>
-                                        <th class="px-3 py-2 text-left">Blocks Involved</th>
-                                        <th class="px-3 py-2 text-left">Notes</th>
-                                        <th class="px-3 py-2 text-left">Date Created</th>
-                                        <th class="px-3 py-2 text-left">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="fmRoundsBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
+                <div class="bg-white p-8 rounded-xl shadow text-center text-gray-500">
+                    <p class="text-lg">🔧 Maintenance Program has moved to the <strong class="text-green-800">Budgeted Program</strong> module.</p>
+                    <a href="../budget/index.html" class="inline-block mt-4 px-5 py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-lg text-sm no-underline" style="text-decoration:none;">Open Budgeted Program →</a>
                 </div>
-
-                <!-- Panel B: Add / Edit form (hidden by default) -->
-                <div id="fmFormPanel" class="hidden">
-                    <div class="bg-white p-6 rounded-xl shadow" style="max-width:680px;">
-                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-                            <button onclick="cancelEditFieldMaintRound()" style="padding:6px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">← Back</button>
-                            <h3 class="text-xl font-bold" id="fmFormTitle">Add Maintenance Round</h3>
-                        </div>
-                        <p class="text-sm text-green-700 mb-4">Define maintenance rounds for field activities. Each round specifies the blocks involved and relevant notes.</p>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Round Name <span class="text-red-500">*</span></label>
-                                <input id="fmName" type="text" placeholder="e.g. Weeding Round 1 - 2026" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Type of Maintenance</label>
-                                <input id="fmMaintType" type="text" placeholder="e.g. Spraying, Weeding, Pruning" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Target Period <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                <input id="fmTargetPeriod" type="month" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Notes</label>
-                                <textarea id="fmNotes" rows="2" placeholder="e.g. Mechanical weeding along main road" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"></textarea>
-                            </div>
-                            <div class="md:col-span-2">
-                                <div class="flex items-center justify-between mb-2">
-                                    <label class="block text-sm font-semibold">Blocks Involved <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="fmSelectAllBlocks(true)" class="text-xs bg-green-100 hover:bg-green-200 text-green-800 font-semibold px-3 py-1 rounded">✔ Select All</button>
-                                        <button type="button" onclick="fmSelectAllBlocks(false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-3 py-1 rounded">✖ Clear All</button>
-                                    </div>
-                                </div>
-                                <div id="fmBlocksGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 border border-green-200 rounded-lg p-3 bg-green-50">
-                                    <p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estates &amp; Blocks first.</p>
-                                </div>
-                            </div>
-                            <div class="md:col-span-2 flex gap-3">
-                                <button id="fmSubmitBtn" type="button" onclick="saveFieldMaintRound()" class="btn btn-primary">Save Round</button>
-                                <button id="fmCancelBtn" type="button" onclick="cancelEditFieldMaintRound()" class="hidden" style="display:none!important"></button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
             <!-- ── Tab 5: Chemical Usage Limits ── -->
