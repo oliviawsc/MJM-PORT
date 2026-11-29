@@ -12822,6 +12822,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!_s || _s.via !== 'intranet') {
             localStorage.removeItem(AUTH_KEYS.session);
             try { await supabaseClient.auth.signOut(); } catch (e) {}
+            document.getElementById('pre-auth-hide')?.remove();
             document.getElementById('authOverlay').style.display = 'flex';
             return;
         }
