@@ -863,7 +863,7 @@
             }else{
                 table='port_manuring_rounds';
                 const matched=r._matchedItem;
-                row={id,estate:activeEstate,name:r.name,fertilizerItemId:matched?matched.id:null,fertilizerName:matched?matched.name:(r.fertilizerName||''),unit:matched?(matched.unit||')':'',kgPerUnit:matched?(parseFloat(matched.qtyPerUnit)||0):0,kgPerPalm:r.kgPerPalm||0,targetPeriod:r.targetPeriod||'',notes:r.section||'',blocks:[],active:true};
+                row={id,estate:activeEstate,name:r.name,fertilizerItemId:matched?matched.id:null,fertilizerName:matched?matched.name:(r.fertilizerName||''),unit:matched?(matched.unit||''):'',kgPerUnit:matched?(parseFloat(matched.qtyPerUnit)||0):0,kgPerPalm:r.kgPerPalm||0,targetPeriod:r.targetPeriod||'',notes:r.section||'',blocks:[],active:true};
             }
             const{error}=await sb.from(table).insert([row]);
             if(error)errors++;else inserted++;
