@@ -36,7 +36,7 @@
         .who .name { font-size: 13px; font-weight: 600; color: #0F172A; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 
         /* ── layout ── */
-        .content { max-width: 1200px; margin: 0 auto; padding: 28px 16px 48px; display: grid; grid-template-columns: 260px 1fr; gap: 24px; align-items: start; }
+        .content { max-width: 1200px; margin: 0 auto; padding: 28px 16px 48px; display: grid; grid-template-columns: 1fr 260px; gap: 24px; align-items: start; }
         @media (max-width: 860px) { .content { grid-template-columns: 1fr; } }
 
         /* ── drop zone card (left column) ── */
@@ -158,32 +158,7 @@
 
 <div class="content" id="mainContent">
 
-    <!-- ════ LEFT: Drop zone ════ -->
-    <div class="drop-card">
-        <h4>Autofill from PDF</h4>
-
-        <div id="dropZone" class="drop-zone" onclick="document.getElementById('pdfInput').click()">
-            <p class="drop-zone-title">Drag &amp; Drop</p>
-            <p class="drop-zone-sub">Files for autofill</p>
-            <div class="drop-zone-hint">Program Baja · Penyelenggaraan</div>
-        </div>
-        <input type="file" id="pdfInput" accept=".pdf" style="display:none" onchange="handlePdfFile(this.files[0])">
-
-        <div id="parseSpinner" style="display:none;" class="parse-detecting">
-            <div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 0 6px;"></div>
-            Reading PDF…
-        </div>
-        <div id="parseStatus" class="parse-detecting" style="display:none;"></div>
-        <div id="parseError"  class="parse-error"    style="display:none;"></div>
-
-        <div style="margin-top:18px;font-size:12px;color:#CBD5E1;line-height:1.6;">
-            <p style="margin:0 0 4px;font-weight:600;color:#94A3B8;">Supported PDFs</p>
-            <p style="margin:0;">🌿 Program Baja (Manuring)</p>
-            <p style="margin:0;">🔧 Program Penyelenggaraan (Maintenance)</p>
-        </div>
-    </div>
-
-    <!-- ════ RIGHT: Main content ════ -->
+    <!-- ════ LEFT: Main content ════ -->
     <div class="main-col">
 
         <div id="noEstateMsg" class="no-estate" style="display:none;">⚠️ Please select an estate above to manage the budgeted programs.</div>
@@ -367,6 +342,32 @@
         </div>
 
     </div><!-- /.main-col -->
+
+    <!-- ════ RIGHT: Drop zone ════ -->
+    <div class="drop-card">
+        <h4>Autofill from PDF</h4>
+
+        <div id="dropZone" class="drop-zone" onclick="document.getElementById('pdfInput').click()">
+            <p class="drop-zone-title">Drag &amp; Drop</p>
+            <p class="drop-zone-sub">Files for autofill</p>
+            <div class="drop-zone-hint">Manuring · Maintenance</div>
+        </div>
+        <input type="file" id="pdfInput" accept=".pdf" style="display:none" onchange="handlePdfFile(this.files[0])">
+
+        <div id="parseSpinner" style="display:none;" class="parse-detecting">
+            <div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 0 6px;"></div>
+            Reading PDF…
+        </div>
+        <div id="parseStatus" class="parse-detecting" style="display:none;"></div>
+        <div id="parseError"  class="parse-error"    style="display:none;"></div>
+
+        <div style="margin-top:18px;font-size:12px;color:#CBD5E1;line-height:1.6;">
+            <p style="margin:0 0 4px;font-weight:600;color:#94A3B8;">Supported PDFs</p>
+            <p style="margin:0;">🌿 Manuring Program</p>
+            <p style="margin:0;">🔧 Maintenance Program</p>
+        </div>
+    </div>
+
 </div><!-- /.content -->
 
 <script>
