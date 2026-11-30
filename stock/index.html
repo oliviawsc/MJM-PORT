@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-108';
+var APP_BUILD = '20261130-109';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -5361,7 +5361,8 @@ function saveItem() {
     const qtyPerUnit   = parseFloat(document.getElementById('itemQtyPerUnit').value) || 0;
     const threshold    = parseFloat(document.getElementById('itemThreshold').value) || 0;
     // Read the default qty unit radio — if no package unit set, always fall back to 'base'
-    const rawDefault   = document.querySelector('input[name="itemDefaultUnit"]:checked')?.value || 'base';
+    var _checkedUnit = document.querySelector('input[name="itemDefaultUnit"]:checked');
+    const rawDefault   = (_checkedUnit && _checkedUnit.value) || 'base';
     const defaultQtyUnit = (packageUnit && rawDefault === 'package') ? 'package' : 'base';
 
     if (!name)     { alert('Please enter an Item Name.'); return; }
@@ -11546,7 +11547,7 @@ function bootApp(session) {
         else if (_module === 'carlos') navigateToSection('carlos');
         else if (_module === 'weighbridge') navigateToSection('weighbridge');
         const _url = new URL(window.location.href);
-        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t'].forEach((k) => _url.searchParams.delete(k));
+        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t', '_lr'].forEach((k) => _url.searchParams.delete(k));
         history.replaceState(null, '', _url.pathname + _url.search + _url.hash);
     }
 }
@@ -11661,8 +11662,8 @@ function applyNavPermissions(session) {
     if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ) ? 'flex' : 'none';
 
     // Show/hide admin-only nav items (setup pages now consolidated in Settings)
-    document.getElementById('navUserAdmin')?.classList.toggle('hidden', !isSuperAdmin);
-    document.getElementById('navSettings')?.classList.toggle('hidden', !isSuperAdmin);
+    var _navUA = document.getElementById('navUserAdmin'); if (_navUA) _navUA.classList.toggle('hidden', !isSuperAdmin);
+    var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin);
     document.getElementById('navManuring').classList.toggle('hidden', !isSuperAdmin);
     document.getElementById('navFieldmaint').classList.toggle('hidden', !isSuperAdmin);
 
@@ -12817,6 +12818,40 @@ async function saveEditUser() {
 // silently failed (an uncaught async throw, an unresolved await, etc.).
 // Force-reveal the app layout when a valid intranet session is cached, or
 // show the auth overlay so the user can re-open from MJM Intranet.
+// Blank-page watchdog: fires 300 ms after DOMContentLoaded so it catches boot
+// failures regardless of how long the page takes to fully load. If the page is
+// still blank (neither appLayout nor authOverlay visible) it reloads with a
+// fresh cache-busting URL the first time, then force-reveals on the second.
+// Skip during the SSO sign-in flow (?gw_token=…) which legitimately takes >300 ms.
+document.addEventListener('DOMContentLoaded', function () {
+    setTimeout(function () {
+        if (window.location.search.indexOf('gw_token=') !== -1) return;
+        var _al = document.getElementById('appLayout');
+        var _ao = document.getElementById('authOverlay');
+        if (_al && getComputedStyle(_al).display !== 'none') return;
+        if (_ao && getComputedStyle(_ao).display !== 'none') return;
+        // Page is blank — reload once with a fresh URL to bypass all caches.
+        var _hasLR = window.location.search.indexOf('_lr=') !== -1;
+        if (!_hasLR) {
+            try {
+                var _u = new URL(window.location.href);
+                _u.searchParams.set('_lr', '1');
+                _u.searchParams.set('_t', Date.now());
+                window.location.replace(_u.pathname + _u.search + (window.location.hash || ''));
+            } catch (_e) { window.location.reload(); }
+            return;
+        }
+        // Already reloaded — force-reveal directly.
+        var _pa = document.getElementById('pre-auth-hide');   if (_pa) _pa.remove();
+        var _pm = document.getElementById('pre-mobile-hide'); if (_pm) _pm.remove();
+        try {
+            var _s2 = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s2 && _s2.via === 'intranet' && _al) { _al.classList.remove('hidden'); return; }
+        } catch (_e2) {}
+        if (_ao) _ao.style.display = 'flex';
+    }, 300);
+});
+
 window.addEventListener('load', function () {
     setTimeout(function () {
         var _layout  = document.getElementById('appLayout');
@@ -12824,7 +12859,7 @@ window.addEventListener('load', function () {
         var _layoutVisible  = _layout  && getComputedStyle(_layout).display  !== 'none';
         var _overlayVisible = _overlay && getComputedStyle(_overlay).display !== 'none';
         if (_layoutVisible || _overlayVisible) return; // something is already showing — OK
-        console.warn('[last-resort] page still blank after 1.5 s; recovering');
+        console.warn('[last-resort] page still blank after 500 ms; recovering');
         var _preAuth   = document.getElementById('pre-auth-hide');
         var _preMobile = document.getElementById('pre-mobile-hide');
         if (_preAuth)   _preAuth.remove();
@@ -12832,15 +12867,12 @@ window.addEventListener('load', function () {
         try {
             var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
             if (_s && _s.via === 'intranet' && _layout) {
-                // Valid session — reveal the layout so the user sees the app even if
-                // boot initialisation was incomplete.
                 _layout.classList.remove('hidden');
                 return;
             }
         } catch (_e) {}
-        // No valid session — show the auth overlay so the user can sign in again.
         if (_overlay) _overlay.style.display = 'flex';
-    }, 1500);
+    }, 500);
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -12874,7 +12906,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!_s || _s.via !== 'intranet') {
             localStorage.removeItem(AUTH_KEYS.session);
             try { await supabaseClient.auth.signOut(); } catch (e) {}
-            document.getElementById('pre-auth-hide')?.remove();
+            var _pah0 = document.getElementById('pre-auth-hide'); if (_pah0) _pah0.remove();
             document.getElementById('authOverlay').style.display = 'flex';
             return;
         }
@@ -12892,7 +12924,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // the layout visible rather than covering it with the sign-in screen.
             const _al = document.getElementById('appLayout');
             if (!_al || _al.classList.contains('hidden')) {
-                document.getElementById('pre-auth-hide')?.remove();
+                var _pah1 = document.getElementById('pre-auth-hide'); if (_pah1) _pah1.remove();
                 const _ao = document.getElementById('authOverlay');
                 if (_ao) _ao.style.display = 'flex';
                 return;
