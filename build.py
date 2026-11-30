@@ -38,11 +38,15 @@ for m in MODULES:
         1
     )
 
-    # 3. Insert section seed AFTER the APP_BUILD IIFE closing `})();` so it overrides
-    #    any stale opp_pending_nav that the IIFE may have written to sessionStorage.
+    # 3. After the APP_BUILD IIFE closing `})();`:
+    #    a) Re-seed sessionStorage (overrides any opp_pending_nav the IIFE wrote)
+    #    b) Clear opp_pending_nav from localStorage so the post-bootApp _pnavApply
+    #       block (which runs at 50ms/300ms/1000ms/3000ms/5000ms) finds nothing and
+    #       cannot override the section back to 'home'.
+    clear_pnav = "try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}"
     content = content.replace(
         "    } catch (_pne) {}\n})();\n(function () {\n    try {\n        var raw = localStorage.getItem('opp_auth_session');",
-        f"    }} catch (_pne) {{}}\n}})();\n{seed}\n(function () {{\n    try {{\n        var raw = localStorage.getItem('opp_auth_session');",
+        f"    }} catch (_pne) {{}}\n}})();\n{seed}\n{clear_pnav}\n(function () {{\n    try {{\n        var raw = localStorage.getItem('opp_auth_session');",
         1
     )
 

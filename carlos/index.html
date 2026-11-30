@@ -1212,6 +1212,7 @@ var APP_BUILD = '20261130-114';
     } catch (_pne) {}
 })();
 try { sessionStorage.setItem('opp_active_section', 'carlos'); } catch(e) {}
+try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
 (function () {
     try {
         var raw = localStorage.getItem('opp_auth_session');
