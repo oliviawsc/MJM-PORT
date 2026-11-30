@@ -473,9 +473,13 @@
             const c = currentCompany();
             if (c) currentLocation(c, locationsOf(c));
             if (canOpen(liveSession, wantM)) {
-                // Seed sessionStorage so the stock app restores to the right section immediately.
+                // Seed sessionStorage AND localStorage so the stock app restores to the right section.
+                // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
                 var _d2s = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
-                if (_d2s[wantMod]) { try { sessionStorage.setItem('opp_active_section', _d2s[wantMod]); } catch(_e) {} }
+                if (_d2s[wantMod]) {
+                    try { sessionStorage.setItem('opp_active_section', _d2s[wantMod]); } catch(_e) {}
+                    try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _d2s[wantMod], ts: Date.now()})); } catch(_e) {}
+                }
                 return location.replace(appLinkFresh(wantMod));
             }
         }
@@ -516,10 +520,14 @@
             var u = new URL(href, location.href);
             u.searchParams.set('_t', Date.now());
             var dest = u.pathname + u.search;
-            // Seed sessionStorage so the stock app restores to the right section.
+            // Seed sessionStorage AND localStorage so the stock app restores to the right section.
+            // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
             var _m2s = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
             var _ps = _m2s[tile.dataset.module];
-            if (_ps) { try { sessionStorage.setItem('opp_active_section', _ps); } catch(_e) {} }
+            if (_ps) {
+                try { sessionStorage.setItem('opp_active_section', _ps); } catch(_e) {}
+                try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _ps, ts: Date.now()})); } catch(_e) {}
+            }
             clearP.then(function () { window.location.href = dest; }).catch(function () { window.location.href = dest; });
         }, true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');

@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-113';
+var APP_BUILD = '20261130-114';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -1187,6 +1187,9 @@ var APP_BUILD = '20261130-113';
     // Version-change guard: compare the running build against the last stored
     // build. If they differ the page is stale (service worker served old cache);
     // bounce through a cache-busting URL so the network-fresh version loads.
+    // Before redirecting, copy any pending portal nav from localStorage to sessionStorage
+    // so it survives the redirect (sessionStorage is preserved across same-origin navigations
+    // but may be isolated; localStorage is always preserved).
     try {
         var stored = localStorage.getItem('opp_app_build');
         if (stored && stored !== APP_BUILD && !_vr) {
@@ -1197,6 +1200,15 @@ var APP_BUILD = '20261130-113';
         }
         localStorage.setItem('opp_app_build', APP_BUILD);
     } catch (_e) {}
+    // Apply pending portal navigation (set by the portal before navigating here).
+    // This seeds sessionStorage so the section-restore in bootApp() activates the right section.
+    // Using localStorage (not sessionStorage) means it survives any in-page redirects above.
+    try {
+        var _pn = JSON.parse(localStorage.getItem('opp_pending_nav') || 'null');
+        if (_pn && _pn.section && (Date.now() - (_pn.ts || 0)) < 15000) {
+            sessionStorage.setItem('opp_active_section', _pn.section);
+        }
+    } catch (_pne) {}
 })();
 (function () {
     try {
@@ -11323,7 +11335,7 @@ function bootApp(session) {
         // (lines ~11540) sees the correct section and doesn't redirect to home.
         {
             var _portalEarly = new URLSearchParams(window.location.search).get('module');
-            var _portalEarlyMap = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home' };
+            var _portalEarlyMap = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
             if (_portalEarly && _portalEarlyMap[_portalEarly]) {
                 sessionStorage.setItem('opp_active_section', _portalEarlyMap[_portalEarly]);
             }
@@ -13028,6 +13040,42 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return;
             }
         }
+        // Portal deep link: re-force section from opp_pending_nav (set by portal before navigation).
+        // This runs synchronously right after bootApp and again at several async checkpoints to
+        // counteract any post-boot async operation that might reset sections back to home.
+        (function() {
+            try {
+                var _pnav = JSON.parse(localStorage.getItem('opp_pending_nav') || 'null');
+                if (!_pnav || !_pnav.section || (Date.now() - (_pnav.ts || 0)) >= 15000) return;
+                var _pnavSid = _pnav.section;
+                // Don't interfere with rainfall — handled by navigateToFirstRainfallSection
+                if (_pnavSid === 'rainfall') { try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} return; }
+                function _pnavApply() {
+                    var _cur = document.querySelector('.page-section.active');
+                    if (_cur && _cur.id === _pnavSid) return; // already correct
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _el = document.getElementById(_pnavSid);
+                    if (_el) {
+                        _el.classList.add('active');
+                        var _ap = document.getElementById('appLayout');
+                        if (_ap) _ap.classList.toggle('home-mode', _pnavSid === 'home');
+                        document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                        var _nb = document.querySelector('.nav-item[data-target="' + _pnavSid + '"]');
+                        if (_nb) _nb.classList.add('active');
+                        try { sessionStorage.setItem('opp_active_section', _pnavSid); } catch(e) {}
+                    }
+                }
+                _pnavApply();                        // synchronous: right after bootApp
+                setTimeout(_pnavApply, 50);          // after microtasks
+                setTimeout(_pnavApply, 300);         // after fast async (Supabase getSession)
+                setTimeout(_pnavApply, 1000);        // after medium async
+                setTimeout(_pnavApply, 3000);        // after slow async
+                setTimeout(function() {
+                    _pnavApply();
+                    try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} // cleanup after last attempt
+                }, 5000);
+            } catch(_pnavErr) {}
+        })();
         // Do NOT return — always do the Supabase check below to catch
         // permission changes made by an admin while this user was logged in.
     }
