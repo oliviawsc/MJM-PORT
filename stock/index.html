@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-112';
+var APP_BUILD = '20261130-113';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -11553,8 +11553,12 @@ function bootApp(session) {
     {
         // Guard: if the currently-active section is inaccessible to this user,
         // navigate to their first accessible section instead.
+        // Skip when arriving from the portal (?module=X) — the portal already
+        // verified access before deep-linking here, and skipping the guard
+        // prevents it from redirecting away from the portal-requested section.
+        const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));
         const activeSection = document.querySelector('.page-section.active');
-        if (activeSection && session.role !== 'superadmin') {
+        if (!_guardSkipForPortal && activeSection && session.role !== 'superadmin') {
             const sectionAccess = activeSection.id === 'useradmin'
                 ? 'none'
                 : getSectionAccess(session, activeSection.id);
@@ -11622,14 +11626,19 @@ function bootApp(session) {
             // Safety fallback: re-apply after any async post-boot operations.
             // Uses a closure to capture _portalTarget value.
             (function(t) {
-                setTimeout(function() {
+                function _reapply() {
                     document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
                     var _sf = document.getElementById(t);
                     if (_sf) _sf.classList.add('active');
                     sessionStorage.setItem('opp_active_section', t);
                     var _lf = document.getElementById('appLayout');
                     if (_lf) _lf.classList.toggle('home-mode', t === 'home');
-                }, 0);
+                    document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                    var _nb = document.querySelector('.nav-item[data-target="' + t + '"]');
+                    if (_nb) _nb.classList.add('active');
+                }
+                setTimeout(_reapply, 0);    // after current sync task
+                setTimeout(_reapply, 1500); // after Supabase async callbacks
             })(_portalTarget);
         } else if (_module === 'rainfall') {
             navigateToFirstRainfallSection();
