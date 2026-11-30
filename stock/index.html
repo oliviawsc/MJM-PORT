@@ -11317,20 +11317,37 @@ function bootApp(session) {
         } catch(e0) {}
         var _companies = Array.isArray(session.companies) ? session.companies : [];
         var _co = _companies.find(function(c) { return c.id === _coId; });
-        if (!_co || _co.id === session.company_id) return;
+        if (!_co) return;
+        var _est = session.company_estates && session.company_estates[_co.id];
+        var _newEstates = (Array.isArray(_est) && _est.length) ? _est : [_co.name];
+        // Skip full switch only when company is already active AND estates are populated.
+        // If estates are missing (portal's applyCompany has no [company.name] fallback),
+        // fall through so the [company.name] fallback below always fills them in.
+        if (_co.id === session.company_id && Array.isArray(session.estates) && session.estates.length > 0) return;
         var _acc = session.company_access && session.company_access[_co.id];
         if (_acc && session.role !== 'superadmin') { session.role = _acc.role; session.permissions = _acc.permissions; }
-        var _est = session.company_estates && session.company_estates[_co.id];
-        // Always reset estates on company switch. Mirror estate/index.html setEstates():
-        // when no company_estates configured, fall back to [company.name] so the picker
-        // is never empty and queries always filter to the right company's data.
-        session.estates = (Array.isArray(_est) && _est.length) ? _est : [_co.name];
-        session.estate = '';
+        // Always ensure estates are non-empty: use configured locations or fall back
+        // to the company name so the picker is never empty and queries always filter
+        // to the right company's data.
+        session.estates = _newEstates;
+        if (!_newEstates.includes(session.estate)) session.estate = '';
         session.company_id = _co.id;
         session.company_name = _co.name;
         saveSession(session);
         try { localStorage.setItem('port_company_id', _co.id); localStorage.setItem('port_company', _co.name); } catch(e2) {}
     })();
+
+    // Belt-and-suspenders: if no gw_company_id was in the URL but the session has a
+    // company with no estates (portal's applyCompany has no [company.name] fallback),
+    // infer the estate list now so the app never lands on the blank "Select an Estate" state.
+    if (!Array.isArray(session.estates) || !session.estates.length) {
+        var _bsCo = session.company_id && (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
+        if (_bsCo) {
+            var _bsEst = session.company_estates && session.company_estates[_bsCo.id];
+            session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
+            saveSession(session);
+        }
+    }
 
     // Remove the pre-auth flash-prevention style (no longer needed once booted)
     const _preAuthHide = document.getElementById('pre-auth-hide');
