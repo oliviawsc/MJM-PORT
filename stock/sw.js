@@ -1,4 +1,7 @@
-const CACHE = 'opp-v2';
+// Bump CACHE name whenever a deploy needs to clear all cached assets.
+// The activate handler deletes every older-named cache so stale files
+// are never served after an update.
+const CACHE = 'opp-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -22,9 +25,33 @@ self.addEventListener('fetch', e => {
     // Only intercept GET requests.
     if (request.method !== 'GET') return;
 
-    // Network-first with cache fallback:
-    // — Online  : fetch from network, store a fresh copy in cache, return response.
-    // — Offline : network fails, return whatever we have cached.
+    // HTML page navigations: bypass the browser HTTP cache (cache: 'no-store')
+    // so the latest HTML is always fetched from the network.  The app is a large
+    // single-file page that changes with every deploy; serving a stale cached
+    // version causes blank-page bugs because old JavaScript runs against new
+    // session data.  Fall back to the cache only when the network is unavailable.
+    if (request.mode === 'navigate') {
+        e.respondWith(
+            fetch(new Request(request, { cache: 'no-store' }))
+                .then(res => {
+                    if (res && res.ok) {
+                        caches.open(CACHE).then(c => c.put(request, res.clone()));
+                    }
+                    return res;
+                })
+                .catch(() =>
+                    caches.match(request).then(hit =>
+                        hit ||
+                        caches.match(new URL('./index.html', self.location.href)) ||
+                        caches.match(new URL('./', self.location.href))
+                    )
+                )
+        );
+        return;
+    }
+
+    // All other GET requests (assets, API calls to non-Supabase hosts, etc.):
+    // network-first with cache fallback for offline resilience.
     e.respondWith(
         fetch(request)
             .then(res => {
@@ -34,15 +61,7 @@ self.addEventListener('fetch', e => {
                 return res;
             })
             .catch(() =>
-                caches.match(request).then(hit => {
-                    if (hit) return hit;
-                    // For page navigations with no specific cache entry,
-                    // fall back to the app shell (index.html).
-                    if (request.mode === 'navigate') {
-                        return caches.match(new URL('./index.html', self.location.href))
-                            || caches.match(new URL('./', self.location.href));
-                    }
-                })
+                caches.match(request).then(hit => hit || undefined)
             )
     );
 });
