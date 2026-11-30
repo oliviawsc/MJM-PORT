@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-109';
+var APP_BUILD = '20261130-110';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -1239,6 +1239,52 @@ var APP_BUILD = '20261130-109';
             document.head.appendChild(st);
         }
     } catch (e) {}
+})();
+</script>
+<script>
+/* Independent blank-page watchdog — lives in its own <script> tag so a
+   syntax or runtime error in the main script cannot prevent it running.
+   Pure ES5; no arrow functions, no const/let, no optional chaining. */
+(function () {
+    function _doWatch() {
+        if (window.location.search.indexOf('gw_token=') !== -1) return;
+        var _al = document.getElementById('appLayout');
+        var _ao = document.getElementById('authOverlay');
+        var _alVis = false, _aoVis = false;
+        try {
+            _alVis = _al && !_al.classList.contains('hidden') &&
+                     window.getComputedStyle(_al).display !== 'none';
+            _aoVis = _ao && window.getComputedStyle(_ao).display !== 'none';
+        } catch (_ce) {}
+        if (_alVis || _aoVis) return;
+        var _hasLR = window.location.search.indexOf('_lr=') !== -1;
+        if (!_hasLR) {
+            try {
+                var _u = new URL(window.location.href);
+                _u.searchParams.set('_lr', '1');
+                _u.searchParams.set('_t', Date.now());
+                window.location.replace(_u.pathname + _u.search + (window.location.hash || ''));
+            } catch (_ue) { window.location.reload(); }
+            return;
+        }
+        var _pa = document.getElementById('pre-auth-hide');
+        var _pm = document.getElementById('pre-mobile-hide');
+        if (_pa) _pa.remove();
+        if (_pm) _pm.remove();
+        try {
+            var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s && _s.via === 'intranet' && _al) {
+                _al.classList.remove('hidden');
+                return;
+            }
+        } catch (_se) {}
+        if (_ao) _ao.style.display = 'flex';
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(_doWatch, 600); });
+    } else {
+        setTimeout(_doWatch, 600);
+    }
 })();
 </script>
 <!-- ================================================================
@@ -4752,10 +4798,10 @@ function save(key, data) {
 const SYNC_QUEUE_KEY = 'opp_sync_queue';
 
 function _loadSyncQueue() {
-    try { return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; } catch (_e) { return []; }
 }
 function _saveSyncQueue(q) {
-    try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch {}
+    try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch (_e) {}
 }
 
 function _queueSync(key, estate) {
@@ -4792,7 +4838,7 @@ async function drainSyncQueue() {
             for (const entry of current) {
                 const estateKey = `${entry.key}::${entry.estate}`;
                 let data;
-                try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch { data = []; }
+                try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch (_e) { data = []; }
                 const ok = await _executeSyncForEstate(entry.key, entry.estate, data);
                 if (!ok) remaining.push(entry);
             }
@@ -10818,9 +10864,9 @@ function buildRoleOptions(selectedValue) {
 
 // ── Helpers ────────────────────────────────────────────────────────
 // Local cache only — instant render while Supabase request is pending.
-function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch { return []; } }
+function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch (_e) { return []; } }
 function saveUsersCache(u)   { localStorage.setItem(AUTH_KEYS.users, JSON.stringify(u)); }
-function loadSession()       { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.session)) || null; } catch { return null; } }
+function loadSession()       { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.session)) || null; } catch (_e) { return null; } }
 function saveSession(s)      { localStorage.setItem(AUTH_KEYS.session, JSON.stringify(s)); }
 function clearSession()      { localStorage.removeItem(AUTH_KEYS.session); }
 
