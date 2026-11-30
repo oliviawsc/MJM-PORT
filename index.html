@@ -250,7 +250,10 @@
             if (m.module === 'workers' && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
             return u.toString();
         }
-        if (!(m && m.href)) u.searchParams.set('module', module);
+        // Always pass ?module= for standalone stock-app pages (mgmtreport, ffbrecord, etc.)
+        // so their permission guard is bypassed and the correct section is auto-activated.
+        if (!(m && m.href) || ['report','ffbrecord','rainfall','carlos','weighbridge'].includes(module))
+            u.searchParams.set('module', module);
         Object.keys(ctx).forEach((k) => u.searchParams.set(k, ctx[k]));
         return u.pathname + u.search;
     }
