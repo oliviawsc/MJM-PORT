@@ -29,7 +29,12 @@
     <style>
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html{scroll-behavior:smooth}
-        body{font-family:'Inter',ui-sans-serif,system-ui,sans-serif;background:#F8FAFC;color:#0F172A;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+        body{font-family:'Inter',ui-sans-serif,system-ui,sans-serif;background:#F6F8FB;color:#0F172A;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+        /* Portal-matching ambient background — fixed layer behind all content */
+        #appBg{position:fixed;inset:0;z-index:-1;background:#F6F8FB;overflow:hidden;pointer-events:none}
+        #appBg::before,#appBg::after{content:'';position:absolute;border-radius:50%;filter:blur(90px);opacity:.55}
+        #appBg::before{width:60vw;height:60vw;left:-18vw;top:-22vw;background:#BBF7D0}
+        #appBg::after{width:55vw;height:55vw;right:-20vw;bottom:-25vw;background:#BAE6FD}
 
         /* Layout */
         #appLayout{display:none;flex-direction:column;min-height:100vh}
@@ -198,8 +203,17 @@
         .dark #hamburgerBtn span{background:rgba(255,255,255,0.75)}
 
         /* Top header bar */
-        #topHeaderBar{display:flex;align-items:center;justify-content:space-between;padding:0 32px;height:56px;flex-shrink:0;background:#fff;border-bottom:1px solid #E5E7EB;position:fixed;top:0;left:0;right:0;z-index:90;box-shadow:0 1px 4px rgba(0,0,0,.04)}
+        #topHeaderBar{display:flex;align-items:center;justify-content:space-between;padding:0 32px;height:56px;flex-shrink:0;background:linear-gradient(90deg,rgba(224,242,254,.85),rgba(240,253,244,.85));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(226,232,240,.8);position:fixed;top:0;left:0;right:0;z-index:90}
         .dark #topHeaderBar{background:#16162A;border-color:#252540}
+        /* User info widget — exact match of estate info .who */
+        #headerWho{display:flex;align-items:center;gap:12px}
+        #headerWho .hw-me{text-align:right;line-height:1.25;min-width:0}
+        #headerWho .hw-me b{display:block;font-size:14px;font-weight:500;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #headerWho .hw-me small{display:block;font-size:12px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #headerWho .hw-avatar{width:32px;height:32px;border-radius:50%;background:#E2E8F0;color:#0F172A;display:grid;place-items:center;font-size:14px;font-weight:600;flex-shrink:0;overflow:hidden}
+        #headerWho .hw-logout{width:36px;height:36px;border-radius:10px;border:0;background:transparent;color:#64748B;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+        #headerWho .hw-logout:hover{background:rgba(241,245,249,.9);color:#0F172A}
+        #headerWho .hw-logout svg{width:20px;height:20px}
 
         /* Summary card */
         .summary-card{transition:transform .15s,box-shadow .15s}
@@ -367,9 +381,8 @@
         body.estate-mobile #topHeaderBar > div:nth-child(2) { flex: 0 0 0 !important; width: 0 !important; overflow: hidden !important; }
         /* Right: always keeps its natural width; never gets squeezed */
         body.estate-mobile #topHeaderBar > div:last-child { flex: 0 0 auto !important; flex-shrink: 0 !important; }
-        /* Hide avatar name + role text — saves ~120 px so the estate name gets more room */
-        body.estate-mobile #avatarName,
-        body.estate-mobile #avatarRole { display: none !important; }
+        /* Hide avatar name + email text — saves ~120 px so the estate name gets more room */
+        body.estate-mobile #headerWho .hw-me { display: none !important; }
         /* Estate select width is driven by JS (resizeTopEstateSelect); just ensure no overflow */
         /* Avatar dropdown: fixed so it always sits within the viewport, regardless of flex layout */
         body.estate-mobile #avatarDropdown {
@@ -1076,9 +1089,84 @@
     #ledgerTable tr.ledger-row-balance td { font-weight:800; background:#F1F8F2; }
     #ledgerTable tr.ledger-row-balance.ledger-group-alt td { background:#EAF5EB; }
     #ledgerTable tr.ledger-closing-row td { border-bottom:2px solid #A5D6A7; }
+    /* Top-bar company/location pickers (matches portal style) */
+    .top-co-pick { position: relative; }
+    .top-co-btn { height: 34px; padding: 0 28px 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; background: #fff; font-family: Inter,sans-serif; font-size: 13px; font-weight: 600; color: #0F172A; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; position: relative; }
+    .top-es-btn { padding-left: 28px; }
+    .top-es-btn::before { content: ''; position: absolute; left: 10px; top: 10px; width: 8px; height: 8px; border: 2px solid #64748B; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+    .top-co-btn::after { content: ''; position: absolute; right: 10px; top: 12px; width: 7px; height: 7px; border-right: 2px solid #64748B; border-bottom: 2px solid #64748B; transform: rotate(45deg); }
+    .top-co-menu { display: none; position: absolute; left: 0; top: 40px; min-width: 100%; width: max-content; max-width: 60vw; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,23,42,.16); padding: 6px; z-index: 400; }
+    .top-co-menu.open { display: block; }
+    .top-co-menu button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 12px; border-radius: 8px; font-family: Inter,sans-serif; font-size: 13px; color: #0F172A; cursor: pointer; white-space: nowrap; }
+    .top-co-menu button:hover { background: #F1F5F9; }
+    .top-co-menu button.on { font-weight: 700; color: #14532D; }
+    .top-co-menu button.on::before { content: '\2713\00a0'; color: #16A34A; }
+    .top-co-menu button:not(.on)::before { content: ''; display: inline-block; width: 16px; }
+    /* ── Weighbridge Module ── */
+    .wb-filter-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px;}
+    .wb-filter-label{font-size:12px;font-weight:600;color:#475569;text-transform:uppercase;letter-spacing:.04em;}
+    .wb-btn{display:inline-flex;align-items:center;gap:7px;padding:0 16px;height:36px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;}
+    .wb-btn-primary{background:#4338CA;color:#fff;}
+    .wb-btn-primary:hover{background:#3730A3;}
+    .wb-btn-ghost{background:transparent;border:1px solid #E2E8F0;color:#475569;}
+    .wb-btn-load{background:#F1F5F9;border:1px solid #E2E8F0;color:#0F172A;}
+    .wb-table-wrap{overflow-x:auto;border-radius:10px;border:1px solid #E2E8F0;}
+    .wb-table{width:100%;border-collapse:collapse;min-width:820px;font-variant-numeric:tabular-nums;}
+    .wb-table thead{background:#F8FAFC;}
+    .wb-table th{padding:10px 14px;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;text-align:left;border-bottom:2px solid #E2E8F0;}
+    .wb-table th.wb-th-est{color:#1E40AF;background:#EFF6FF;}
+    .wb-table th.wb-th-mill{color:#7C3AED;background:#F5F3FF;}
+    .wb-table th.wb-th-var{color:#15803D;background:#F0FDF4;}
+    .wb-table td{padding:11px 14px;font-size:13px;border-bottom:1px solid #E2E8F0;color:#0F172A;vertical-align:middle;}
+    .wb-table tr.wb-data-row:last-child td{border-bottom:none;}
+    .wb-table tr.wb-data-row:hover td{background:#EEF2FF;}
+    .wb-est-col{color:#1E40AF;font-weight:600;}
+    .wb-mill-col{color:#7C3AED;font-weight:600;}
+    .wb-tag{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;}
+    .wb-tag-pos{background:#DCFCE7;color:#15803D;}
+    .wb-tag-neg{background:#FEE2E2;color:#B91C1C;}
+    .wb-tag-warn{background:#FEF08A;color:#854D0E;border:1px solid #FACC15;}
+    .wb-tag-blue{background:#BFDBFE;color:#1D4ED8;font-weight:700;}
+    .wb-row-warn td{background:#FEFCE8!important;}
+    .wb-summary-row td{background:#EEF2FF;font-weight:700;border-top:2px solid #C7D2FE;}
+    .wb-summary-warn td{background:#DBEAFE!important;border-top-color:#93C5FD!important;}
+    .wb-row-actions{display:flex;gap:6px;justify-content:center;}
+    .wb-icon-btn{width:28px;height:28px;border-radius:6px;border:1px solid #E2E8F0;background:transparent;color:#475569;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:13px;padding:0;}
+    .wb-icon-btn:hover{background:#F1F5F9;}
+    .wb-sub-header{display:flex;align-items:center;gap:14px;margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid #E2E8F0;}
+    .wb-form-card{background:#fff;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;margin-bottom:16px;}
+    .wb-form-section{padding:18px 20px;border-bottom:1px solid #E2E8F0;}
+    .wb-form-section:last-child{border-bottom:none;}
+    .wb-col-header{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:8px;font-size:13px;font-weight:700;margin-bottom:14px;}
+    .wb-col-est{background:#EFF6FF;color:#1E40AF;}
+    .wb-col-mill{background:#F5F3FF;color:#7C3AED;}
+    .wb-col-calc{background:#F0FDF4;color:#15803D;}
+    .wb-form-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;}
+    @media(max-width:680px){.wb-form-row{grid-template-columns:1fr;}}
+    .wb-form-group{display:flex;flex-direction:column;gap:5px;}
+    .wb-form-label{font-size:11.5px;font-weight:600;color:#475569;text-transform:uppercase;letter-spacing:.04em;}
+    .wb-form-input{height:38px;padding:0 11px;border:1px solid #E2E8F0;border-radius:8px;background:#fff;color:#0F172A;font-size:13px;font-family:Inter,sans-serif;outline:none;width:100%;}
+    .wb-form-input:focus{border-color:#4338CA;box-shadow:0 0 0 2px rgba(67,56,202,.12);}
+    .wb-calc-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+    .wb-calc-field{border-radius:8px;padding:9px 13px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;min-height:38px;display:flex;align-items:center;border:1px solid #86EFAC;background:#F0FDF4;color:#15803D;}
+    .wb-calc-field.wb-neg{background:#FEF2F2;border-color:#FCA5A5;color:#B91C1C;}
+    .wb-calc-field.wb-pos{background:#F0FDF4;border-color:#86EFAC;color:#15803D;}
+    .wb-calc-field.wb-zero{background:#F8FAFC;border-color:#E2E8F0;color:#475569;}
+    .wb-actions-bar{display:flex;gap:10px;justify-content:flex-end;padding:16px 20px;background:#F8FAFC;border-top:1px solid #E2E8F0;}
+    .wb-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;}
+    .wb-legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:#475569;}
+    .wb-legend-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+    /* Stone Weighbridge */
+    .sw-po-block{margin-bottom:24px;}
+    .sw-po-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px 12px 0 0;padding:13px 16px;border-bottom:none;}
+    .sw-tbl-wrap{overflow-x:auto;border:1px solid #FDE68A;border-top:none;border-radius:0 0 12px 12px;}
+    .sw-tbl-wrap .wb-table th{font-size:11px;}
+    .sw-col-del{color:#0F766E;font-weight:600;}
+    @media(max-width:680px){.sw-po-header{flex-direction:column;}.sw-entry-grid{grid-template-columns:1fr!important;}}
     </style>
 </head>
 <body>
+<div id="appBg"></div>
 <!-- Pre-auth flash prevention: hide the login overlay immediately (synchronous,
      runs before any element is painted) if a valid session is cached in
      sessionStorage. The overlay is restored on logout or if Supabase rejects
@@ -1086,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261126-66';
+var APP_BUILD = '20261130-114';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -1099,6 +1187,9 @@ var APP_BUILD = '20261126-66';
     // Version-change guard: compare the running build against the last stored
     // build. If they differ the page is stale (service worker served old cache);
     // bounce through a cache-busting URL so the network-fresh version loads.
+    // Before redirecting, copy any pending portal nav from localStorage to sessionStorage
+    // so it survives the redirect (sessionStorage is preserved across same-origin navigations
+    // but may be isolated; localStorage is always preserved).
     try {
         var stored = localStorage.getItem('opp_app_build');
         if (stored && stored !== APP_BUILD && !_vr) {
@@ -1109,6 +1200,15 @@ var APP_BUILD = '20261126-66';
         }
         localStorage.setItem('opp_app_build', APP_BUILD);
     } catch (_e) {}
+    // Apply pending portal navigation (set by the portal before navigating here).
+    // This seeds sessionStorage so the section-restore in bootApp() activates the right section.
+    // Using localStorage (not sessionStorage) means it survives any in-page redirects above.
+    try {
+        var _pn = JSON.parse(localStorage.getItem('opp_pending_nav') || 'null');
+        if (_pn && _pn.section && (Date.now() - (_pn.ts || 0)) < 15000) {
+            sessionStorage.setItem('opp_active_section', _pn.section);
+        }
+    } catch (_pne) {}
 })();
 (function () {
     try {
@@ -1151,6 +1251,52 @@ var APP_BUILD = '20261126-66';
             document.head.appendChild(st);
         }
     } catch (e) {}
+})();
+</script>
+<script>
+/* Independent blank-page watchdog — lives in its own <script> tag so a
+   syntax or runtime error in the main script cannot prevent it running.
+   Pure ES5; no arrow functions, no const/let, no optional chaining. */
+(function () {
+    function _doWatch() {
+        if (window.location.search.indexOf('gw_token=') !== -1) return;
+        var _al = document.getElementById('appLayout');
+        var _ao = document.getElementById('authOverlay');
+        var _alVis = false, _aoVis = false;
+        try {
+            _alVis = _al && !_al.classList.contains('hidden') &&
+                     window.getComputedStyle(_al).display !== 'none';
+            _aoVis = _ao && window.getComputedStyle(_ao).display !== 'none';
+        } catch (_ce) {}
+        if (_alVis || _aoVis) return;
+        var _hasLR = window.location.search.indexOf('_lr=') !== -1;
+        if (!_hasLR) {
+            try {
+                var _u = new URL(window.location.href);
+                _u.searchParams.set('_lr', '1');
+                _u.searchParams.set('_t', Date.now());
+                window.location.replace(_u.pathname + _u.search + (window.location.hash || ''));
+            } catch (_ue) { window.location.reload(); }
+            return;
+        }
+        var _pa = document.getElementById('pre-auth-hide');
+        var _pm = document.getElementById('pre-mobile-hide');
+        if (_pa) _pa.remove();
+        if (_pm) _pm.remove();
+        try {
+            var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s && _s.via === 'intranet' && _al) {
+                _al.classList.remove('hidden');
+                return;
+            }
+        } catch (_se) {}
+        if (_ao) _ao.style.display = 'flex';
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(_doWatch, 600); });
+    } else {
+        setTimeout(_doWatch, 600);
+    }
 })();
 </script>
 <!-- ================================================================
@@ -1225,7 +1371,7 @@ var APP_BUILD = '20261126-66';
                     Sign in to the Intranet and open the Plantation Operation icon.
                 </p>
                 <p id="loginError" class="hidden"></p>
-                <a id="loginBtn" href="https://mjmelon.github.io/MJM-Intranet/" style="display:flex;align-items:center;justify-content:center;text-decoration:none;">
+                <a id="loginBtn" href="https://mjm.opispro.com/" style="display:flex;align-items:center;justify-content:center;text-decoration:none;">
                     <span id="loginBtnText">Go to MJM Intranet</span>
                 </a>
             </div>
@@ -1311,6 +1457,8 @@ var APP_BUILD = '20261126-66';
             <!-- Management Report is opened from the Plantation Operation portal (../), not from inside Stock -->
             <p class="sb-section" style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,0.42);padding:8px 8px 3px;">Cases</p>
             <button data-target="carlos" class="nav-item" onclick="navigateToSection('carlos')"><span class="nav-icon">&#128269;</span><span class="sb-label">Carlos</span></button>
+            <p class="sb-section" style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,0.42);padding:8px 8px 3px;">Weighbridge</p>
+            <button data-target="weighbridge" class="nav-item" onclick="navigateToSection('weighbridge')"><span class="nav-icon">&#9878;&#65039;</span><span class="sb-label">Weighbridge</span></button>
             <p class="sb-section" style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,0.42);padding:8px 8px 3px;">Admin</p>
             <button data-target="settings" id="navSettings" class="nav-item hidden">
                 <span class="nav-icon">&#9881;&#65039;</span><span class="sb-label" data-i18n="sb_lbl_settings">Settings</span>
@@ -1362,7 +1510,7 @@ var APP_BUILD = '20261126-66';
         <div id="topHeaderBar">
             <!-- Left: home button + collapse toggle + estate name pill -->
             <div style="flex:1;display:flex;align-items:center;gap:10px;">
-                <button id="topHomeBtn" onclick="['home','rainfall','ffbrecord','mgmtreport','carlos'].includes(sessionStorage.getItem('opp_active_section'))?location.href='../':navigateToSection('home')" title="Home"
+                <button id="topHomeBtn" onclick="['home','rainfall','ffbrecord','mgmtreport','carlos','weighbridge'].includes(sessionStorage.getItem('opp_active_section'))?location.href='../':navigateToSection('home')" title="Home"
                     style="display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;flex-shrink:0;transition:background .13s;"
                     onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -1374,9 +1522,19 @@ var APP_BUILD = '20261126-66';
                 <button id="mobileTopHomeBtn" onclick="navToSection('estate_hub')" class="mobile-home-btn" aria-label="Home">
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9.75L12 3l9 6.75V21a1 1 0 01-1 1H5a1 1 0 01-1-1V9.75z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 22V12h6v10"/></svg>
                 </button>
-                <select id="topEstateLabel"
-                    onchange="document.getElementById('sidebarEstate').value=this.value;document.getElementById('sidebarEstateVisible').value=this.value;onSidebarEstateChange();resizeTopEstateSelect(this);"
-                    style="font-size:13px;font-weight:600;color:#1B5E20;background:#E8F5E9;padding:5px 14px;border-radius:99px;border:1px solid #A5D6A7;white-space:nowrap;outline:none;cursor:pointer;font-family:Inter,sans-serif;display:none;">
+                <!-- Company picker (portal style) -->
+                <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+                    <button type="button" class="top-co-btn" id="topCompanyBtn" aria-haspopup="listbox"></button>
+                    <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+                </div>
+                <!-- Location picker (portal style) -->
+                <div class="top-co-pick" id="topEstatePick" style="display:none;">
+                    <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn" aria-haspopup="listbox" title="Location"></button>
+                    <div class="top-co-menu" id="topEstateMenu" role="listbox"></div>
+                </div>
+                <!-- Hidden SELECT kept for existing JS data-binding (topEstateLabel.value) -->
+                <select id="topEstateLabel" style="display:none;"
+                    onchange="document.getElementById('sidebarEstate').value=this.value;document.getElementById('sidebarEstateVisible').value=this.value;onSidebarEstateChange();resizeTopEstateSelect(this);">
                     <option value="">— Select Estate —</option>
                 </select>
             </div>
@@ -1391,32 +1549,15 @@ var APP_BUILD = '20261126-66';
                     <button id="topLangMS" onclick="setLang('ms')"
                         style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#F0FDF4;color:#2E7D32;transition:background .13s;">BM</button>
                 </div>
-                <button id="avatarBtn" onclick="toggleAvatarDropdown(event)"
-                    style="display:flex;align-items:center;gap:9px;padding:5px 10px 5px 6px;border-radius:99px;border:1px solid #D1FAE5;background:#F0FDF4;cursor:pointer;font-family:Inter,sans-serif;transition:background .13s;"
-                    onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
-                    <div id="avatarCircle" style="width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#2E7D32,#43A047);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0;">?</div>
-                    <div style="text-align:left;line-height:1.25;">
-                        <div id="avatarName" style="font-size:12.5px;font-weight:600;color:#0F172A;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis;">—</div>
-                        <div id="avatarRole" style="font-size:10.5px;color:#2E7D32;font-weight:500;text-transform:capitalize;">—</div>
+                <div id="headerWho">
+                    <div class="hw-me">
+                        <b id="avatarName">—</b>
+                        <small id="avatarEmail">—</small>
                     </div>
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style="color:#94A3B8;flex-shrink:0;"><path d="M2 4l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-                <!-- Dropdown -->
-                <div id="avatarDropdown" style="display:none;position:absolute;top:calc(100% + 8px);right:0;min-width:192px;background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.10);z-index:999;overflow:hidden;">
-                    <div style="padding:12px 14px;border-bottom:1px solid #F1F5F9;background:#F8FAFC;">
-                        <div id="dropdownUserName" style="font-size:13px;font-weight:700;color:#0F172A;">—</div>
-                        <div id="dropdownUserEmail" style="font-size:11px;color:#64748B;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">—</div>
-                    </div>
-                    <div style="padding:6px;">
-                        <button onclick="closeAvatarDropdown();showUserProfile()" style="width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border:none;background:transparent;font-size:13px;font-weight:500;color:#374151;cursor:pointer;font-family:Inter,sans-serif;text-align:left;" onmouseover="this.style.background='#F3F4F6'" onmouseout="this.style.background='transparent'">
-                            <span>&#128100;</span> <span data-i18n="avatar_my_profile">My Profile</span>
-                        </button>
-                        <!-- Change Password removed: passwords are managed in MJM Intranet -->
-                        <div style="height:1px;background:#F1F5F9;margin:4px 0;"></div>
-                        <button onclick="closeAvatarDropdown();logoutUser()" style="width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border:none;background:transparent;font-size:13px;font-weight:500;color:#DC2626;cursor:pointer;font-family:Inter,sans-serif;text-align:left;" onmouseover="this.style.background='#FEF2F2'" onmouseout="this.style.background='transparent'">
-                            <span>&#128682;</span> <span data-i18n="avatar_log_out">Log Out</span>
-                        </button>
-                    </div>
+                    <div id="avatarCircle" class="hw-avatar">?</div>
+                    <button class="hw-logout" onclick="logoutUser()" title="Log out" aria-label="Log out">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    </button>
                 </div>
             </div>
         </div>
@@ -1828,58 +1969,75 @@ var APP_BUILD = '20261126-66';
                     <h2 id="estateHubGreetName" style="font-size:28px;font-weight:800;color:#0F172A;letter-spacing:-.3px;font-family:Inter,sans-serif;">—</h2>
                 </div>
 
-                <!-- Module cards -->
-                <div style="padding:0 16px;display:flex;flex-direction:column;gap:14px;">
+                <!-- Two main cards: Stock & Rainfall -->
+                <div style="padding:0 16px;display:grid;grid-template-columns:1fr 1fr;gap:14px;">
 
-                    <!-- 2×2 grid: Baja, Kimia, Anak Sawit, Peralatan -->
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                    <!-- Stock -->
+                    <button id="estateHubStockCard" class="estate-card" onclick="navToSection('estate_stock_hub')" style="padding:28px 12px;">
+                        <div style="width:56px;height:56px;border-radius:18px;background:linear-gradient(135deg,#16a34a,#166534);display:flex;align-items:center;justify-content:center;margin-bottom:12px;box-shadow:0 4px 16px rgba(22,163,74,.28);">
+                            <span style="font-size:30px;">&#128230;</span>
+                        </div>
+                        <div style="font-size:16px;font-weight:800;color:#0F172A;" data-i18n="hub_stok">Stok</div>
+                    </button>
 
-                        <!-- Baja -->
-                        <button id="estateHubFertCard" class="estate-card" onclick="navToEstateCategory('Fertilizer')" style="padding:22px 12px;">
-                            <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#16a34a,#166534);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(22,163,74,.25);">
-                                <span style="font-size:28px;">&#127807;</span>
-                            </div>
-                            <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="cat_fertilizer">Baja</div>
-                        </button>
-
-                        <!-- Kimia -->
-                        <button id="estateHubChemCard" class="estate-card" onclick="navToEstateCategory('Chemical')" style="padding:22px 12px;">
-                            <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(37,99,235,.25);">
-                                <span style="font-size:28px;">&#9879;&#65039;</span>
-                            </div>
-                            <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="cat_chemical">Racun</div>
-                        </button>
-
-                        <!-- Anak Sawit -->
-                        <button id="estateHubOPSCard" class="estate-card" onclick="navToEstateCategory('Oil Palm Seedling')" style="padding:22px 12px;">
-                            <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#d97706,#b45309);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(217,119,6,.25);">
-                                <span style="font-size:28px;">&#127807;</span>
-                            </div>
-                            <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="hub_anak_sawit">Anak Sawit</div>
-                        </button>
-
-
-                        <!-- Peralatan / Tools -->
-                        <button id="estateHubToolsCard" class="estate-card" onclick="navToSection('tools_mobile_cat')" style="padding:22px 12px;">
-                            <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#7c3aed,#5b21b6);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(124,58,237,.25);">
-                                <span style="font-size:28px;">&#128295;</span>
-                            </div>
-                            <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="hub_peralatan">Peralatan</div>
-                        </button>
-
-                        <!-- Hujan -->
-                        <button id="estateHubRainfallCard" class="estate-card" onclick="navigateToSection('mobile_rainfall')" style="padding:22px 12px;">
-                            <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#0ea5e9,#0284c7);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(14,165,233,.25);">
-                                <span style="font-size:28px;">&#127783;&#65039;</span>
-                            </div>
-                            <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="mobile_rf_header_short">Hujan</div>
-                        </button>
-
-                    </div>
+                    <!-- Hujan / Rainfall -->
+                    <button id="estateHubRainfallCard" class="estate-card" onclick="navToSection('mobile_rainfall')" style="padding:28px 12px;">
+                        <div style="width:56px;height:56px;border-radius:18px;background:linear-gradient(135deg,#0ea5e9,#0369a1);display:flex;align-items:center;justify-content:center;margin-bottom:12px;box-shadow:0 4px 16px rgba(14,165,233,.28);">
+                            <span style="font-size:30px;">&#127783;&#65039;</span>
+                        </div>
+                        <div style="font-size:16px;font-weight:800;color:#0F172A;" data-i18n="hub_hujan">Hujan</div>
+                    </button>
 
                 </div>
 
 
+            </div>
+        </section>
+
+        <!-- ============ STOCK SUB-HUB ============ -->
+        <section id="estate_stock_hub" class="page-section">
+            <div style="min-height:100vh;background:linear-gradient(160deg,#F0FDF4 0%,#E8F5E9 40%,#F8FAFC 100%);padding-bottom:48px;">
+                <!-- Header -->
+                <div style="background:#fff;border-bottom:1px solid #E2E8F0;padding:12px 20px;display:flex;align-items:center;justify-content:center;position:sticky;top:0;z-index:10;">
+                    <button onclick="navToSection('estate_hub')" style="position:absolute;left:16px;background:none;border:none;cursor:pointer;font-size:26px;color:#374151;line-height:1;padding:0 8px;-webkit-tap-highlight-color:transparent;">&#8249;</button>
+                    <h2 style="font-size:17px;font-weight:800;color:#0F172A;font-family:Inter,sans-serif;margin:0;text-align:center;">&#128230; Stok</h2>
+                </div>
+                <!-- 2×2 category cards -->
+                <div style="padding:20px 16px;display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+
+                    <!-- Baja -->
+                    <button id="estateStockHubFertCard" class="estate-card" onclick="navToEstateCategory('Fertilizer')" style="padding:22px 12px;">
+                        <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#16a34a,#166534);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(22,163,74,.25);">
+                            <span style="font-size:28px;">&#127807;</span>
+                        </div>
+                        <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="cat_fertilizer">Baja</div>
+                    </button>
+
+                    <!-- Kimia -->
+                    <button id="estateStockHubChemCard" class="estate-card" onclick="navToEstateCategory('Chemical')" style="padding:22px 12px;">
+                        <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(37,99,235,.25);">
+                            <span style="font-size:28px;">&#9879;&#65039;</span>
+                        </div>
+                        <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="cat_chemical">Racun</div>
+                    </button>
+
+                    <!-- Anak Sawit -->
+                    <button id="estateStockHubOPSCard" class="estate-card" onclick="navToEstateCategory('Oil Palm Seedling')" style="padding:22px 12px;">
+                        <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#d97706,#b45309);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(217,119,6,.25);">
+                            <span style="font-size:28px;">&#127807;</span>
+                        </div>
+                        <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="hub_anak_sawit">Anak Sawit</div>
+                    </button>
+
+                    <!-- Peralatan / Tools -->
+                    <button id="estateStockHubToolsCard" class="estate-card" onclick="navToSection('tools_mobile_cat')" style="padding:22px 12px;">
+                        <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#7c3aed,#5b21b6);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(124,58,237,.25);">
+                            <span style="font-size:28px;">&#128295;</span>
+                        </div>
+                        <div style="font-size:15px;font-weight:700;color:#0F172A;" data-i18n="hub_peralatan">Peralatan</div>
+                    </button>
+
+                </div>
             </div>
         </section>
 
@@ -3031,7 +3189,10 @@ var APP_BUILD = '20261126-66';
             <div style="min-height:100vh;background:#F8FAFC;padding-bottom:80px;">
                 <!-- Header -->
                 <div style="background:#fff;border-bottom:1px solid #E2E8F0;padding:12px 20px;display:flex;align-items:center;justify-content:center;position:sticky;top:0;z-index:10;">
-                    <button id="mobileRfBackBtn" onclick="showMobileRainfallCardGrid()" style="display:none;position:absolute;left:16px;background:none;border:none;cursor:pointer;font-size:24px;color:#374151;font-family:Inter,sans-serif;line-height:1;padding:0 8px;">&#8249;</button>
+                    <!-- Back to hub (shown on card grid) -->
+                    <button id="mobileRfHubBackBtn" onclick="navToSection('estate_hub')" style="position:absolute;left:16px;background:none;border:none;cursor:pointer;font-size:26px;color:#374151;font-family:Inter,sans-serif;line-height:1;padding:0 8px;-webkit-tap-highlight-color:transparent;">&#8249;</button>
+                    <!-- Back to card grid (shown inside sub-panes) -->
+                    <button id="mobileRfBackBtn" onclick="showMobileRainfallCardGrid()" style="display:none;position:absolute;left:16px;background:none;border:none;cursor:pointer;font-size:26px;color:#374151;font-family:Inter,sans-serif;line-height:1;padding:0 8px;-webkit-tap-highlight-color:transparent;">&#8249;</button>
                     <h2 style="font-size:17px;font-weight:800;color:#0F172A;font-family:Inter,sans-serif;margin:0;text-align:center;" data-i18n="mobile_rf_header">&#127783;&#65039; Hujan</h2>
                 </div>
                 <!-- Card Grid Menu -->
@@ -3716,6 +3877,262 @@ var APP_BUILD = '20261126-66';
             <div id="mgmtReportSheet" class="mr-sheet"></div>
         </section>
 
+        <!-- ============ WEIGHBRIDGE ============ -->
+        <section id="weighbridge" class="page-section">
+            <!-- Main list view -->
+            <div id="weighbridgeMain">
+                <h2 class="text-3xl font-bold mb-1">&#9878;&#65039; Weighbridge</h2>
+                <p class="text-sm text-indigo-700 mb-4">Compare FFB weights between Estate and Mill Weighbridges.</p>
+                <!-- Tab bar -->
+                <div class="flex gap-1 border-b-2 border-indigo-200 mb-0">
+                    <button id="wbTabFfb" class="htab-btn active" onclick="wbShowTab('ffb')" style="background:#4338CA;color:#fff;border-radius:8px 8px 0 0;padding:9px 20px;font-size:13px;font-weight:600;border:1px solid #C7D2FE;border-bottom:none;cursor:pointer;font-family:Inter,sans-serif;position:relative;bottom:-2px;">FFB Weighbridge Variance</button>
+                    <button id="wbTabStone" class="htab-btn" onclick="wbShowTab('stone')" style="border-radius:8px 8px 0 0;padding:9px 20px;font-size:13px;font-weight:600;border:1px solid transparent;border-bottom:none;cursor:pointer;font-family:Inter,sans-serif;position:relative;bottom:-2px;background:transparent;color:#475569;">Stone Weighbridge Variance</button>
+                </div>
+                <div style="background:#fff;border:1px solid #E2E8F0;border-top:none;border-radius:0 0 14px 14px;padding:20px;">
+                    <div id="wbFfbPanel">
+                    <!-- Filter row -->
+                    <div class="wb-filter-row">
+                        <span class="wb-filter-label">Period</span>
+                        <select id="wbFilterMonth" class="wb-form-input" style="width:130px;" onchange="loadWeighbridgeData()">
+                            <option value="1">January</option><option value="2">February</option>
+                            <option value="3">March</option><option value="4">April</option>
+                            <option value="5">May</option><option value="6">June</option>
+                            <option value="7">July</option><option value="8">August</option>
+                            <option value="9">September</option><option value="10">October</option>
+                            <option value="11">November</option><option value="12">December</option>
+                        </select>
+                        <select id="wbFilterYear" class="wb-form-input" style="width:88px;" onchange="loadWeighbridgeData()"></select>
+                        <div style="margin-left:auto;">
+                            <button class="wb-btn wb-btn-primary" onclick="showWeighbridgeAddForm(null)">&#xFF0B; Add Entry</button>
+                        </div>
+                    </div>
+                    <!-- Table -->
+                    <div class="wb-table-wrap">
+                        <table class="wb-table">
+                            <thead>
+                                <tr>
+                                    <th class="wb-th-est">Estate Date</th>
+                                    <th class="wb-th-est">Estate DO No.</th>
+                                    <th class="wb-th-est">Estate Net Wt (MT)</th>
+                                    <th class="wb-th-mill">Mill Date</th>
+                                    <th class="wb-th-mill">Mill DO No.</th>
+                                    <th class="wb-th-mill">Mill Net Wt (MT)</th>
+                                    <th class="wb-th-var">Variance (MT)</th>
+                                    <th class="wb-th-var">Variance (%)</th>
+                                    <th style="text-align:center;white-space:nowrap;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="weighbridgeTableBody">
+                                <tr><td colspan="9" style="text-align:center;padding:28px;color:#94A3B8;">Select a period and click Load.</td></tr>
+                            </tbody>
+                            <tfoot>
+                                <tr id="weighbridgeSummaryRow" class="wb-summary-row" style="display:none;">
+                                    <td colspan="2" id="wbSummaryLabel"></td>
+                                    <td id="wbSummaryEstWt" class="wb-est-col"></td>
+                                    <td colspan="2"></td>
+                                    <td id="wbSummaryMillWt" class="wb-mill-col"></td>
+                                    <td id="wbSummaryVarKg"></td>
+                                    <td id="wbSummaryVarPct"></td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    <!-- Legend -->
+                    <div class="wb-legend">
+                        <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#15803D;"></div>Positive — Mill &gt; Estate</div>
+                        <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#DC2626;"></div>Negative — Mill &lt; Estate</div>
+                        <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#EAB308;"></div>Yellow — Individual variance &lt; −2%</div>
+                        <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#3B82F6;"></div>Blue — Monthly total variance &lt; −1%</div>
+                    </div>
+                    </div><!-- /wbFfbPanel -->
+                    <!-- Stone Weighbridge Variance panel -->
+                    <div id="wbStonePanel" style="display:none;">
+                        <div class="wb-filter-row">
+                            <span class="wb-filter-label">PO Year</span>
+                            <select id="swFilterYear" class="wb-form-input" style="width:88px;" onchange="loadStonePOs()"></select>
+                            <div style="margin-left:auto;">
+                                <button class="wb-btn" style="background:#B45309;color:#fff;" onclick="showStoneAddPO(null)">&#xFF0B; Add PO</button>
+                            </div>
+                        </div>
+                        <div id="swPOBlocks"></div>
+                        <div class="wb-legend" style="margin-top:20px;">
+                            <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#15803D;"></div>Positive — Estate &ge; Supplier</div>
+                            <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#DC2626;"></div>Negative — Estate &lt; Supplier</div>
+                            <div class="wb-legend-item"><div class="wb-legend-dot" style="background:#EAB308;"></div>Yellow — Individual variance &lt; −3%</div>
+                        </div>
+                    </div><!-- /wbStonePanel -->
+                </div>
+            </div>
+            <!-- Stone: Add / Edit PO sub-page -->
+            <div id="stoneAddPOPage" style="display:none;">
+                <div class="wb-sub-header">
+                    <button class="wb-btn wb-btn-ghost" onclick="showStoneMain()">&#8592; Back</button>
+                    <div>
+                        <div style="font-size:20px;font-weight:700;color:#0F172A;" id="swAddPOTitle">Add Purchase Order</div>
+                        <div style="font-size:13px;color:#475569;margin-top:2px;">Stone Weighbridge Variance</div>
+                    </div>
+                </div>
+                <div class="wb-form-card">
+                    <div class="wb-form-section">
+                        <div class="wb-col-header" style="background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;">&#128203; PO Details</div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px;" class="sw-entry-grid">
+                            <div style="display:flex;flex-direction:column;gap:14px;">
+                                <div class="wb-form-group">
+                                    <label class="wb-form-label">PO No.</label>
+                                    <input type="text" id="swPONo" class="wb-form-input" placeholder="e.g. PO-2026-044" maxlength="50">
+                                </div>
+                                <div class="wb-form-group">
+                                    <label class="wb-form-label">PO Date</label>
+                                    <input type="date" id="swPODate" class="wb-form-input">
+                                </div>
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Supplier Name</label>
+                                <input type="text" id="swSupplierName" class="wb-form-input" placeholder="e.g. Syarikat Batu Sdn Bhd" maxlength="150">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Stone Size</label>
+                                <input type="text" id="swStoneSize" class="wb-form-input" placeholder="e.g. 20mm, 40mm" maxlength="50">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Qty Ordered (MT)</label>
+                                <input type="number" id="swQtyOrdered" class="wb-form-input" placeholder="0.000" min="0" step="0.001">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wb-actions-bar">
+                        <button class="wb-btn wb-btn-ghost" onclick="showStoneMain()">Cancel</button>
+                        <button class="wb-btn" id="swSavePOBtn" onclick="saveStoneAddPO()" style="background:#B45309;color:#fff;">Save PO</button>
+                    </div>
+                </div>
+            </div>
+            <!-- Stone: Add / Edit Entry sub-page -->
+            <div id="stoneAddEntryPage" style="display:none;">
+                <div class="wb-sub-header">
+                    <button class="wb-btn wb-btn-ghost" onclick="showStoneMain()">&#8592; Back</button>
+                    <div>
+                        <div style="font-size:20px;font-weight:700;color:#0F172A;">Add Delivery Entry</div>
+                        <div style="font-size:13px;color:#475569;margin-top:2px;">Stone Weighbridge Variance</div>
+                    </div>
+                </div>
+                <div class="wb-form-card">
+                    <!-- PO Reference (read-only) -->
+                    <div class="wb-form-section" style="background:#FFFBEB;border-bottom:1px solid #FDE68A;">
+                        <div class="wb-col-header" style="background:transparent;color:#B45309;border:none;padding-left:0;margin-bottom:10px;">&#128203; PO Reference</div>
+                        <div id="swEntryPORef" style="display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:#475569;"></div>
+                    </div>
+                    <!-- Delivery details -->
+                    <div class="wb-form-section">
+                        <div class="wb-col-header" style="background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4;">&#128666; Delivery Details</div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px;" class="sw-entry-grid">
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Supplier DO Date</label>
+                                <input type="date" id="swEntrySupDoDate" class="wb-form-input">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Supplier DO No.</label>
+                                <input type="text" id="swEntrySupDoNo" class="wb-form-input" placeholder="e.g. DO-61280" maxlength="100">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Supplier Net Wt (MT)</label>
+                                <input type="number" id="swEntrySupNetWt" class="wb-form-input" placeholder="0.000" min="0" step="0.001" oninput="calcStoneEntryVariance()">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Estate Net Wt (MT)</label>
+                                <input type="number" id="swEntryEstNetWt" class="wb-form-input" placeholder="0.000" min="0" step="0.001" oninput="calcStoneEntryVariance()">
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Variance auto -->
+                    <div class="wb-form-section">
+                        <div class="wb-col-header wb-col-calc">&#128202; Variance (auto-calculated)</div>
+                        <div class="wb-calc-grid">
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Variance (MT) = Estate &minus; Supplier</label>
+                                <div id="swEntryVarMT" class="wb-calc-field wb-zero">&#8212;</div>
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Variance (%) = Variance &divide; Supplier &times; 100</label>
+                                <div id="swEntryVarPct" class="wb-calc-field wb-zero">&#8212;</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wb-actions-bar">
+                        <button class="wb-btn wb-btn-ghost" onclick="showStoneMain()">Cancel</button>
+                        <button class="wb-btn wb-btn-primary" id="swSaveEntryBtn" onclick="saveStoneEntry()">Save Entry</button>
+                    </div>
+                </div>
+            </div>
+            <!-- Add / Edit entry sub-page -->
+            <div id="weighbridgeAddPage" style="display:none;">
+                <div class="wb-sub-header">
+                    <button class="wb-btn wb-btn-ghost" onclick="showWeighbridgeMain()">&#8592; Back</button>
+                    <div>
+                        <div style="font-size:20px;font-weight:700;color:#0F172A;" id="wbAddTitle">Add Weighbridge Entry</div>
+                        <div style="font-size:13px;color:#475569;margin-top:2px;" id="wbAddSubtitle">FFB Weighbridge Variance</div>
+                    </div>
+                </div>
+                <div class="wb-form-card">
+                    <!-- Estate Weighbridge -->
+                    <div class="wb-form-section">
+                        <div class="wb-col-header wb-col-est">&#127968; Estate Weighbridge</div>
+                        <div class="wb-form-row">
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Date</label>
+                                <input type="date" id="wbEstateDate" class="wb-form-input">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">DO No.</label>
+                                <input type="text" id="wbEstateDoNo" class="wb-form-input" placeholder="e.g. EST-DO-001" maxlength="100">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Net Weight (MT)</label>
+                                <input type="number" id="wbEstateNetWt" class="wb-form-input" placeholder="0" min="0" step="0.01" oninput="calculateWbVariance()">
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Mill Weighbridge -->
+                    <div class="wb-form-section">
+                        <div class="wb-col-header wb-col-mill">&#127981; Mill Weighbridge</div>
+                        <div class="wb-form-row">
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Date</label>
+                                <input type="date" id="wbMillDate" class="wb-form-input">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">DO No.</label>
+                                <input type="text" id="wbMillDoNo" class="wb-form-input" placeholder="e.g. MILL-DO-001" maxlength="100">
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Net Weight (MT)</label>
+                                <input type="number" id="wbMillNetWt" class="wb-form-input" placeholder="0" min="0" step="0.01" oninput="calculateWbVariance()">
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Variance (auto) -->
+                    <div class="wb-form-section">
+                        <div class="wb-col-header wb-col-calc">&#128202; Variance (auto-calculated)</div>
+                        <div class="wb-calc-grid">
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Weight Variance (MT) = Mill − Estate</label>
+                                <div id="wbCalcVarKg" class="wb-calc-field wb-zero">—</div>
+                            </div>
+                            <div class="wb-form-group">
+                                <label class="wb-form-label">Weight Variance (%) = Variance ÷ Estate × 100</label>
+                                <div id="wbCalcVarPct" class="wb-calc-field wb-zero">—</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Action bar -->
+                    <div class="wb-actions-bar">
+                        <button class="wb-btn wb-btn-ghost" onclick="showWeighbridgeMain()">Cancel</button>
+                        <button class="wb-btn wb-btn-primary" id="wbSaveBtn" onclick="saveWeighbridgeEntry()">Save Entry</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- ============ PAGE 12: USER MANAGEMENT (Super Admin only) ============ -->
         <section id="useradmin" class="page-section">
             <h2 class="text-3xl font-bold mb-2" data-i18n="page_useradmin">👤 User Management</h2>
@@ -3845,81 +4262,18 @@ var APP_BUILD = '20261126-66';
 
             <!-- Tab nav -->
             <div class="flex flex-wrap border-b border-green-200 mb-0" id="settingsTabNav">
-                <button onclick="switchSettingsTab('est-blocks')" id="stab-btn-est-blocks"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-b-white border-green-200 bg-white text-green-800 mr-1">🌴 Estates &amp; Blocks</button>
                 <button onclick="switchSettingsTab('item-files')" id="stab-btn-item-files"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1">📦 Item Files</button>
-                <button onclick="switchSettingsTab('manuring-prog')" id="stab-btn-manuring-prog"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1">🌿 Manuring Program</button>
-                <button onclick="switchSettingsTab('maint-prog')" id="stab-btn-maint-prog"
-                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1">🔧 Maintenance Program</button>
+                    class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-b-white border-green-200 bg-white text-green-800 mr-1">📦 Item Files</button>
+                <a href="../budget/index.html"
+                    class="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1 inline-flex items-center gap-1 no-underline" style="text-decoration:none;">🌿 Manuring Program ↗</a>
+                <a href="../budget/index.html"
+                    class="px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800 mr-1 inline-flex items-center gap-1 no-underline" style="text-decoration:none;">🔧 Maintenance Program ↗</a>
                 <button onclick="switchSettingsTab('chem-limits')" id="stab-btn-chem-limits"
                     class="stab-btn px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border border-transparent bg-transparent text-gray-500 hover:text-green-800">🧪 Chemical Usage Limits</button>
             </div>
 
-            <!-- ── Tab 1: Estates & Blocks ── -->
-            <div id="stab-est-blocks" class="stab-panel pt-6">
-                <div id="settingsEstatesPanel">
-                    <div class="bg-white p-6 rounded-xl shadow mb-6">
-                        <h3 class="text-xl font-bold mb-1">🌴 Estate Management</h3>
-                        <p class="text-xs text-gray-400 mb-4">The estate list follows the MJM Intranet. Add, rename or remove companies and estates in the Intranet (Admin → Master Manage); they appear here, in Management Report and in Mantap.</p>
-                        <div class="flex flex-wrap items-center gap-3 mb-6">
-                            <button onclick="syncEstatesFromIntranet()" id="syncEstatesBtn"
-                                class="bg-green-800 hover:bg-green-900 text-white px-5 py-2 rounded-lg font-semibold">🔄 Sync from Intranet</button>
-                            <span id="syncEstatesMsg" class="text-sm text-gray-500"></span>
-                        </div>
-                        <h4 class="text-sm font-semibold text-gray-600 mb-3 uppercase tracking-wide">Current Estates</h4>
-                        <div id="estatesListContainer"><p class="text-sm text-gray-400 italic">Loading…</p></div>
-                    </div>
-                </div>
-
-                <!-- Blocks panel (shown when Manage Blocks clicked) -->
-                <div id="settingsBlocksPanel" class="hidden">
-                    <div class="bg-white p-6 rounded-xl shadow">
-                        <div class="flex items-center gap-3 mb-5 flex-wrap">
-                            <button onclick="settingsBackToEstates()"
-                                class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-3 py-1.5 rounded-lg border border-gray-300">← Back to Estates</button>
-                            <h3 class="text-xl font-bold">📍 Blocks — <span id="settingsBlocksEstateTitle" class="text-green-800">—</span></h3>
-                        </div>
-                        <!-- Add / Edit block form -->
-                        <div class="mb-6 pb-6 border-b border-gray-100">
-                            <h4 class="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide" id="sbFormTitle">Add New Block</h4>
-                            <input type="hidden" id="sbEditId" value="" />
-                            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
-                                <div>
-                                    <label class="block text-sm font-semibold mb-1">Block Name <span class="text-red-500">*</span></label>
-                                    <input id="sbName" type="text" placeholder="e.g. Block A1"
-                                        class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"
-                                        onkeydown="if(event.key==='Enter')saveSettingsBlock()" />
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-semibold mb-1">Area (Ha)</label>
-                                    <input id="sbArea" type="number" min="0" step="0.01" placeholder="e.g. 25.5"
-                                        class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-semibold mb-1">No. of Palms</label>
-                                    <input id="sbPalms" type="number" min="0" step="1" placeholder="e.g. 3500"
-                                        class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                                </div>
-                                <div class="flex gap-2">
-                                    <button id="sbSubmitBtn" onclick="saveSettingsBlock()"
-                                        class="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg font-semibold text-sm">Add Block</button>
-                                    <button id="sbCancelBtn" onclick="cancelEditSettingsBlock()"
-                                        class="hidden bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-2 rounded-lg font-semibold text-sm">Cancel</button>
-                                </div>
-                            </div>
-                        </div>
-                        <h4 class="text-sm font-semibold text-gray-600 mb-3 uppercase tracking-wide">Registered Blocks</h4>
-                        <div id="settingsBlocksContainer" class="overflow-x-auto">
-                            <p class="text-sm text-gray-400 italic">Loading…</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ── Tab 2: Item Files ── -->
-            <div id="stab-item-files" class="stab-panel hidden pt-6">
+            <!-- ── Tab 1: Item Files ── -->
+            <div id="stab-item-files" class="stab-panel pt-6">
 
                 <!-- Panel A: Register Items list (default) -->
                 <div id="itemListPanel">
@@ -4014,164 +4368,18 @@ var APP_BUILD = '20261126-66';
 
             <!-- ── Tab 3: Manuring Program ── -->
             <div id="stab-manuring-prog" class="stab-panel hidden pt-6">
-
-                <!-- Panel A: Rounds list (default) -->
-                <div id="mrListPanel">
-                    <div class="bg-white p-6 rounded-xl shadow">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                            <h3 class="text-xl font-bold">Manuring Rounds</h3>
-                            <button onclick="showAddManuringPanel(false)" class="btn btn-primary">➕ Add Manuring Round</button>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full text-sm">
-                                <thead class="bg-green-100 text-green-800">
-                                    <tr>
-                                        <th class="px-3 py-2 text-left">Round</th>
-                                        <th class="px-3 py-2 text-left">Fertilizer</th>
-                                        <th class="px-3 py-2 text-left">Target Period</th>
-                                        <th class="px-3 py-2 text-center">Active</th>
-                                        <th class="px-3 py-2 text-left">Blocks Involved</th>
-                                        <th class="px-3 py-2 text-right">Budgeted Fertilizer Needed</th>
-                                        <th class="px-3 py-2 text-left">Notes</th>
-                                        <th class="px-3 py-2 text-left">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="manuringRoundsBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
+                <div class="bg-white p-8 rounded-xl shadow text-center text-gray-500">
+                    <p class="text-lg">🌿 Manuring Program has moved to the <strong class="text-green-800">Budgeted Program</strong> module.</p>
+                    <a href="../budget/index.html" class="inline-block mt-4 px-5 py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-lg text-sm no-underline" style="text-decoration:none;">Open Budgeted Program →</a>
                 </div>
-
-                <!-- Panel B: Add / Edit form (hidden by default) -->
-                <div id="mrFormPanel" class="hidden">
-                    <div class="bg-white p-6 rounded-xl shadow" style="max-width:680px;">
-                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-                            <button onclick="cancelEditRound()" style="padding:6px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">← Back</button>
-                            <h3 class="text-xl font-bold" id="mrFormTitle">Add Manuring Round</h3>
-                        </div>
-                        <p class="text-sm text-green-700 mb-4">Define manuring rounds. When fertilizer stock is issued (Out), the user links it to a round + block.</p>
-                        <form id="manuringForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Round Name</label>
-                                <input id="mrName" type="text" placeholder="e.g. Round 1 - 2026" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Fertilizer</label>
-                                <select id="mrFertilizer" class="w-full border border-green-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-green-600">
-                                    <option value="">-- Select Fertilizer --</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">kg per Palm</label>
-                                <input id="mrKgPerPalm" type="number" min="0" step="0.01" placeholder="e.g. 2" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                                <p class="text-xs text-green-700 mt-1 italic">Budget = (Blocks' Palms × kg/palm) ÷ Qty/Package. Set Qty/Package in Item Files.</p>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Target Period <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                <input id="mrTargetPeriod" type="month" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div class="md:col-span-2">
-                                <div class="flex items-center justify-between mb-2">
-                                    <label class="block text-sm font-semibold">Blocks Involved <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="mrSelectAllBlocks(true)" class="text-xs bg-green-100 hover:bg-green-200 text-green-800 font-semibold px-3 py-1 rounded">✔ Select All</button>
-                                        <button type="button" onclick="mrSelectAllBlocks(false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-3 py-1 rounded">✖ Clear All</button>
-                                    </div>
-                                </div>
-                                <div id="mrBlocksGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 border border-green-200 rounded-lg p-3 bg-green-50">
-                                    <p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estates &amp; Blocks first.</p>
-                                </div>
-                                <p class="text-xs text-green-700 mt-1 italic">If no blocks are selected, budget uses all registered blocks.</p>
-                            </div>
-                            <div class="md:col-span-2">
-                                <label class="block text-sm font-semibold mb-1">Notes</label>
-                                <textarea id="mrNotes" rows="2" placeholder="e.g. Apply pre-rainy season" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"></textarea>
-                            </div>
-                            <div class="md:col-span-2 flex gap-3">
-                                <button id="mrSubmitBtn" type="button" onclick="saveManuringRound()" class="btn btn-primary">Save Round</button>
-                                <button id="mrCancelBtn" type="button" class="hidden" style="display:none!important"></button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-
             </div>
 
             <!-- ── Tab 4: Maintenance Program ── -->
             <div id="stab-maint-prog" class="stab-panel hidden pt-6">
-
-                <!-- Panel A: Rounds list (default) -->
-                <div id="fmListPanel">
-                    <div class="bg-white p-6 rounded-xl shadow">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                            <h3 class="text-xl font-bold">Maintenance Rounds</h3>
-                            <button onclick="showAddMaintPanel(false)" class="btn btn-primary">➕ Add Maintenance Round</button>
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full text-sm">
-                                <thead class="bg-green-100 text-green-800">
-                                    <tr>
-                                        <th class="px-3 py-2 text-left">Round Name</th>
-                                        <th class="px-3 py-2 text-left">Type of Maintenance</th>
-                                        <th class="px-3 py-2 text-left">Target Period</th>
-                                        <th class="px-3 py-2 text-center">Active</th>
-                                        <th class="px-3 py-2 text-left">Blocks Involved</th>
-                                        <th class="px-3 py-2 text-left">Notes</th>
-                                        <th class="px-3 py-2 text-left">Date Created</th>
-                                        <th class="px-3 py-2 text-left">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="fmRoundsBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
+                <div class="bg-white p-8 rounded-xl shadow text-center text-gray-500">
+                    <p class="text-lg">🔧 Maintenance Program has moved to the <strong class="text-green-800">Budgeted Program</strong> module.</p>
+                    <a href="../budget/index.html" class="inline-block mt-4 px-5 py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-lg text-sm no-underline" style="text-decoration:none;">Open Budgeted Program →</a>
                 </div>
-
-                <!-- Panel B: Add / Edit form (hidden by default) -->
-                <div id="fmFormPanel" class="hidden">
-                    <div class="bg-white p-6 rounded-xl shadow" style="max-width:680px;">
-                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-                            <button onclick="cancelEditFieldMaintRound()" style="padding:6px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">← Back</button>
-                            <h3 class="text-xl font-bold" id="fmFormTitle">Add Maintenance Round</h3>
-                        </div>
-                        <p class="text-sm text-green-700 mb-4">Define maintenance rounds for field activities. Each round specifies the blocks involved and relevant notes.</p>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Round Name <span class="text-red-500">*</span></label>
-                                <input id="fmName" type="text" placeholder="e.g. Weeding Round 1 - 2026" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Type of Maintenance</label>
-                                <input id="fmMaintType" type="text" placeholder="e.g. Spraying, Weeding, Pruning" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Target Period <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                <input id="fmTargetPeriod" type="month" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold mb-1">Notes</label>
-                                <textarea id="fmNotes" rows="2" placeholder="e.g. Mechanical weeding along main road" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"></textarea>
-                            </div>
-                            <div class="md:col-span-2">
-                                <div class="flex items-center justify-between mb-2">
-                                    <label class="block text-sm font-semibold">Blocks Involved <span class="text-gray-400 font-normal text-xs">(optional)</span></label>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="fmSelectAllBlocks(true)" class="text-xs bg-green-100 hover:bg-green-200 text-green-800 font-semibold px-3 py-1 rounded">✔ Select All</button>
-                                        <button type="button" onclick="fmSelectAllBlocks(false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-3 py-1 rounded">✖ Clear All</button>
-                                    </div>
-                                </div>
-                                <div id="fmBlocksGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 border border-green-200 rounded-lg p-3 bg-green-50">
-                                    <p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estates &amp; Blocks first.</p>
-                                </div>
-                            </div>
-                            <div class="md:col-span-2 flex gap-3">
-                                <button id="fmSubmitBtn" type="button" onclick="saveFieldMaintRound()" class="btn btn-primary">Save Round</button>
-                                <button id="fmCancelBtn" type="button" onclick="cancelEditFieldMaintRound()" class="hidden" style="display:none!important"></button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
             <!-- ── Tab 5: Chemical Usage Limits ── -->
@@ -4465,6 +4673,7 @@ let fieldMaintRounds = [];
 let maintClaims      = []; // { id, roundId, roundName, blockName, claimedArea, month }
 let chemIngredients  = []; // { id, name, itemId, itemName, unit, maxDosage }
 let rainfallTxns     = []; // { id, date, mm, picture, createdAt }
+let estateBlocks     = []; // { division, phase, block } from port_estate_blocks
 
 // Snapshot of last-known ids per estate+table for Supabase delete sync
 const lastKnownIds = {
@@ -4502,6 +4711,7 @@ function loadEstateData(estate) {
     lastKnownIds.port_maint_claims       = new Set(maintClaims.map(r => r.id));
     lastKnownIds.port_chem_ingredients   = new Set(chemIngredients.map(r => r.id));
     lastKnownIds.port_rainfall_txns      = new Set(rainfallTxns.map(r => r.id));
+    estateBlocks = []; // reset on estate switch; repopulated by loadFromSupabase()
 }
 
 // Show a spinner + disable a save button while an operation is in flight.
@@ -4553,6 +4763,31 @@ function btnLoadThen(btn, work, label) {
     setTimeout(work, 300);
 }
 
+// Browser copy of the data (offline use). Browsers allow only ~5 MB per site, shared
+// with every app on the same address; when it is full, copies of the OTHER locations
+// are dropped and the write is tried again. If it still does not fit, the copy is
+// skipped: the data is already on screen (and in Supabase), so the page keeps working.
+function cacheSet(key, value) {
+    try { localStorage.setItem(key, value); return true; } catch (e) {}
+    try {
+        var cur = '::' + (typeof activeEstate !== 'undefined' ? activeEstate : '');
+        var drop = [];
+        for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf('::') > 0 && k.slice(-cur.length) !== cur && k !== SYNC_QUEUE_KEY) drop.push(k);
+        }
+        // never drop a location's copy that still has changes waiting to be sent
+        var waiting = {};
+        try { (JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []).forEach(function (q) { waiting[q.key + '::' + q.estate] = 1; }); } catch (e2) {}
+        drop.filter(function (k) { return !waiting[k]; }).forEach(function (k) { localStorage.removeItem(k); });
+        localStorage.setItem(key, value);
+        return true;
+    } catch (e3) {
+        console.warn('[cache] browser storage full, not keeping a copy of', key);
+        return false;
+    }
+}
+
 // Persist a key back to localStorage AND sync to Supabase.
 function save(key, data) {
     // Guard: never write to a key scoped to an empty estate
@@ -4562,7 +4797,7 @@ function save(key, data) {
     }
     // key is a STORAGE_KEYS value (table name); scope it to active estate
     const estateKey = `${key}::${activeEstate}`;
-    localStorage.setItem(estateKey, JSON.stringify(data));
+    cacheSet(estateKey, JSON.stringify(data));
     syncToSupabase(key, data);
 }
 
@@ -4575,10 +4810,10 @@ function save(key, data) {
 const SYNC_QUEUE_KEY = 'opp_sync_queue';
 
 function _loadSyncQueue() {
-    try { return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; } catch (_e) { return []; }
 }
 function _saveSyncQueue(q) {
-    try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch {}
+    try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch (_e) {}
 }
 
 function _queueSync(key, estate) {
@@ -4615,7 +4850,7 @@ async function drainSyncQueue() {
             for (const entry of current) {
                 const estateKey = `${entry.key}::${entry.estate}`;
                 let data;
-                try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch { data = []; }
+                try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch (_e) { data = []; }
                 const ok = await _executeSyncForEstate(entry.key, entry.estate, data);
                 if (!ok) remaining.push(entry);
             }
@@ -4658,10 +4893,12 @@ async function _executeSyncForEstate(key, estate, data) {
         }
 
         if (data.length > 0) {
+            const _syncCoId = (loadSession() || {}).company_id || null;
             const tagged = data.map(r => {
                 const rec = { ...r, estate };
                 delete rec.picture;
                 if (rec.created_at == null) delete rec.created_at;
+                if (_syncCoId) rec.company_id = _syncCoId;
                 return rec;
             });
             const { error: upErr } = await supabaseClient
@@ -4825,7 +5062,7 @@ async function loadFromSupabase() {
     _showDashLoadingSpinner();
     try {
         const [itemsRes, locsRes, txnsRes, roundsRes,
-               fmRoundsRes, claimsRes, chemRes, rainfallRes] = await Promise.all([
+               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes] = await Promise.all([
             supabaseClient.from('port_items').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_locations').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate),
@@ -4833,7 +5070,8 @@ async function loadFromSupabase() {
             supabaseClient.from('port_fieldmaint_rounds').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate)
+            supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_estate_blocks').select('division,phase,block,palm_count').eq('estate', activeEstate).order('division').order('phase').order('block')
         ]);
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
@@ -4843,7 +5081,8 @@ async function loadFromSupabase() {
         if (fmRoundsRes.error) console.error('[Supabase] load fm_rounds',      fmRoundsRes.error);
         if (claimsRes.error)   console.error('[Supabase] load maint_claims',   claimsRes.error);
         if (chemRes.error)     console.error('[Supabase] load chem_ingr',      chemRes.error);
-        if (rainfallRes.error) console.error('[Supabase] load rainfall_txns',  rainfallRes.error);
+        if (rainfallRes.error)   console.error('[Supabase] load rainfall_txns',  rainfallRes.error);
+        if (estBlocksRes.error)  console.error('[Supabase] load estate_blocks',  estBlocksRes.error);
 
         if (!itemsRes.error  && itemsRes.data  !== null) items            = itemsRes.data;
         if (!locsRes.error   && locsRes.data   !== null) locations        = locsRes.data;
@@ -4898,7 +5137,7 @@ async function loadFromSupabase() {
             if (activeEstate) {
                 try {
                     const _estKey = getEstateKeys(activeEstate);
-                    localStorage.setItem(_estKey.transactions, JSON.stringify(transactions));
+                    cacheSet(_estKey.transactions, JSON.stringify(transactions));
                 } catch(e) {}
             }
             if (localUnsynced.length > 0) syncToSupabase(STORAGE_KEYS.transactions, transactions);
@@ -4930,17 +5169,18 @@ async function loadFromSupabase() {
                 syncToSupabase(STORAGE_KEYS.rainfallTxns, rainfallTxns);
             }
         }
+        if (!estBlocksRes.error && estBlocksRes.data !== null) estateBlocks = estBlocksRes.data;
 
         // Cache all tables with estate-scoped localStorage keys
         const keys = getEstateKeys(activeEstate);
-        localStorage.setItem(keys.items,            JSON.stringify(items));
-        localStorage.setItem(keys.locations,        JSON.stringify(locations));
-        localStorage.setItem(keys.transactions,     JSON.stringify(transactions));
-        localStorage.setItem(keys.manuringRounds,   JSON.stringify(manuringRounds));
-        localStorage.setItem(keys.fieldMaintRounds, JSON.stringify(fieldMaintRounds));
-        localStorage.setItem(keys.maintClaims,      JSON.stringify(maintClaims));
-        localStorage.setItem(keys.chemIngredients,  JSON.stringify(chemIngredients));
-        localStorage.setItem(keys.rainfallTxns,     JSON.stringify(rainfallTxns));
+        cacheSet(keys.items,            JSON.stringify(items));
+        cacheSet(keys.locations,        JSON.stringify(locations));
+        cacheSet(keys.transactions,     JSON.stringify(transactions));
+        cacheSet(keys.manuringRounds,   JSON.stringify(manuringRounds));
+        cacheSet(keys.fieldMaintRounds, JSON.stringify(fieldMaintRounds));
+        cacheSet(keys.maintClaims,      JSON.stringify(maintClaims));
+        cacheSet(keys.chemIngredients,  JSON.stringify(chemIngredients));
+        cacheSet(keys.rainfallTxns,     JSON.stringify(rainfallTxns));
 
         // Refresh lastKnownIds snapshots for all tables
         lastKnownIds.port_items              = new Set(items.map(r => r.id));
@@ -5079,7 +5319,6 @@ navButtons.forEach(btn => {
             if (typeof renderToolsRecord === 'function') renderToolsRecord();
         }
         if (target === 'settings') {
-            renderEstatesList();
             renderItemsTable();
             renderManuringRounds();
             renderMrBlocksGrid();
@@ -5180,7 +5419,8 @@ function saveItem() {
     const qtyPerUnit   = parseFloat(document.getElementById('itemQtyPerUnit').value) || 0;
     const threshold    = parseFloat(document.getElementById('itemThreshold').value) || 0;
     // Read the default qty unit radio — if no package unit set, always fall back to 'base'
-    const rawDefault   = document.querySelector('input[name="itemDefaultUnit"]:checked')?.value || 'base';
+    var _checkedUnit = document.querySelector('input[name="itemDefaultUnit"]:checked');
+    const rawDefault   = (_checkedUnit && _checkedUnit.value) || 'base';
     const defaultQtyUnit = (packageUnit && rawDefault === 'package') ? 'package' : 'base';
 
     if (!name)     { alert('Please enter an Item Name.'); return; }
@@ -5406,16 +5646,35 @@ function deleteLocation(id) {
    Each row holds an independent Quantity + Location, so a single
    submission can split one item across multiple blocks in a day.
    ----------------------------------------------------------------- */
+// Returns a human-readable label for one estate block row,
+// omitting levels that are blank ("whichever applicable").
+function _estateBlockLabel(r) {
+    var parts = [];
+    if (r.division) parts.push('Division ' + r.division);
+    if (r.phase)    parts.push('Phase ' + r.phase);
+    parts.push('Block ' + r.block);
+    return parts.join(' / ');
+}
+
 function buildLocationOptionsHtml() {
     const d = I18N[currentLang] || I18N['en'];
-    const sorted = locations.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-    // On mobile Out Store, exclude None/Storage — blocks only
-    if (document.body.classList.contains('estate-mobile')) {
-        return `<option value="">-- Select Block --</option>` +
-            sorted.map(l => `<option value="${l.name}">${l.name}</option>`).join('');
+    const isMobile = document.body.classList.contains('estate-mobile');
+    const noneOpt  = `<option value="None/Storage">${d.opt_none_storage || 'None/Storage'}</option>`;
+
+    var blocks = estateBlocks.slice();
+    var optionsHtml;
+
+    // Flat list — full label as both value and display text so the stored
+    // transaction value already carries the full context (Phase / Block etc.)
+    optionsHtml = blocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `<option value="${lbl}">${lbl}</option>`;
+    }).join('');
+
+    if (isMobile) {
+        return `<option value="">-- Select Block --</option>` + optionsHtml;
     }
-    return `<option value="None/Storage">${d.opt_none_storage}</option>` +
-        sorted.map(l => `<option value="${l.name}">${l.name}</option>`).join('');
+    return noneOpt + optionsHtml;
 }
 
 function addTxnRow() {
@@ -5894,19 +6153,21 @@ function calcRoundBudget(round) {
 function renderMrBlocksGrid(checkedBlocks) {
     const grid = document.getElementById('mrBlocksGrid');
     if (!grid) return;
-    if (locations.length === 0) {
-        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Location Area first.</p>';
+    if (estateBlocks.length === 0) {
+        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estate Info first.</p>';
         return;
     }
-    const sorted = locations.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-    grid.innerHTML = sorted.map(l => `
+    grid.innerHTML = estateBlocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `
         <label class="flex items-center gap-2 text-sm cursor-pointer select-none">
             <input type="checkbox" class="mr-block-cb accent-green-700 w-4 h-4"
-                value="${l.name}"
-                ${checkedBlocks && checkedBlocks.includes(l.name) ? 'checked' : ''} />
-            <span>${l.name}</span>
-            <span class="text-xs text-gray-400">(${l.numPalms || 0} palms)</span>
-        </label>`).join('');
+                value="${lbl}"
+                ${checkedBlocks && checkedBlocks.includes(lbl) ? 'checked' : ''} />
+            <span>${lbl}</span>
+            <span class="text-xs text-gray-400">(${r.palm_count || 0} palms)</span>
+        </label>`;
+    }).join('');
 }
 
 // Select / deselect all block checkboxes in the manuring form
@@ -6270,9 +6531,7 @@ function populateLocationDropdowns() {
         sel.value = 'None/Storage';
         return;
     }
-    const sorted = locations.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-    sel.innerHTML = `<option value="None/Storage">${d.opt_none_storage}</option>` +
-        sorted.map(l => `<option value="${l.name}">${l.name}</option>`).join('');
+    sel.innerHTML = buildLocationOptionsHtml();
 }
 
 /* -----------------------------------------------------------------
@@ -8106,9 +8365,10 @@ async function submitDashComment() {
     if (!text) { input.focus(); return; }
     var sess  = loadSession();
     var row   = {
-        estate:      (sess && sess.estate) ? sess.estate : '',
-        author_name: (sess && sess.name)   ? sess.name  : 'Manager',
-        author_role: (sess && sess.role)   ? sess.role  : 'hq_user',
+        estate:      (sess && sess.estate)     ? sess.estate     : '',
+        company_id:  (sess && sess.company_id) ? sess.company_id : null,
+        author_name: (sess && sess.name)       ? sess.name       : 'Manager',
+        author_role: (sess && sess.role)       ? sess.role       : 'hq_user',
         comment:     text,
     };
     var btn = input.nextElementSibling;
@@ -8479,6 +8739,12 @@ function refreshAll() {
         const _ffbSec = document.getElementById('ffbrecord');
         if (_ffbSec && _ffbSec.classList.contains('active')) renderFfbModule();
     }
+    { const _wbSec = document.getElementById('weighbridge');
+      if (_wbSec && _wbSec.classList.contains('active')) {
+          if (typeof loadWeighbridgeData === 'function') loadWeighbridgeData();
+          if (typeof loadStonePOs === 'function') loadStonePOs();
+      }
+    }
 }
 
 /* -----------------------------------------------------------------
@@ -8782,10 +9048,7 @@ function openEditTxnModal(id) {
 
     // Populate location dropdown and pre-select current value
     const locSel = document.getElementById('editTxnLocation');
-    const _dLoc = I18N[currentLang] || I18N['en'];
-    const _sortedLoc = locations.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-    locSel.innerHTML = `<option value="None/Storage">${_dLoc.opt_none_storage}</option>` +
-        _sortedLoc.map(l => `<option value="${l.name}">${l.name}</option>`).join('');
+    locSel.innerHTML = buildLocationOptionsHtml();
     locSel.value = t.location;
 
     // Show manuring round picker only for Fertilizer Out
@@ -10613,9 +10876,9 @@ function buildRoleOptions(selectedValue) {
 
 // ── Helpers ────────────────────────────────────────────────────────
 // Local cache only — instant render while Supabase request is pending.
-function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch { return []; } }
+function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch (_e) { return []; } }
 function saveUsersCache(u)   { localStorage.setItem(AUTH_KEYS.users, JSON.stringify(u)); }
-function loadSession()       { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.session)) || null; } catch { return null; } }
+function loadSession()       { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.session)) || null; } catch (_e) { return null; } }
 function saveSession(s)      { localStorage.setItem(AUTH_KEYS.session, JSON.stringify(s)); }
 function clearSession()      { localStorage.removeItem(AUTH_KEYS.session); }
 
@@ -10731,32 +10994,6 @@ let GLOBAL_ESTATES = ['Elewsun','Estet Seri Mawar','Gama Menang','Mega Jutamas (
 // The estate list follows the MJM Intranet companies (port_estates is synced
 // from the Intranet by stock-master-sync). Inactive rows are hidden.
 let GLOBAL_ESTATE_ROWS = [];
-// Settings → "Sync from Intranet": asks the stock-master-sync Edge Function to
-// copy the Intranet company / estate list into port_estates right now.
-async function syncEstatesFromIntranet() {
-    const btn = document.getElementById('syncEstatesBtn'), msg = document.getElementById('syncEstatesMsg');
-    if (btn) btn.disabled = true;
-    if (msg) msg.textContent = 'Syncing…';
-    try {
-        const { data: { session } } = await supabaseClient.auth.getSession();
-        const res = await fetch(SUPABASE_URL + '/functions/v1/stock-master-sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + ((session && session.access_token) || SUPABASE_PUBLISHABLE_KEY) },
-            body: '{}',
-        });
-        const r = await res.json().catch(() => ({}));
-        if (!res.ok || !r.ok) throw new Error(r.error === 'err_forbidden' ? 'only the Super Admin can sync' : r.error === 'err_sso_not_set_up' ? 'the Intranet API key is not set in this project' : (r.error || ('http ' + res.status)));
-        const parts = [];
-        if (r.added.length) parts.push('added ' + r.added.join(', '));
-        if (r.renamed.length) parts.push('renamed ' + r.renamed.map(x => x[0] + ' → ' + x[1]).join(', '));
-        if (r.deactivated.length) parts.push('hidden ' + r.deactivated.join(', '));
-        if (msg) msg.textContent = 'Synced ' + r.total + ' Intranet companies' + (r.unlinked && r.unlinked.length ? ' (old estate names without a company: ' + r.unlinked.join(', ') + ')' : '') + (parts.length ? ': ' + parts.join('; ') : ' (no change)') + '.';
-        await renderEstatesList();
-    } catch (e) {
-        if (msg) msg.textContent = 'Sync failed: ' + e.message;
-    }
-    if (btn) btn.disabled = false;
-}
 
 async function loadEstatesFromSupabase() {
     try {
@@ -10800,143 +11037,6 @@ function populateRegEstatesGrid() {
     ).join('');
 }
 
-async function renderEstatesList() {
-    const container = document.getElementById('estatesListContainer');
-    if (!container) return;
-    container.innerHTML = '<p class="text-sm text-gray-400 italic">Loading…</p>';
-    await loadEstatesFromSupabase();
-    populateRegEstatesGrid();
-    refreshEstateSidebar(loadSession());
-
-    // Fetch block counts per estate
-    let blockCounts = {};
-    try {
-        const { data: blkData } = await supabaseClient.from('port_locations').select('estate');
-        if (blkData) blkData.forEach(r => { blockCounts[r.estate] = (blockCounts[r.estate] || 0) + 1; });
-    } catch (e) { /* non-fatal */ }
-
-    if (GLOBAL_ESTATES.length === 0) {
-        container.innerHTML = '<p class="text-sm text-gray-400 italic">No estates found.</p>';
-        return;
-    }
-    container.innerHTML = `
-        <div class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-                <thead class="bg-green-100 text-green-800">
-                    <tr>
-                        <th class="px-3 py-2 text-left">#</th>
-                        <th class="px-3 py-2 text-left">Estate Name</th>
-                        <th class="px-3 py-2 text-left">Intranet company</th>
-                        <th class="px-3 py-2 text-left">Blocks</th>
-                        <th class="px-3 py-2 text-left">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${GLOBAL_ESTATES.map((e, i) => `
-                        <tr class="border-b border-gray-100 hover:bg-green-50" id="estate-row-${i}">
-                            <td class="px-3 py-2 text-gray-400 tabular-nums">${i + 1}</td>
-                            <td class="px-3 py-2 font-medium" id="estate-name-${i}">🌴 ${e}</td>
-                            <td class="px-3 py-2 text-gray-500">${(GLOBAL_ESTATE_ROWS.find(r => r.name === e) || {}).intranet_id ? ((GLOBAL_ESTATE_ROWS.find(r => r.name === e) || {}).company_name || e) : '<span class="text-amber-600">not linked yet</span>'}</td>
-                            <td class="px-3 py-2 text-gray-500">${blockCounts[e] || 0} block${(blockCounts[e] || 0) !== 1 ? 's' : ''}</td>
-                            <td class="px-3 py-2 whitespace-nowrap" id="estate-actions-${i}">
-                                <button onclick="settingsManageBlocks(${i})"
-                                    class="text-green-700 hover:text-green-900 text-xs font-semibold border border-green-300 hover:bg-green-50 px-2 py-1 rounded mr-1">📍 Blocks</button>
-                            </td>
-                        </tr>`).join('')}
-                </tbody>
-            </table>
-        </div>`;
-}
-
-function deleteEstateByIdx(idx) {
-    const name = GLOBAL_ESTATES[idx];
-    if (name === undefined) return;
-    deleteEstate(name);
-}
-
-function startEditEstate(idx) {
-    const oldName     = GLOBAL_ESTATES[idx];
-    if (oldName === undefined) return;
-    const nameCell    = document.getElementById(`estate-name-${idx}`);
-    const actionsCell = document.getElementById(`estate-actions-${idx}`);
-    if (!nameCell || !actionsCell) return;
-
-    // Replace name cell with an input
-    nameCell.innerHTML = '';
-    const inp = document.createElement('input');
-    inp.type  = 'text';
-    inp.value = oldName;
-    inp.id    = `estate-edit-input-${idx}`;
-    inp.className = 'border border-blue-300 rounded px-2 py-1 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500';
-    inp.addEventListener('keydown', e => {
-        if (e.key === 'Enter')  saveEditEstate(oldName, idx);
-        if (e.key === 'Escape') renderEstatesList();
-    });
-    nameCell.appendChild(inp);
-    inp.focus();
-    inp.select();
-
-    // Replace action cell with Save / Cancel buttons
-    actionsCell.innerHTML = '';
-    const saveBtn = document.createElement('button');
-    saveBtn.textContent = '💾 Save';
-    saveBtn.className = 'text-white bg-blue-600 hover:bg-blue-700 text-xs font-semibold px-2 py-1 rounded mr-1';
-    saveBtn.addEventListener('click', () => saveEditEstate(oldName, idx));
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.textContent = '✕ Cancel';
-    cancelBtn.className = 'text-gray-600 hover:text-gray-800 text-xs font-semibold border border-gray-300 hover:bg-gray-100 px-2 py-1 rounded';
-    cancelBtn.addEventListener('click', () => renderEstatesList());
-
-    actionsCell.appendChild(saveBtn);
-    actionsCell.appendChild(cancelBtn);
-}
-
-async function saveEditEstate(oldName, idx) {
-    const inp = document.getElementById(`estate-edit-input-${idx}`);
-    if (!inp) return;
-    const newName = inp.value.trim();
-    if (!newName) { alert('Estate name cannot be empty.'); inp.focus(); return; }
-    if (newName === oldName) { await renderEstatesList(); return; }
-    if (GLOBAL_ESTATES.filter(e => e !== oldName).map(e => e.toLowerCase()).includes(newName.toLowerCase())) {
-        alert('An estate with that name already exists.'); inp.focus(); return;
-    }
-    try {
-        const { error } = await supabaseClient.from('port_estates').update({ name: newName }).eq('name', oldName);
-        if (error) throw error;
-        await renderEstatesList();
-    } catch (e) {
-        alert('Error updating estate: ' + e.message);
-    }
-}
-
-async function addEstate() {
-    const input = document.getElementById('newEstateName');
-    const name  = input.value.trim();
-    if (!name) { alert('Please enter an estate name.'); return; }
-    if (GLOBAL_ESTATES.map(e => e.toLowerCase()).includes(name.toLowerCase())) {
-        alert('An estate with that name already exists.'); return;
-    }
-    try {
-        const { error } = await supabaseClient.from('port_estates').insert({ name });
-        if (error) throw error;
-        input.value = '';
-        await renderEstatesList();
-    } catch (e) {
-        alert('Error adding estate: ' + e.message);
-    }
-}
-
-async function deleteEstate(name) {
-    if (!confirm(`Delete estate "${name}"?\n\nThis removes it from the selector and user assignment. Existing stock records linked to this estate are not deleted. This cannot be undone.`)) return;
-    try {
-        const { error } = await supabaseClient.from('port_estates').delete().eq('name', name);
-        if (error) throw error;
-        await renderEstatesList();
-    } catch (e) {
-        alert('Error deleting estate: ' + e.message);
-    }
-}
 
 // ── Login attempt ──────────────────────────────────────────────────
 async function attemptLogin() {
@@ -11227,6 +11327,20 @@ function bootApp(session) {
         const hubSec = document.getElementById('estate_hub');
         if (hubSec) hubSec.classList.remove('active');
 
+        // If this page load came from the portal with ?module=X, pre-seed
+        // sessionStorage NOW — before the section-restore code below reads it —
+        // so the restore directly activates the portal-requested section instead
+        // of whatever was last open.  The module routing at the end of bootApp
+        // also sets the section, but setting it here means the permission guard
+        // (lines ~11540) sees the correct section and doesn't redirect to home.
+        {
+            var _portalEarly = new URLSearchParams(window.location.search).get('module');
+            var _portalEarlyMap = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
+            if (_portalEarly && _portalEarlyMap[_portalEarly]) {
+                sessionStorage.setItem('opp_active_section', _portalEarlyMap[_portalEarly]);
+            }
+        }
+
         // Resume whichever section the user was last viewing before the page
         // reloaded — sessionStorage survives a refresh but not a fresh visit
         // or logout (see logoutUser(), which clears it). The static HTML
@@ -11260,15 +11374,65 @@ function bootApp(session) {
         }
     }
 
+    // Apply gw_company_id from URL (passed by portal) so the right company is active —
+    // identical to how estate/index.html initialises: read → apply → strip from URL.
+    (function() {
+        var _p = new URLSearchParams(window.location.search);
+        var _coId = _p.get('gw_company_id');
+        if (!_coId) return;
+        // Strip ALL Intranet company hint params immediately so applyIntranetCompany()
+        // below does not see gw_company_name etc. and try to match the portal company
+        // name against estate names (which would show a spurious "no estate matches" error).
+        try {
+            var _uC = new URL(window.location.href);
+            ['gw_company_id','gw_estate','gw_estate_short','gw_company','gw_company_name','gw_company_short'].forEach(function(k){_uC.searchParams.delete(k);});
+            history.replaceState(null, '', _uC.pathname + _uC.search + _uC.hash);
+        } catch(e0) {}
+        var _companies = Array.isArray(session.companies) ? session.companies : [];
+        var _co = _companies.find(function(c) { return c.id === _coId; });
+        if (!_co) return;
+        var _est = session.company_estates && session.company_estates[_co.id];
+        var _newEstates = (Array.isArray(_est) && _est.length) ? _est : [_co.name];
+        // Skip full switch only when company is already active AND estates are populated.
+        // If estates are missing (portal's applyCompany has no [company.name] fallback),
+        // fall through so the [company.name] fallback below always fills them in.
+        if (_co.id === session.company_id && Array.isArray(session.estates) && session.estates.length > 0) return;
+        var _acc = session.company_access && session.company_access[_co.id];
+        if (_acc && session.role !== 'superadmin') { session.role = _acc.role; session.permissions = _acc.permissions; }
+        // Always ensure estates are non-empty: use configured locations or fall back
+        // to the company name so the picker is never empty and queries always filter
+        // to the right company's data.
+        session.estates = _newEstates;
+        if (!_newEstates.includes(session.estate)) session.estate = '';
+        session.company_id = _co.id;
+        session.company_name = _co.name;
+        saveSession(session);
+        try { localStorage.setItem('port_company_id', _co.id); localStorage.setItem('port_company', _co.name); } catch(e2) {}
+    })();
+
+    // Belt-and-suspenders: if no gw_company_id was in the URL but the session has a
+    // company with no estates (portal's applyCompany has no [company.name] fallback),
+    // infer the estate list now so the app never lands on the blank "Select an Estate" state.
+    if (!Array.isArray(session.estates) || !session.estates.length) {
+        var _bsCo = session.company_id && (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
+        if (_bsCo) {
+            var _bsEst = session.company_estates && session.company_estates[_bsCo.id];
+            session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
+            saveSession(session);
+        }
+    }
+
     // Remove the pre-auth flash-prevention style (no longer needed once booted)
     const _preAuthHide = document.getElementById('pre-auth-hide');
     if (_preAuthHide) _preAuthHide.remove();
-    document.getElementById('authOverlay').style.display = 'none';
+    const _authOverlayEl = document.getElementById('authOverlay');
+    if (_authOverlayEl) _authOverlayEl.style.display = 'none';
     // For estate users, defer revealing appLayout until after the mobile hub is
     // fully set up (estate-mobile class + navToSection). Revealing it here first
     // would briefly show the desktop layout before the mobile setup completes.
     if (!isEstateMobile(session)) {
-        document.getElementById('appLayout').classList.remove('hidden');
+        const _appLayoutEl = document.getElementById('appLayout');
+        if (_appLayoutEl) _appLayoutEl.classList.remove('hidden');
     }
 
     // Populate the sidebar estate dropdown with only this user's estates
@@ -11276,9 +11440,12 @@ function bootApp(session) {
     const estateSelectVisible = document.getElementById('sidebarEstateVisible');
     const isSuperAdmin = session.role === 'superadmin';
 
-    // A company chosen on the PORT front page: only its locations, for everyone
+    // A company chosen on the PORT front page: only its locations, for everyone.
+    // When a specific company is active, never fall back to GLOBAL_ESTATES — that
+    // would mix estates from other companies. GLOBAL_ESTATES is only for superadmin
+    // with no company selected (direct access, no portal navigation).
     const allowedEstates = (session.company_id && session.estates && session.estates.length) ? session.estates
-        : isSuperAdmin ? GLOBAL_ESTATES
+        : (isSuperAdmin && !session.company_id) ? GLOBAL_ESTATES
         : (session.estates && session.estates.length > 0 ? session.estates : []);
 
     const estateOptionsHtml = '<option value="">— Select estate —</option>' +
@@ -11292,24 +11459,37 @@ function bootApp(session) {
     const topEstateLabelEl = document.getElementById('topEstateLabel');
     if (topEstateLabelEl && topEstateLabelEl.tagName === 'SELECT') {
         topEstateLabelEl.innerHTML = estateOptionsHtml;
-        topEstateLabelEl.style.display = '';
-        resizeTopEstateSelect(topEstateLabelEl);
+        // keep display:none — it's a hidden data-binding SELECT; the visible
+        // portal-style picker (topEstatePick) is used instead
     }
+
+    // Company + location pickers in top bar (portal style)
+    if (typeof populateTopCompanyPicker === 'function') populateTopCompanyPicker(session);
 
     // Resume the estate the user had selected before the page reloaded
     // (session.estate, persisted by onSidebarEstateChange) if it's still one
-    // they're allowed to access. Otherwise — first login, or that estate was
-    // revoked — fall back to their first available estate so they're never
-    // forced to pick one manually every time.
+    // they're allowed to access. Also check the per-company key estate/index.html
+    // uses ('port_location:<companyId>') as a cross-module fallback.
+    var _portLocFallback = '';
+    if (session.company_id) { try { _portLocFallback = localStorage.getItem('port_location:' + session.company_id) || ''; } catch(e) {} }
     const defaultEstate = (session.estate && allowedEstates.includes(session.estate))
         ? session.estate
-        : (allowedEstates.length > 0 ? allowedEstates[0] : '');
+        : (_portLocFallback && allowedEstates.includes(_portLocFallback) ? _portLocFallback
+        : (allowedEstates.length > 0 ? allowedEstates[0] : ''));
     estateSelect.value = defaultEstate;
     if (estateSelectVisible) estateSelectVisible.value = defaultEstate;
     if (topEstateLabelEl && topEstateLabelEl.tagName === 'SELECT') {
         topEstateLabelEl.value = defaultEstate;
         resizeTopEstateSelect(topEstateLabelEl);
     }
+
+    // Location picker: only show when this company has locations (mirror portal).
+    // company_estates[companyId] is the authoritative list; fall back to
+    // allowedEstates only when no company is selected (direct access, no portal).
+    const companyLocs = (session.company_id && session.company_estates && Array.isArray(session.company_estates[session.company_id]))
+        ? session.company_estates[session.company_id].filter(Boolean)
+        : (session.company_id ? [] : allowedEstates);
+    if (typeof populateTopEstatePicker === 'function') populateTopEstatePicker(companyLocs, defaultEstate);
 
     activeEstate = defaultEstate;
 
@@ -11385,8 +11565,12 @@ function bootApp(session) {
     {
         // Guard: if the currently-active section is inaccessible to this user,
         // navigate to their first accessible section instead.
+        // Skip when arriving from the portal (?module=X) — the portal already
+        // verified access before deep-linking here, and skipping the guard
+        // prevents it from redirecting away from the portal-requested section.
+        const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));
         const activeSection = document.querySelector('.page-section.active');
-        if (activeSection && session.role !== 'superadmin') {
+        if (!_guardSkipForPortal && activeSection && session.role !== 'superadmin') {
             const sectionAccess = activeSection.id === 'useradmin'
                 ? 'none'
                 : getSectionAccess(session, activeSection.id);
@@ -11418,22 +11602,61 @@ function bootApp(session) {
     if (activeEstate) loadFromSupabase();
 
     setLang(localStorage.getItem('opp_lang') || 'en');
+    if (typeof initWeighbridgeFilters === 'function') initWeighbridgeFilters();
+    if (sessionStorage.getItem('opp_active_section') === 'weighbridge') {
+        wbShowTab('ffb');
+        if (typeof loadWeighbridgeData === 'function') loadWeighbridgeData();
+    }
     renderUsersTable();
 
     // Deep link from MJM Intranet: ?module=stock opens Home, ?module=report
     // opens Management Report. The parameter is removed after use so a
     // later reload resumes the last page as before.
+    // Navigate directly (bypass the user-facing permission alert) — the portal
+    // already verified the user may open this module before linking here.
     const _params = new URLSearchParams(window.location.search);
     applyIntranetCompany(gwCompanyHints(_params));
     const _module = _params.get('module');
     if (_module) {
-        if (_module === 'report') navigateToSection('mgmtreport');
-        else if (_module === 'ffbrecord') navigateToSection('ffbrecord');
-        else if (_module === 'rainfall') navigateToFirstRainfallSection();
-        else if (_module === 'stock') navigateToSection('home');
-        else if (_module === 'carlos') navigateToSection('carlos');
+        var _portalTarget = null;
+        if (_module === 'report') _portalTarget = 'mgmtreport';
+        else if (_module === 'ffbrecord') _portalTarget = 'ffbrecord';
+        else if (_module === 'carlos') _portalTarget = 'carlos';
+        else if (_module === 'weighbridge') _portalTarget = 'weighbridge';
+        else if (_module === 'stock') _portalTarget = 'home';
+        if (_portalTarget) {
+            var _pl = document.getElementById('appLayout');
+            if (_pl) _pl.classList.toggle('home-mode', _portalTarget === 'home');
+            document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+            var _pnb = document.querySelector('.nav-item[data-target="' + _portalTarget + '"]');
+            if (_pnb) _pnb.classList.add('active');
+            document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+            var _psec = document.getElementById(_portalTarget);
+            if (_psec) _psec.classList.add('active');
+            sessionStorage.setItem('opp_active_section', _portalTarget);
+            if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(_portalTarget);
+            // Safety fallback: re-apply after any async post-boot operations.
+            // Uses a closure to capture _portalTarget value.
+            (function(t) {
+                function _reapply() {
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _sf = document.getElementById(t);
+                    if (_sf) _sf.classList.add('active');
+                    sessionStorage.setItem('opp_active_section', t);
+                    var _lf = document.getElementById('appLayout');
+                    if (_lf) _lf.classList.toggle('home-mode', t === 'home');
+                    document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                    var _nb = document.querySelector('.nav-item[data-target="' + t + '"]');
+                    if (_nb) _nb.classList.add('active');
+                }
+                setTimeout(_reapply, 0);    // after current sync task
+                setTimeout(_reapply, 1500); // after Supabase async callbacks
+            })(_portalTarget);
+        } else if (_module === 'rainfall') {
+            navigateToFirstRainfallSection();
+        }
         const _url = new URL(window.location.href);
-        ['module', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short'].forEach((k) => _url.searchParams.delete(k));
+        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t', '_lr'].forEach((k) => _url.searchParams.delete(k));
         history.replaceState(null, '', _url.pathname + _url.search + _url.hash);
     }
 }
@@ -11539,25 +11762,26 @@ function updateMobileBottomNav(sectionId) {
 function applyNavPermissions(session) {
     const isSuperAdmin = session.role === 'superadmin';
     const isHQ         = session.role === 'hq_user';
+    const isAdmin      = session.role === 'admin';
 
     // Mark body so CSS can hide mobile-only chrome for admin/HQ roles
-    document.body.classList.toggle('webapp-role', isSuperAdmin || isHQ);
+    document.body.classList.toggle('webapp-role', isSuperAdmin || isHQ || isAdmin);
 
-    // Show Adjustment transaction type only for superadmin and hq_user
+    // Show Adjustment transaction type only for superadmin, admin and hq_user
     const adjBtn = document.getElementById('txnTypeBtnAdj');
-    if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ) ? 'flex' : 'none';
+    if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ || isAdmin) ? 'flex' : 'none';
 
     // Show/hide admin-only nav items (setup pages now consolidated in Settings)
-    document.getElementById('navUserAdmin').classList.toggle('hidden', !isSuperAdmin);
-    document.getElementById('navSettings').classList.toggle('hidden', !isSuperAdmin);
+    var _navUA = document.getElementById('navUserAdmin'); if (_navUA) _navUA.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
     document.getElementById('navManuring').classList.toggle('hidden', !isSuperAdmin);
     document.getElementById('navFieldmaint').classList.toggle('hidden', !isSuperAdmin);
 
     // Show/hide admin-only home page cards
     const homeCardSettings  = document.getElementById('homeCardSettings');
     const homeCardUserAdmin = document.getElementById('homeCardUserAdmin');
-    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin);
-    if (homeCardUserAdmin) homeCardUserAdmin.classList.toggle('hidden', !isSuperAdmin);
+    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    if (homeCardUserAdmin) homeCardUserAdmin.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
 
     // Dashboard home card: visible only if dashboard is accessible
     const homeCardDashboard = document.getElementById('homeCardDashboard');
@@ -11621,26 +11845,27 @@ function applyNavPermissions(session) {
 // Hide hub cards for sections the current user cannot access.
 // Called once during bootApp for estate-mobile users.
 function applyEstateHubPermissions(session) {
-    const dashOk  = getSectionAccess(session, 'dashboard')      !== 'none';
-    const fertOk  = getSectionAccess(session, 'estate_baja')    !== 'none';
-    const chemOk  = getSectionAccess(session, 'estate_racun')   !== 'none';
-    const opsOk   = getSectionAccess(session, 'estate_anak')    !== 'none';
-    const sumOk   = getSectionAccess(session, 'summary')        !== 'none';
-    const rainOk  = getSectionAccess(session, 'mobile_rainfall')  !== 'none';
-    const toolsOk = getSectionAccess(session, 'tools_mobile_cat') !== 'none';
+    const fertOk     = getSectionAccess(session, 'estate_baja')      !== 'none';
+    const chemOk     = getSectionAccess(session, 'estate_racun')     !== 'none';
+    const opsOk      = getSectionAccess(session, 'estate_anak')      !== 'none';
+    const toolsOk    = getSectionAccess(session, 'tools_mobile_cat') !== 'none';
+    const rainfallOk = getSectionAccess(session, 'mobile_rainfall')  !== 'none';
+    const stockOk    = fertOk || chemOk || opsOk || toolsOk;
 
     const hide = (id, show) => {
         const el = document.getElementById(id);
         if (el) el.style.display = show ? '' : 'none';
     };
 
-    hide('estateHubDashCard',     dashOk);
-    hide('estateHubFertCard',     fertOk);
-    hide('estateHubChemCard',     chemOk);
-    hide('estateHubOPSCard',      opsOk);
-    hide('estateHubSumCard',      sumOk);
-    hide('estateHubRainfallCard', rainOk);
-    hide('estateHubToolsCard',    toolsOk);
+    // Main hub: two top-level cards
+    hide('estateHubStockCard',      stockOk);
+    hide('estateHubRainfallCard',   rainfallOk);
+
+    // Stock sub-hub: individual category cards
+    hide('estateStockHubFertCard',  fertOk);
+    hide('estateStockHubChemCard',  chemOk);
+    hide('estateStockHubOPSCard',   opsOk);
+    hide('estateStockHubToolsCard', toolsOk);
 }
 
 // ── View-only enforcement ────────────────────────────────────────
@@ -11836,36 +12061,12 @@ function logoutUser() {
     if (!confirm('Sign out?')) return;
     stopStatusWatcher();
     clearSession();
-    supabaseClient.auth.signOut().catch(e => console.warn('[Auth] signOut error', e));
-    document.getElementById('sidebarEstate').value = '';
-    // Reset app title back to default
-    updateAppTitle('');
-    document.body.classList.remove('estate-mobile');
-    // Re-boot as Super Admin instead of showing login screen
-    const autoSession = {
-        email:       SUPER_ADMIN.email,
-        name:        SUPER_ADMIN.name,
-        estate:      '',
-        role:        'superadmin',
-        permissions: ALL_SECTIONS.map(s => s.id),
-    };
-    saveSession(autoSession);
-    bootApp(autoSession);
-
-    // Reset which page section is "active" back to the Dashboard so the
-    // next person to log in on this device — who may have far fewer
-    // permissions than whoever just logged out — never lands on a
-    // restricted section (e.g. User Management) just because that's
-    // whatever page was left open before logging out.
-    document.querySelectorAll('.page-section').forEach(sec => {
-        sec.classList.toggle('active', sec.id === 'dashboard');
-    });
-    document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-target') === 'dashboard');
-    });
-    // Also forget the last-viewed section so the next login starts fresh
-    // instead of resuming whatever page this user was last on.
     sessionStorage.removeItem('opp_active_section');
+    try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token$/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    // Sign out of PORT and of MJM Intranet (no automatic Super Admin sign-in any more)
+    supabaseClient.auth.signOut().catch(e => console.warn('[Auth] signOut error', e)).finally(() => {
+        window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+    });
 }
 
 // Auto-logout when an admin deactivates the currently logged-in user.
@@ -12008,6 +12209,7 @@ function onSidebarEstateChange() {
     activeEstate    = newEstate;
     session.estate  = newEstate;
     saveSession(session);
+    if (session.company_id) { try { localStorage.setItem('port_location:' + session.company_id, newEstate); } catch(e) {} }
 
     // Update the app title
     updateAppTitle(newEstate);
@@ -12721,17 +12923,81 @@ async function saveEditUser() {
 }
 
 // ── Auto-resume session on page load ──────────────────────────────
+// Last-resort blank-page recovery: if window finishes loading and neither the
+// app layout nor the auth overlay is visible, something in the boot sequence
+// silently failed (an uncaught async throw, an unresolved await, etc.).
+// Force-reveal the app layout when a valid intranet session is cached, or
+// show the auth overlay so the user can re-open from MJM Intranet.
+// Blank-page watchdog: fires 300 ms after DOMContentLoaded so it catches boot
+// failures regardless of how long the page takes to fully load. If the page is
+// still blank (neither appLayout nor authOverlay visible) it reloads with a
+// fresh cache-busting URL the first time, then force-reveals on the second.
+// Skip during the SSO sign-in flow (?gw_token=…) which legitimately takes >300 ms.
+document.addEventListener('DOMContentLoaded', function () {
+    setTimeout(function () {
+        if (window.location.search.indexOf('gw_token=') !== -1) return;
+        var _al = document.getElementById('appLayout');
+        var _ao = document.getElementById('authOverlay');
+        if (_al && getComputedStyle(_al).display !== 'none') return;
+        if (_ao && getComputedStyle(_ao).display !== 'none') return;
+        // Page is blank — reload once with a fresh URL to bypass all caches.
+        var _hasLR = window.location.search.indexOf('_lr=') !== -1;
+        if (!_hasLR) {
+            try {
+                var _u = new URL(window.location.href);
+                _u.searchParams.set('_lr', '1');
+                _u.searchParams.set('_t', Date.now());
+                window.location.replace(_u.pathname + _u.search + (window.location.hash || ''));
+            } catch (_e) { window.location.reload(); }
+            return;
+        }
+        // Already reloaded — force-reveal directly.
+        var _pa = document.getElementById('pre-auth-hide');   if (_pa) _pa.remove();
+        var _pm = document.getElementById('pre-mobile-hide'); if (_pm) _pm.remove();
+        try {
+            var _s2 = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s2 && _s2.via === 'intranet' && _al) { _al.classList.remove('hidden'); return; }
+        } catch (_e2) {}
+        if (_ao) _ao.style.display = 'flex';
+    }, 300);
+});
+
+window.addEventListener('load', function () {
+    setTimeout(function () {
+        var _layout  = document.getElementById('appLayout');
+        var _overlay = document.getElementById('authOverlay');
+        var _layoutVisible  = _layout  && getComputedStyle(_layout).display  !== 'none';
+        var _overlayVisible = _overlay && getComputedStyle(_overlay).display !== 'none';
+        if (_layoutVisible || _overlayVisible) return; // something is already showing — OK
+        console.warn('[last-resort] page still blank after 500 ms; recovering');
+        var _preAuth   = document.getElementById('pre-auth-hide');
+        var _preMobile = document.getElementById('pre-mobile-hide');
+        if (_preAuth)   _preAuth.remove();
+        if (_preMobile) _preMobile.remove();
+        try {
+            var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s && _s.via === 'intranet' && _layout) {
+                _layout.classList.remove('hidden');
+                return;
+            }
+        } catch (_e) {}
+        if (_overlay) _overlay.style.display = 'flex';
+    }, 500);
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
     // Populate the Account Type select in the register form from the ROLES constant
-    const regRoleEl = document.getElementById('regRole');
-    if (regRoleEl) regRoleEl.innerHTML = buildRoleOptions('estate_user');
-
-    // Populate estate checkboxes in the register form from the global list
-    populateRegEstatesGrid();
-
-    renderPermissionCheckboxes();
-    // Apply saved language preference regardless of login state
-    setLang(localStorage.getItem('opp_lang') || 'en');
+    try {
+        const regRoleEl = document.getElementById('regRole');
+        if (regRoleEl) regRoleEl.innerHTML = buildRoleOptions('estate_user');
+        // Populate estate checkboxes in the register form from the global list
+        populateRegEstatesGrid();
+        renderPermissionCheckboxes();
+        // Apply saved language preference regardless of login state
+        setLang(localStorage.getItem('opp_lang') || 'en');
+    } catch (_initErr) {
+        console.warn('[DOMContentLoaded init]', _initErr);
+    }
 
     // Sign-in from MJM Intranet: ?gw_token=… wins over any cached session
     // (so switching Intranet users works). See signInFromIntranet().
@@ -12750,6 +13016,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!_s || _s.via !== 'intranet') {
             localStorage.removeItem(AUTH_KEYS.session);
             try { await supabaseClient.auth.signOut(); } catch (e) {}
+            var _pah0 = document.getElementById('pre-auth-hide'); if (_pah0) _pah0.remove();
+            document.getElementById('authOverlay').style.display = 'flex';
             return;
         }
     }
@@ -12757,7 +13025,57 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Quick resume from sessionStorage so the app appears instantly on refresh.
     const localSession = loadSession();
     if (localSession) {
-        bootApp(localSession);
+        try {
+            bootApp(localSession);
+        } catch (_bootErr) {
+            console.error('[boot] bootApp failed', _bootErr);
+            // Only show the sign-in screen if the app layout was never revealed.
+            // If the reveal already happened, something crashed after boot — keep
+            // the layout visible rather than covering it with the sign-in screen.
+            const _al = document.getElementById('appLayout');
+            if (!_al || _al.classList.contains('hidden')) {
+                var _pah1 = document.getElementById('pre-auth-hide'); if (_pah1) _pah1.remove();
+                const _ao = document.getElementById('authOverlay');
+                if (_ao) _ao.style.display = 'flex';
+                return;
+            }
+        }
+        // Portal deep link: re-force section from opp_pending_nav (set by portal before navigation).
+        // This runs synchronously right after bootApp and again at several async checkpoints to
+        // counteract any post-boot async operation that might reset sections back to home.
+        (function() {
+            try {
+                var _pnav = JSON.parse(localStorage.getItem('opp_pending_nav') || 'null');
+                if (!_pnav || !_pnav.section || (Date.now() - (_pnav.ts || 0)) >= 15000) return;
+                var _pnavSid = _pnav.section;
+                // Don't interfere with rainfall — handled by navigateToFirstRainfallSection
+                if (_pnavSid === 'rainfall') { try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} return; }
+                function _pnavApply() {
+                    var _cur = document.querySelector('.page-section.active');
+                    if (_cur && _cur.id === _pnavSid) return; // already correct
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _el = document.getElementById(_pnavSid);
+                    if (_el) {
+                        _el.classList.add('active');
+                        var _ap = document.getElementById('appLayout');
+                        if (_ap) _ap.classList.toggle('home-mode', _pnavSid === 'home');
+                        document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                        var _nb = document.querySelector('.nav-item[data-target="' + _pnavSid + '"]');
+                        if (_nb) _nb.classList.add('active');
+                        try { sessionStorage.setItem('opp_active_section', _pnavSid); } catch(e) {}
+                    }
+                }
+                _pnavApply();                        // synchronous: right after bootApp
+                setTimeout(_pnavApply, 50);          // after microtasks
+                setTimeout(_pnavApply, 300);         // after fast async (Supabase getSession)
+                setTimeout(_pnavApply, 1000);        // after medium async
+                setTimeout(_pnavApply, 3000);        // after slow async
+                setTimeout(function() {
+                    _pnavApply();
+                    try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} // cleanup after last attempt
+                }, 5000);
+            } catch(_pnavErr) {}
+        })();
         // Do NOT return — always do the Supabase check below to catch
         // permission changes made by an admin while this user was logged in.
     }
@@ -12933,19 +13251,21 @@ let editingFmRoundId = null;
 function renderFmBlocksGrid(checkedBlocks) {
     const grid = document.getElementById('fmBlocksGrid');
     if (!grid) return;
-    if (locations.length === 0) {
-        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Location Area first.</p>';
+    if (estateBlocks.length === 0) {
+        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estate Info first.</p>';
         return;
     }
-    const sorted = locations.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-    grid.innerHTML = sorted.map(l => `
+    grid.innerHTML = estateBlocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `
         <label class="flex items-center gap-2 text-sm cursor-pointer select-none">
             <input type="checkbox" class="fm-block-cb accent-green-700 w-4 h-4"
-                value="${l.name}"
-                ${checkedBlocks && checkedBlocks.includes(l.name) ? 'checked' : ''} />
-            <span>${l.name}</span>
-            <span class="text-xs text-gray-400">(${l.numPalms || 0} palms)</span>
-        </label>`).join('');
+                value="${lbl}"
+                ${checkedBlocks && checkedBlocks.includes(lbl) ? 'checked' : ''} />
+            <span>${lbl}</span>
+            <span class="text-xs text-gray-400">(${r.palm_count || 0} palms)</span>
+        </label>`;
+    }).join('');
 }
 
 /** Tick or untick all block checkboxes in the Field Maintenance form. */
@@ -15043,14 +15363,16 @@ function populateChemFilters() {
     window.resizeTopEstateSelect = resizeTopEstateSelect;
     function updateTopEstateLabel(estate){
         var el = document.getElementById('topEstateLabel');
-        if(!el) return;
-        if(el.tagName === 'SELECT'){
+        if(el && el.tagName === 'SELECT'){
             el.value = estate || '';
             resizeTopEstateSelect(el);
-        } else {
-            el.innerHTML = estate ? '&#127968;&nbsp;' + estate : '';
-            el.style.display = estate ? '' : 'none';
         }
+        // Sync visible portal-style estate button
+        var btn = document.getElementById('topEstateBtn');
+        if(btn) btn.textContent = estate || '— Location —';
+        // Update active state in estate menu
+        var menu = document.getElementById('topEstateMenu');
+        if(menu) menu.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', b.dataset.es === estate); });
     }
     function updateTopWelcome(name){
         var el = document.getElementById('topWelcomeMsg');
@@ -15073,18 +15395,14 @@ function populateChemFilters() {
         var name  = session.name  || '';
         var email = session.email || '';
         var role  = session.role  || '';
-        var initials = name ? name.trim().split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase() : (email[0]||'?').toUpperCase();
+        var initials = name ? (name.trim().split(' ')[0][0]||'').toUpperCase() : (email[0]||'?').toUpperCase();
         var circle = document.getElementById('avatarCircle');
         var aname  = document.getElementById('avatarName');
-        var arole  = document.getElementById('avatarRole');
-        var dname  = document.getElementById('dropdownUserName');
-        var demail = document.getElementById('dropdownUserEmail');
-        var roleLabel = role === 'superadmin' ? 'Super Admin' : (getRoleDef(role).label || role);
+        var aemail = document.getElementById('avatarEmail');
+        var cleanEmail = email.replace(/@psms\.app$/, '');
         if(circle) circle.textContent = initials;
         if(aname)  aname.textContent  = name || email;
-        if(arole)  arole.textContent  = roleLabel;
-        if(dname)  dname.textContent  = name || email;
-        if(demail) demail.textContent = email.replace(/@psms\.app$/, '');
+        if(aemail) aemail.textContent = cleanEmail;
     }
     window.toggleAvatarDropdown = function(e){
         e.stopPropagation();
@@ -15097,11 +15415,6 @@ function populateChemFilters() {
         if(dd) dd.style.display='none';
     };
     document.addEventListener('click', function(e){
-        var dd = document.getElementById('avatarDropdown');
-        var btn = document.getElementById('avatarBtn');
-        if(dd && btn && !btn.contains(e.target) && !dd.contains(e.target)){
-            dd.style.display='none';
-        }
         var photoMenu = document.getElementById('txnPhotoMenu');
         var photoBtn  = document.getElementById('txnPhotoMenuBtn');
         if(photoMenu && photoBtn && !photoBtn.contains(e.target) && !photoMenu.contains(e.target)){
@@ -15324,7 +15637,7 @@ async function deleteRainfallTxn(id) {
     rainfallTxns = rainfallTxns.filter(r => String(r.id) !== String(id));
     lastKnownIds.port_rainfall_txns = new Set(rainfallTxns.map(r => r.id));
     const estateKey2 = STORAGE_KEYS.rainfallTxns + '::' + activeEstate;
-    localStorage.setItem(estateKey2, JSON.stringify(rainfallTxns));
+    cacheSet(estateKey2, JSON.stringify(rainfallTxns));
 
     renderRainfallTxns();
     renderRainfallReport();
@@ -15935,21 +16248,25 @@ function renderMobileRainfallList() {
 }
 
 function showMobileRainfallCardGrid() {
-    var cardGrid = document.getElementById('mobileRfCardGrid');
-    var backBtn  = document.getElementById('mobileRfBackBtn');
-    var listPanel = document.getElementById('mobileRfListPanel');
-    var formPanel = document.getElementById('mobileRfFormPanel');
-    if (cardGrid)  cardGrid.style.display  = 'grid';
-    if (backBtn)   backBtn.style.display   = 'none';
-    if (listPanel) listPanel.style.display = 'none';
-    if (formPanel) formPanel.style.display = 'none';
+    var cardGrid    = document.getElementById('mobileRfCardGrid');
+    var hubBackBtn  = document.getElementById('mobileRfHubBackBtn');
+    var backBtn     = document.getElementById('mobileRfBackBtn');
+    var listPanel   = document.getElementById('mobileRfListPanel');
+    var formPanel   = document.getElementById('mobileRfFormPanel');
+    if (cardGrid)   cardGrid.style.display   = 'grid';
+    if (hubBackBtn) hubBackBtn.style.display = '';      // show back-to-hub on card grid
+    if (backBtn)    backBtn.style.display    = 'none';  // hide sub-pane back
+    if (listPanel)  listPanel.style.display  = 'none';
+    if (formPanel)  formPanel.style.display  = 'none';
 }
 function showMobileRainfallTab(tab) {
     if (tab === 'bulanan') { navToSection('rainfallreport'); return; }
-    var cardGrid = document.getElementById('mobileRfCardGrid');
-    var backBtn  = document.getElementById('mobileRfBackBtn');
-    if (cardGrid) cardGrid.style.display = 'none';
-    if (backBtn)  backBtn.style.display  = '';
+    var cardGrid    = document.getElementById('mobileRfCardGrid');
+    var hubBackBtn  = document.getElementById('mobileRfHubBackBtn');
+    var backBtn     = document.getElementById('mobileRfBackBtn');
+    if (cardGrid)   cardGrid.style.display   = 'none';
+    if (hubBackBtn) hubBackBtn.style.display = 'none';  // hide back-to-hub inside sub-pane
+    if (backBtn)    backBtn.style.display    = '';      // show sub-pane back
     var listPanel = document.getElementById('mobileRfListPanel');
     var formPanel = document.getElementById('mobileRfFormPanel');
     if (listPanel) listPanel.style.display = tab === 'transaksi' ? '' : 'none';
@@ -17680,7 +17997,8 @@ async function saveMgmtInput() {
     if (!estate || !/^\d{4}-\d{2}$/.test(ym)) { err.textContent = d.mgmtreport_month_required || 'Choose the month first.'; err.style.display = ''; return; }
     const num = (id) => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
     const row = {
-        estate, year: parseInt(ym.slice(0, 4), 10), month: parseInt(ym.slice(5, 7), 10),
+        estate, company_id: (loadSession() || {}).company_id || null,
+        year: parseInt(ym.slice(0, 4), 10), month: parseInt(ym.slice(5, 7), 10),
         ffb_mt: num('mrInFfb'), grading_pct: num('mrInGrading'), harvesters: num('mrInHarvesters'),
         notes: document.getElementById('mrInNotes').value.trim() || null,
         source: 'manual', updated_by: (loadSession() || {}).name || null, updated_at: new Date().toISOString(),
@@ -17743,7 +18061,9 @@ function navigateToSection(target) {
     }
     const session = loadSession();
     if (session && session.role !== 'superadmin') {
-        if (['useradmin','settings','items','locations','manuring','fieldmaint'].includes(target)) return;
+        // 'settings' is accessible to admin role; all other setup-only pages remain superadmin-only.
+        if (['useradmin','items','locations','manuring','fieldmaint'].includes(target)) return;
+        if (target === 'settings' && session.role !== 'admin') return;
         if (target !== 'home') {
             const access = typeof getSectionAccess === 'function' ? getSectionAccess(session, target) : 'none';
             if (access === 'none') { alert('You do not have permission to access this section.'); return; }
@@ -17781,6 +18101,7 @@ function navigateToSection(target) {
     if (target === 'plantrecord') renderPlantRecord();
     if (target === 'ffbrecord') renderFfbModule();
     if (target === 'carlos') renderCarlosModule();
+    if (target === 'weighbridge') { showWeighbridgeMain(); wbShowTab('ffb'); if (typeof initWeighbridgeFilters === 'function') initWeighbridgeFilters(); if (typeof loadWeighbridgeData === 'function') loadWeighbridgeData(); }
     if (target === 'rainfall') {
         const rfDate = document.getElementById('rfDate');
         if (rfDate && !rfDate.value) rfDate.valueAsDate = new Date();
@@ -17796,7 +18117,7 @@ function navigateToSection(target) {
         if (el && !el.value) el.valueAsDate = new Date();
         if (typeof showMobileRainfallCardGrid === 'function') showMobileRainfallCardGrid();
     }
-    if (target === 'settings') { renderEstatesList(); renderItemsTable(); renderManuringRounds(); renderMrBlocksGrid(); renderFieldMaintRounds(); renderFmBlocksGrid(); renderCiTable(); }
+    if (target === 'settings') { renderItemsTable(); renderManuringRounds(); renderMrBlocksGrid(); renderFieldMaintRounds(); renderFmBlocksGrid(); renderCiTable(); }
     if (typeof applyViewOnlyLock === 'function') applyViewOnlyLock(target);
 }
 
@@ -17813,150 +18134,12 @@ function switchSettingsTab(tab) {
         btn.classList.add('border-green-200', 'bg-white', 'text-green-800');
         btn.classList.remove('border-transparent', 'bg-transparent', 'text-gray-500');
     }
-    if (tab === 'est-blocks')    { renderEstatesList(); }
     if (tab === 'item-files')    { renderItemsTable(); }
     if (tab === 'manuring-prog') { renderManuringRounds(); renderMrBlocksGrid(); }
     if (tab === 'maint-prog')    { renderFieldMaintRounds(); renderFmBlocksGrid(); }
     if (tab === 'chem-limits')   { renderCiTable(); }
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// SETTINGS — BLOCK MANAGEMENT (per estate)
-// ══════════════════════════════════════════════════════════════════════
-
-let settingsBlocksEstate = null;
-
-function settingsManageBlocks(idx) {
-    const estate = GLOBAL_ESTATES[idx];
-    if (!estate) return;
-    settingsBlocksEstate = estate;
-    document.getElementById('settingsEstatesPanel').classList.add('hidden');
-    document.getElementById('settingsBlocksPanel').classList.remove('hidden');
-    document.getElementById('settingsBlocksEstateTitle').textContent = estate;
-    renderSettingsBlocksList();
-}
-
-function settingsBackToEstates() {
-    settingsBlocksEstate = null;
-    document.getElementById('settingsBlocksPanel').classList.add('hidden');
-    document.getElementById('settingsEstatesPanel').classList.remove('hidden');
-    renderEstatesList();
-}
-
-async function renderSettingsBlocksList() {
-    const container = document.getElementById('settingsBlocksContainer');
-    if (!container || !settingsBlocksEstate) return;
-    container.innerHTML = '<p class="text-sm text-gray-400 italic">Loading…</p>';
-    try {
-        const { data, error } = await supabaseClient
-            .from('port_locations').select('*')
-            .eq('estate', settingsBlocksEstate);
-        if (error) throw error;
-        const blocks = (data || []).sort((a, b) =>
-            (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-        if (blocks.length === 0) {
-            container.innerHTML = '<p class="text-sm text-gray-400 italic">No blocks registered yet for this estate. Use the form above to add the first block.</p>';
-            return;
-        }
-        let totalArea = 0, totalPalms = 0;
-        blocks.forEach(b => { totalArea += parseFloat(b.area) || 0; totalPalms += parseInt(b.numPalms) || 0; });
-        container.innerHTML = `
-            <div class="flex gap-4 mb-3 text-sm font-semibold text-green-800 bg-green-50 px-4 py-2 rounded-lg w-fit">
-                <span>Total Area: ${totalArea.toFixed(2)} Ha</span>
-                <span>|</span>
-                <span>Total Palms: ${totalPalms.toLocaleString()}</span>
-            </div>
-            <table class="min-w-full text-sm">
-                <thead class="bg-green-100 text-green-800">
-                    <tr>
-                        <th class="px-3 py-2 text-left">#</th>
-                        <th class="px-3 py-2 text-left">Block Name</th>
-                        <th class="px-3 py-2 text-right">Area (Ha)</th>
-                        <th class="px-3 py-2 text-right">No. of Palms</th>
-                        <th class="px-3 py-2 text-left">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${blocks.map((b, i) => `
-                        <tr class="border-b border-gray-100 hover:bg-green-50">
-                            <td class="px-3 py-2 text-gray-400">${i + 1}</td>
-                            <td class="px-3 py-2 font-medium">📍 ${b.name || ''}</td>
-                            <td class="px-3 py-2 text-right">${b.area != null ? parseFloat(b.area).toFixed(2) : '—'}</td>
-                            <td class="px-3 py-2 text-right">${b.numPalms != null ? parseInt(b.numPalms).toLocaleString() : '—'}</td>
-                            <td class="px-3 py-2 whitespace-nowrap">
-                                <button onclick="startEditSettingsBlock(${b.id})"
-                                    class="text-blue-600 hover:text-blue-800 text-xs font-semibold border border-blue-200 hover:bg-blue-50 px-2 py-1 rounded mr-1">✏️ Edit</button>
-                                <button onclick="deleteSettingsBlock(${b.id})"
-                                    class="text-red-600 hover:text-red-800 text-xs font-semibold border border-red-200 hover:bg-red-50 px-2 py-1 rounded">🗑 Delete</button>
-                            </td>
-                        </tr>`).join('')}
-                </tbody>
-            </table>`;
-    } catch (e) {
-        container.innerHTML = `<p class="text-red-500 text-sm">Error loading blocks: ${e.message}</p>`;
-    }
-}
-
-async function saveSettingsBlock() {
-    const name = (document.getElementById('sbName').value || '').trim();
-    const area = document.getElementById('sbArea').value !== '' ? parseFloat(document.getElementById('sbArea').value) : null;
-    const numPalms = document.getElementById('sbPalms').value !== '' ? parseInt(document.getElementById('sbPalms').value) : null;
-    const editId = document.getElementById('sbEditId').value;
-    if (!name) { alert('Block name is required.'); document.getElementById('sbName').focus(); return; }
-    if (!settingsBlocksEstate) return;
-    try {
-        if (editId) {
-            const { error } = await supabaseClient.from('port_locations')
-                .update({ name, area, numPalms }).eq('id', parseInt(editId)).eq('estate', settingsBlocksEstate);
-            if (error) throw error;
-        } else {
-            const { error } = await supabaseClient.from('port_locations')
-                .insert({ id: Date.now(), name, area, numPalms, estate: settingsBlocksEstate });
-            if (error) throw error;
-        }
-        cancelEditSettingsBlock();
-        await renderSettingsBlocksList();
-        if (settingsBlocksEstate === activeEstate) { loadEstateData(activeEstate); refreshAll(); }
-    } catch (e) {
-        alert('Error saving block: ' + e.message);
-    }
-}
-
-function startEditSettingsBlock(id) {
-    supabaseClient.from('port_locations').select('*').eq('id', id).single().then(({ data, error }) => {
-        if (error || !data) { alert('Could not load block data.'); return; }
-        document.getElementById('sbEditId').value  = id;
-        document.getElementById('sbName').value    = data.name || '';
-        document.getElementById('sbArea').value    = data.area != null ? data.area : '';
-        document.getElementById('sbPalms').value   = data.numPalms != null ? data.numPalms : '';
-        document.getElementById('sbFormTitle').textContent = 'Edit Block';
-        document.getElementById('sbSubmitBtn').textContent = '💾 Update Block';
-        document.getElementById('sbCancelBtn').classList.remove('hidden');
-        document.getElementById('sbName').focus();
-    });
-}
-
-function cancelEditSettingsBlock() {
-    document.getElementById('sbEditId').value = '';
-    document.getElementById('sbName').value   = '';
-    document.getElementById('sbArea').value   = '';
-    document.getElementById('sbPalms').value  = '';
-    document.getElementById('sbFormTitle').textContent = 'Add New Block';
-    document.getElementById('sbSubmitBtn').textContent = 'Add Block';
-    document.getElementById('sbCancelBtn').classList.add('hidden');
-}
-
-async function deleteSettingsBlock(id) {
-    if (!confirm('Delete this block? This removes it from all manuring and maintenance rounds that reference it. This cannot be undone.')) return;
-    try {
-        const { error } = await supabaseClient.from('port_locations').delete().eq('id', id);
-        if (error) throw error;
-        await renderSettingsBlocksList();
-        if (settingsBlocksEstate === activeEstate) { loadEstateData(activeEstate); refreshAll(); }
-    } catch (e) {
-        alert('Error deleting block: ' + e.message);
-    }
-}
 </script>
 
 <!-- ============ FFB PRODUCTION RECORD — JS ============ -->
@@ -18278,6 +18461,7 @@ function _ffbBlockYieldUpdateAll(blocks, daysInMonth) {
 async function ffbSaveBlockYieldMonth() {
     var estate = (typeof activeEstate !== 'undefined') ? activeEstate : '';
     if (!estate) return;
+    var _bySess = loadSession(); var _byCoId = _bySess && _bySess.company_id ? _bySess.company_id : null;
     if (typeof supabaseClient === 'undefined') { alert('Not connected to database.'); return; }
     var year = _ffbBlockYieldYear, month = _ffbBlockYieldMonth;
     var blocks = await ffbLoadBlocks(estate);
@@ -18290,7 +18474,7 @@ async function ffbSaveBlockYieldMonth() {
             var el = document.getElementById('ffbBY_' + d + '_' + colKey);
             if (!el || el.value === '') return;
             var v = parseFloat(el.value);
-            if (!isNaN(v)) toUpsert.push({ estate: estate, year: year, month: month, day: d, block_name: b.block_name, ffb_mt: v });
+            if (!isNaN(v)) toUpsert.push({ estate: estate, company_id: _byCoId, year: year, month: month, day: d, block_name: b.block_name, ffb_mt: v });
         });
     }
     try {
@@ -18614,6 +18798,601 @@ async function ffbSavePenaltyYear(year) {
 // ══════════════════════════════════════════════════════════════════════════════
 // CARLOS MODULE
 // ══════════════════════════════════════════════════════════════════════════════
+// ── Top-bar company + location pickers (portal style) ────────────────────────
+function populateTopCompanyPicker(session) {
+    var companies = Array.isArray(session && session.companies) ? session.companies : [];
+    var companyName = (session && session.company_name) || (companies[0] && companies[0].name) || '';
+    var pick = document.getElementById('topCompanyPick');
+    var btn  = document.getElementById('topCompanyBtn');
+    var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companyName) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = companyName;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            var on = c.name === companyName;
+            return '<button type="button" data-co="' + c.id + '" class="' + (on ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) {
+            var b = e.target.closest('[data-co]'); if (!b) return;
+            menu.classList.remove('open');
+            switchTopCompany(b.dataset.co);
+        };
+    }
+    if (btn) {
+        btn.onclick = function() { menu && menu.classList.toggle('open'); };
+    }
+}
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick');
+    var btn  = document.getElementById('topEstateBtn');
+    var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    if (!allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var estate = b.dataset.es;
+            if (btn) btn.textContent = estate;
+            // Sync all hidden selects + sidebar
+            ['sidebarEstate', 'sidebarEstateVisible', 'topEstateLabel'].forEach(function(id) {
+                var sel = document.getElementById(id);
+                if (sel && sel.tagName === 'SELECT') sel.value = estate;
+            });
+            // Update active class
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === estate); });
+            onSidebarEstateChange();
+        };
+    }
+    if (btn) {
+        btn.onclick = function() { menu && menu.classList.toggle('open'); };
+    }
+}
+function switchTopCompany(id) {
+    var sess = loadSession();
+    if (!sess) return;
+    var companies = Array.isArray(sess.companies) ? sess.companies : [];
+    var c = companies.find(function(x) { return x.id === id; });
+    if (!c || (sess.company_id && c.id === sess.company_id)) return;
+    // Mirror estate/index.html: save shared keys then reload (clean state for new company)
+    try { localStorage.setItem('port_company_id', c.id); localStorage.setItem('port_company', c.name); } catch(e) {}
+    var sw = document.createElement('div');
+    sw.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(248,250,252,.92);backdrop-filter:blur(6px);font-family:Inter,sans-serif;font-weight:600;color:#14532D;font-size:15px;';
+    sw.textContent = 'Switching to ' + c.name + '…';
+    document.body.appendChild(sw);
+    var _url = new URL(window.location.href);
+    _url.searchParams.set('gw_company_id', c.id);
+    var _sec = sessionStorage.getItem('opp_active_section') || '';
+    var _modMap = { mgmtreport: 'report', ffbrecord: 'ffbrecord', rainfall: 'rainfall', carlos: 'carlos', weighbridge: 'weighbridge' };
+    if (_modMap[_sec]) _url.searchParams.set('module', _modMap[_sec]);
+    setTimeout(function() { location.href = _url.pathname + _url.search; }, 350);
+}
+// Close menus when clicking outside
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) {
+        var m = document.getElementById('topCompanyMenu');
+        if (m) m.classList.remove('open');
+    }
+    if (!e.target.closest('#topEstatePick')) {
+        var m2 = document.getElementById('topEstateMenu');
+        if (m2) m2.classList.remove('open');
+    }
+});
+
+// ── Weighbridge Module ────────────────────────────────────────────────
+var _wbCurrentEditId = null;
+
+function _wbGetEstate() {
+    var el = document.getElementById('topEstateLabel');
+    if (el && el.tagName === 'SELECT' && el.value) return el.value;
+    el = document.getElementById('sidebarEstate');
+    if (el && el.tagName === 'SELECT' && el.value) return el.value;
+    return typeof activeEstate !== 'undefined' ? (activeEstate || '') : '';
+}
+
+function showWeighbridgeMain() {
+    document.getElementById('weighbridgeMain').style.display = '';
+    document.getElementById('weighbridgeAddPage').style.display = 'none';
+    document.getElementById('stoneAddPOPage').style.display = 'none';
+    document.getElementById('stoneAddEntryPage').style.display = 'none';
+    _wbCurrentEditId = null;
+}
+
+function showWeighbridgeAddForm(editId) {
+    _wbCurrentEditId = editId || null;
+    document.getElementById('weighbridgeMain').style.display = 'none';
+    document.getElementById('weighbridgeAddPage').style.display = '';
+    var estate = _wbGetEstate();
+    var subEl = document.getElementById('wbAddSubtitle');
+    if (subEl) subEl.textContent = 'FFB Weighbridge Variance' + (estate ? ' — ' + estate : '');
+    var titleEl = document.getElementById('wbAddTitle');
+    if (titleEl) titleEl.textContent = editId ? 'Edit Weighbridge Entry' : 'Add Weighbridge Entry';
+    if (editId) {
+        _wbLoadEntryForEdit(editId);
+    } else {
+        var today = new Date().toISOString().slice(0, 10);
+        document.getElementById('wbEstateDate').value = today;
+        document.getElementById('wbEstateDoNo').value = '';
+        document.getElementById('wbEstateNetWt').value = '';
+        document.getElementById('wbMillDate').value = today;
+        document.getElementById('wbMillDoNo').value = '';
+        document.getElementById('wbMillNetWt').value = '';
+        calculateWbVariance();
+    }
+}
+
+function calculateWbVariance() {
+    var estWt = parseFloat(document.getElementById('wbEstateNetWt').value) || 0;
+    var millWt = parseFloat(document.getElementById('wbMillNetWt').value) || 0;
+    var varKg = millWt - estWt;
+    var varPct = estWt !== 0 ? (varKg / estWt) * 100 : 0;
+    var kgEl = document.getElementById('wbCalcVarKg');
+    var pctEl = document.getElementById('wbCalcVarPct');
+    var empty = estWt === 0 && millWt === 0;
+    if (kgEl) {
+        kgEl.textContent = empty ? '—' : (varKg >= 0 ? '+' : '') + varKg.toLocaleString('en-MY', {maximumFractionDigits: 2});
+        kgEl.className = 'wb-calc-field ' + (empty ? 'wb-zero' : varKg < 0 ? 'wb-neg' : 'wb-pos');
+    }
+    if (pctEl) {
+        pctEl.textContent = empty ? '—' : (varPct >= 0 ? '+' : '') + varPct.toFixed(2) + '%';
+        pctEl.className = 'wb-calc-field ' + (empty ? 'wb-zero' : varPct < 0 ? 'wb-neg' : 'wb-pos');
+    }
+}
+
+function initWeighbridgeFilters() {
+    var now = new Date();
+    var monthSel = document.getElementById('wbFilterMonth');
+    var yearSel = document.getElementById('wbFilterYear');
+    if (monthSel) monthSel.value = now.getMonth() + 1;
+    if (yearSel) {
+        yearSel.innerHTML = '';
+        for (var y = now.getFullYear() + 1; y >= 2020; y--) {
+            yearSel.innerHTML += '<option value="' + y + '"' + (y === now.getFullYear() ? ' selected' : '') + '>' + y + '</option>';
+        }
+    }
+}
+
+async function loadWeighbridgeData() {
+    var month = parseInt(document.getElementById('wbFilterMonth').value);
+    var year = parseInt(document.getElementById('wbFilterYear').value);
+    var estate = _wbGetEstate();
+    var tbody = document.getElementById('weighbridgeTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:20px;color:#94A3B8;">Loading…</td></tr>';
+    var q = supabaseClient.from('ffb_weighbridge_variance').select('*').eq('year', year).eq('month', month).order('estate_date', {ascending: true});
+    if (estate) q = q.eq('estate', estate);
+    var res = await q;
+    if (res.error) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:20px;color:#ef4444;">Error: ' + res.error.message + '</td></tr>';
+        return;
+    }
+    _wbRenderTable(res.data || [], month, year);
+}
+
+var WB_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function _wbFmtDate(d) {
+    if (!d) return '—';
+    var dt = new Date(d + 'T00:00:00');
+    return dt.toLocaleDateString('en-GB', {day:'2-digit', month:'short', year:'numeric'});
+}
+
+function _wbRenderTable(rows, month, year) {
+    var tbody = document.getElementById('weighbridgeTableBody');
+    var summaryRow = document.getElementById('weighbridgeSummaryRow');
+    if (!tbody) return;
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:28px;color:#94A3B8;">No entries for this period.</td></tr>';
+        if (summaryRow) summaryRow.style.display = 'none';
+        return;
+    }
+    var totalEst = 0, totalMill = 0;
+    var html = '';
+    rows.forEach(function(r) {
+        var estWt = parseFloat(r.estate_net_weight) || 0;
+        var millWt = parseFloat(r.mill_net_weight) || 0;
+        var varKg = millWt - estWt;
+        var varPct = estWt !== 0 ? (varKg / estWt) * 100 : 0;
+        totalEst += estWt; totalMill += millWt;
+        var rowCls = varPct < -2 ? ' class="wb-row-warn"' : ' class="wb-data-row"';
+        var kgStr = (varKg >= 0 ? '+' : '') + varKg.toLocaleString('en-MY', {maximumFractionDigits: 2});
+        var pctStr = (varPct >= 0 ? '+' : '') + varPct.toFixed(2) + '%';
+        var kgTag = varKg < 0 ? 'wb-tag-neg' : 'wb-tag-pos';
+        var pctTag = varPct < -2 ? 'wb-tag-warn' : (varPct < 0 ? 'wb-tag-neg' : 'wb-tag-pos');
+        html += '<tr' + rowCls + '>'
+            + '<td>' + _wbFmtDate(r.estate_date) + '</td>'
+            + '<td class="wb-est-col">' + (r.estate_do_no || '—') + '</td>'
+            + '<td class="wb-est-col">' + estWt.toLocaleString('en-MY') + '</td>'
+            + '<td>' + _wbFmtDate(r.mill_date) + '</td>'
+            + '<td class="wb-mill-col">' + (r.mill_do_no || '—') + '</td>'
+            + '<td class="wb-mill-col">' + millWt.toLocaleString('en-MY') + '</td>'
+            + '<td><span class="wb-tag ' + kgTag + '">' + kgStr + '</span></td>'
+            + '<td><span class="wb-tag ' + pctTag + '">' + pctStr + (varPct < -2 ? ' ⚠' : '') + '</span></td>'
+            + '<td><div class="wb-row-actions">'
+            + '<button class="wb-icon-btn" onclick="showWeighbridgeAddForm(\'' + r.id + '\')" title="Edit">✏️</button>'
+            + '<button class="wb-icon-btn" onclick="deleteWeighbridgeEntry(\'' + r.id + '\')" title="Delete">🗑️</button>'
+            + '</div></td></tr>';
+    });
+    tbody.innerHTML = html;
+    if (summaryRow) {
+        var totalVarKg = totalMill - totalEst;
+        var totalVarPct = totalEst !== 0 ? (totalVarKg / totalEst) * 100 : 0;
+        summaryRow.style.display = '';
+        summaryRow.className = 'wb-summary-row' + (totalVarPct < -1 ? ' wb-summary-warn' : '');
+        document.getElementById('wbSummaryLabel').textContent = 'Monthly Total — ' + (WB_MONTHS[month - 1] || '') + ' ' + year;
+        document.getElementById('wbSummaryEstWt').textContent = totalEst.toLocaleString('en-MY');
+        document.getElementById('wbSummaryMillWt').textContent = totalMill.toLocaleString('en-MY');
+        var tKgStr = (totalVarKg >= 0 ? '+' : '') + totalVarKg.toLocaleString('en-MY', {maximumFractionDigits: 2});
+        var tPctStr = (totalVarPct >= 0 ? '+' : '') + totalVarPct.toFixed(2) + '%';
+        var tKgCls = totalVarKg < 0 ? 'wb-tag-neg' : 'wb-tag-pos';
+        var tPctCls = totalVarPct < -1 ? 'wb-tag-blue' : (totalVarPct < 0 ? 'wb-tag-neg' : 'wb-tag-pos');
+        document.getElementById('wbSummaryVarKg').innerHTML = '<span class="wb-tag ' + tKgCls + '">' + tKgStr + '</span>';
+        document.getElementById('wbSummaryVarPct').innerHTML = '<span class="wb-tag ' + tPctCls + '">' + tPctStr + (totalVarPct < -1 ? ' 🔵' : '') + '</span>';
+    }
+}
+
+async function saveWeighbridgeEntry() {
+    var estateDate = document.getElementById('wbEstateDate').value;
+    var estateDoNo = (document.getElementById('wbEstateDoNo').value || '').trim();
+    var estateNetWt = document.getElementById('wbEstateNetWt').value;
+    var millDate = document.getElementById('wbMillDate').value;
+    var millDoNo = (document.getElementById('wbMillDoNo').value || '').trim();
+    var millNetWt = document.getElementById('wbMillNetWt').value;
+    var estate = _wbGetEstate();
+    if (!estateDate || !estateDoNo || estateNetWt === '') { alert('Please fill in all Estate Weighbridge fields.'); return; }
+    if (!millDate || !millDoNo || millNetWt === '') { alert('Please fill in all Mill Weighbridge fields.'); return; }
+    if (!estate) { alert('Please select an estate first.'); return; }
+    var d = new Date(estateDate + 'T00:00:00');
+    var payload = {
+        estate: estate, company_id: (loadSession() || {}).company_id || null,
+        year: d.getFullYear(), month: d.getMonth() + 1,
+        estate_date: estateDate, estate_do_no: estateDoNo, estate_net_weight: parseFloat(estateNetWt),
+        mill_date: millDate, mill_do_no: millDoNo, mill_net_weight: parseFloat(millNetWt)
+    };
+    var btn = document.getElementById('wbSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    var res = _wbCurrentEditId
+        ? await supabaseClient.from('ffb_weighbridge_variance').update(payload).eq('id', _wbCurrentEditId)
+        : await supabaseClient.from('ffb_weighbridge_variance').insert([payload]);
+    if (btn) { btn.disabled = false; btn.textContent = 'Save Entry'; }
+    if (res.error) { alert('Error saving: ' + res.error.message); return; }
+    showWeighbridgeMain();
+    document.getElementById('wbFilterMonth').value = payload.month;
+    document.getElementById('wbFilterYear').value = payload.year;
+    loadWeighbridgeData();
+}
+
+async function _wbLoadEntryForEdit(id) {
+    var res = await supabaseClient.from('ffb_weighbridge_variance').select('*').eq('id', id).single();
+    if (res.error || !res.data) { alert('Could not load entry.'); showWeighbridgeMain(); return; }
+    var r = res.data;
+    document.getElementById('wbEstateDate').value = r.estate_date || '';
+    document.getElementById('wbEstateDoNo').value = r.estate_do_no || '';
+    document.getElementById('wbEstateNetWt').value = r.estate_net_weight || '';
+    document.getElementById('wbMillDate').value = r.mill_date || '';
+    document.getElementById('wbMillDoNo').value = r.mill_do_no || '';
+    document.getElementById('wbMillNetWt').value = r.mill_net_weight || '';
+    calculateWbVariance();
+}
+
+async function deleteWeighbridgeEntry(id) {
+    if (!confirm('Delete this weighbridge entry?')) return;
+    var res = await supabaseClient.from('ffb_weighbridge_variance').delete().eq('id', id);
+    if (res.error) { alert('Error deleting: ' + res.error.message); return; }
+    loadWeighbridgeData();
+}
+// ── Stone Weighbridge Variance ─────────────────────────────────────────
+var _swCurrentEditPOId = null;
+var _swCurrentEntryPoId = null;
+var _swCurrentEditEntryId = null;
+var _wbActiveTab = 'ffb';
+
+function wbShowTab(tab) {
+    _wbActiveTab = tab;
+    var ffbPanel = document.getElementById('wbFfbPanel');
+    var stonePanel = document.getElementById('wbStonePanel');
+    var tabFfb = document.getElementById('wbTabFfb');
+    var tabStone = document.getElementById('wbTabStone');
+    if (!ffbPanel || !stonePanel) return;
+    ffbPanel.style.display = tab === 'ffb' ? '' : 'none';
+    stonePanel.style.display = tab === 'stone' ? '' : 'none';
+    if (tabFfb) { tabFfb.style.background = tab === 'ffb' ? '#4338CA' : 'transparent'; tabFfb.style.color = tab === 'ffb' ? '#fff' : '#475569'; tabFfb.style.borderColor = tab === 'ffb' ? '#C7D2FE' : 'transparent'; }
+    if (tabStone) { tabStone.style.background = tab === 'stone' ? '#4338CA' : 'transparent'; tabStone.style.color = tab === 'stone' ? '#fff' : '#475569'; tabStone.style.borderColor = tab === 'stone' ? '#C7D2FE' : 'transparent'; }
+    if (tab === 'stone') { initSwFilters(); loadStonePOs(); }
+}
+
+function _swGetEstate() {
+    var el = document.getElementById('estateSelect');
+    if (el && el.tagName === 'SELECT' && el.value) return el.value;
+    return typeof activeEstate !== 'undefined' ? (activeEstate || '') : '';
+}
+
+function showStoneMain() {
+    document.getElementById('weighbridgeMain').style.display = '';
+    document.getElementById('stoneAddPOPage').style.display = 'none';
+    document.getElementById('stoneAddEntryPage').style.display = 'none';
+    wbShowTab('stone');
+}
+
+function showStoneAddPO(editId) {
+    _swCurrentEditPOId = editId || null;
+    document.getElementById('weighbridgeMain').style.display = 'none';
+    document.getElementById('weighbridgeAddPage').style.display = 'none';
+    document.getElementById('stoneAddPOPage').style.display = '';
+    document.getElementById('stoneAddEntryPage').style.display = 'none';
+    var titleEl = document.getElementById('swAddPOTitle');
+    var saveBtn = document.getElementById('swSavePOBtn');
+    if (titleEl) titleEl.textContent = editId ? 'Edit Purchase Order' : 'Add Purchase Order';
+    if (saveBtn) saveBtn.textContent = editId ? 'Update PO' : 'Save PO';
+    if (!editId) {
+        document.getElementById('swPONo').value = '';
+        document.getElementById('swPODate').value = new Date().toISOString().slice(0,10);
+        document.getElementById('swSupplierName').value = '';
+        document.getElementById('swStoneSize').value = '';
+        document.getElementById('swQtyOrdered').value = '';
+    } else {
+        _swLoadPOForEdit(editId);
+    }
+}
+
+function showStoneAddEntry(poId) {
+    _swCurrentEntryPoId = poId;
+    _swCurrentEditEntryId = null;
+    document.getElementById('weighbridgeMain').style.display = 'none';
+    document.getElementById('stoneAddPOPage').style.display = 'none';
+    document.getElementById('stoneAddEntryPage').style.display = '';
+    document.getElementById('swEntrySupDoDate').value = new Date().toISOString().slice(0,10);
+    document.getElementById('swEntrySupDoNo').value = '';
+    document.getElementById('swEntrySupNetWt').value = '';
+    document.getElementById('swEntryEstNetWt').value = '';
+    calcStoneEntryVariance();
+    _swLoadPORef(poId);
+}
+
+function showStoneEditEntry(entryId, poId) {
+    _swCurrentEditEntryId = entryId;
+    _swCurrentEntryPoId = poId;
+    document.getElementById('weighbridgeMain').style.display = 'none';
+    document.getElementById('stoneAddPOPage').style.display = 'none';
+    document.getElementById('stoneAddEntryPage').style.display = '';
+    _swLoadPORef(poId);
+    _swLoadEntryForEdit(entryId);
+}
+
+async function _swLoadPORef(poId) {
+    var res = await supabaseClient.from('stone_weighbridge_po').select('*').eq('id', poId).single();
+    if (res.error || !res.data) return;
+    var po = res.data;
+    var ref = document.getElementById('swEntryPORef');
+    if (!ref) return;
+    ref.innerHTML = '<span>PO No.: <strong>' + _swEsc(po.po_no) + '</strong></span>'
+        + '<span>PO Date: <strong>' + (po.po_date ? _swFmtDate(po.po_date) : '—') + '</strong></span>'
+        + '<span>Supplier: <strong>' + _swEsc(po.supplier_name) + '</strong></span>'
+        + '<span>Stone Size: <strong>' + _swEsc(po.stone_size) + '</strong></span>'
+        + '<span>Qty Ordered: <strong>' + parseFloat(po.qty_ordered_mt).toFixed(3) + ' MT</strong></span>';
+}
+
+function calcStoneEntryVariance() {
+    var s = parseFloat(document.getElementById('swEntrySupNetWt').value) || 0;
+    var e = parseFloat(document.getElementById('swEntryEstNetWt').value) || 0;
+    var v = e - s, p = s ? (v / s) * 100 : 0;
+    var empty = s === 0 && e === 0;
+    var vmt = document.getElementById('swEntryVarMT');
+    var vpc = document.getElementById('swEntryVarPct');
+    if (!vmt || !vpc) return;
+    vmt.textContent = empty ? '—' : (v >= 0 ? '+' : '') + v.toFixed(3) + ' MT';
+    vmt.className = 'wb-calc-field ' + (empty ? 'wb-zero' : v < 0 ? 'wb-neg' : 'wb-pos');
+    vpc.textContent = empty ? '—' : (p >= 0 ? '+' : '') + p.toFixed(2) + '%';
+    vpc.className = 'wb-calc-field ' + (empty ? 'wb-zero' : p < 0 ? 'wb-neg' : 'wb-pos');
+}
+
+function initSwFilters() {
+    var sel = document.getElementById('swFilterYear');
+    if (!sel || sel.options.length > 0) return;
+    var now = new Date();
+    for (var y = now.getFullYear(); y >= 2020; y--) {
+        var o = document.createElement('option');
+        o.value = y; o.textContent = y;
+        sel.appendChild(o);
+    }
+}
+
+async function loadStonePOs() {
+    var yearSel = document.getElementById('swFilterYear');
+    if (!yearSel) return;
+    var year = parseInt(yearSel.value);
+    var estate = _swGetEstate();
+    var container = document.getElementById('swPOBlocks');
+    if (!container) return;
+    container.innerHTML = '<div style="text-align:center;padding:28px;color:#94A3B8;">Loading…</div>';
+    var q = supabaseClient.from('stone_weighbridge_po').select('*')
+        .gte('po_date', year + '-01-01').lte('po_date', year + '-12-31')
+        .order('po_date', {ascending: true});
+    if (estate) q = q.eq('estate', estate);
+    var poRes = await q;
+    if (poRes.error) { container.innerHTML = '<div style="color:#DC2626;padding:20px;">Error: ' + poRes.error.message + '</div>'; return; }
+    if (!poRes.data || poRes.data.length === 0) {
+        container.innerHTML = '<div style="text-align:center;padding:28px;color:#94A3B8;">No POs found for ' + year + '. Click &ldquo;+ Add PO&rdquo; to create one.</div>';
+        return;
+    }
+    var poIds = poRes.data.map(function(p){ return p.id; });
+    var entRes = await supabaseClient.from('stone_weighbridge_entries').select('*').in('po_id', poIds).order('supplier_do_date', {ascending: true});
+    var entries = entRes.data || [];
+    _swRenderPOBlocks(poRes.data, entries, container);
+}
+
+function _swRenderPOBlocks(pos, allEntries, container) {
+    var html = '';
+    pos.forEach(function(po) {
+        var entries = allEntries.filter(function(e){ return e.po_id === po.id; });
+        var totalSup = 0, totalEst = 0;
+        entries.forEach(function(e){ totalSup += parseFloat(e.supplier_net_weight_mt); totalEst += parseFloat(e.estate_net_weight_mt); });
+        var totalVar = totalEst - totalSup;
+        var totalVarPct = totalSup ? (totalVar / totalSup) * 100 : 0;
+        var poDateFmt = po.po_date ? _swFmtDate(po.po_date) : '';
+        html += '<div class="sw-po-block">';
+        html += '<div class="sw-po-header">';
+        html += '<div style="display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;">';
+        html += '<span style="font-size:13px;font-weight:700;color:#B45309;">' + _swEsc(po.po_no) + '</span>';
+        html += '<span style="font-size:12.5px;color:#475569;">Date: <strong style="color:#0F172A;">' + poDateFmt + '</strong></span>';
+        html += '<span style="font-size:12.5px;color:#475569;font-weight:600;color:#0F172A;">' + _swEsc(po.supplier_name) + '</span>';
+        html += '<span style="font-size:12.5px;color:#475569;">Size: <strong style="color:#0F172A;">' + _swEsc(po.stone_size) + '</strong></span>';
+        html += '<span style="font-size:12.5px;color:#475569;">Qty Ordered: <strong style="color:#0F172A;">' + parseFloat(po.qty_ordered_mt).toFixed(3) + ' MT</strong></span>';
+        html += '</div>';
+        html += '<div style="display:flex;gap:6px;flex-shrink:0;">';
+        html += '<button class="wb-btn" style="background:transparent;border:1px solid #B45309;color:#B45309;height:30px;font-size:12px;padding:0 12px;" onclick="showStoneAddEntry(\'' + po.id + '\')">&#xFF0B; Add Entry</button>';
+        html += '<button class="wb-btn" style="background:transparent;border:1px solid #E2E8F0;color:#475569;height:30px;font-size:12px;padding:0 12px;" onclick="showStoneAddPO(\'' + po.id + '\')">&#9998; Edit PO</button>';
+        html += '<button class="wb-btn" style="background:transparent;border:1px solid #DC2626;color:#DC2626;height:30px;font-size:12px;padding:0 12px;" onclick="deleteStonePO(\'' + po.id + '\',\'' + _swEsc(po.po_no) + '\')">&#128465; Delete PO</button>';
+        html += '</div>';
+        html += '</div>';
+        html += '<div class="sw-tbl-wrap">';
+        html += '<table class="wb-table" style="min-width:680px;">';
+        html += '<thead><tr>';
+        html += '<th style="color:#0F766E;background:#F0FDFA;">Supplier DO Date</th>';
+        html += '<th style="color:#0F766E;background:#F0FDFA;">Supplier DO No.</th>';
+        html += '<th style="color:#0F766E;background:#F0FDFA;">Supplier Net Wt (MT)</th>';
+        html += '<th style="color:#0F766E;background:#F0FDFA;">Estate Net Wt (MT)</th>';
+        html += '<th style="color:#15803D;background:#F0FDF4;">Variance (MT)</th>';
+        html += '<th style="color:#15803D;background:#F0FDF4;">Variance (%)</th>';
+        html += '<th style="text-align:center;">Action</th>';
+        html += '</tr></thead><tbody>';
+        if (entries.length === 0) {
+            html += '<tr><td colspan="7" style="text-align:center;padding:20px;color:#94A3B8;font-style:italic;">No delivery entries yet. Click &ldquo;+ Add Entry&rdquo; to record a delivery.</td></tr>';
+        } else {
+            entries.forEach(function(e, idx) {
+                var sup = parseFloat(e.supplier_net_weight_mt);
+                var est = parseFloat(e.estate_net_weight_mt);
+                var v = est - sup, vp = sup ? (v / sup) * 100 : 0;
+                var isWarn = vp < -3;
+                var isLast = idx === entries.length - 1;
+                html += '<tr class="wb-data-row' + (isWarn ? ' wb-row-warn' : '') + '">';
+                html += '<td>' + (e.supplier_do_date ? _swFmtDate(e.supplier_do_date) : '—') + '</td>';
+                html += '<td class="sw-col-del">' + _swEsc(e.supplier_do_no) + '</td>';
+                html += '<td class="sw-col-del">' + sup.toFixed(3) + '</td>';
+                html += '<td class="sw-col-del">' + est.toFixed(3) + '</td>';
+                html += '<td>' + _swTag(v, v.toFixed(3) + ' MT', isWarn) + '</td>';
+                html += '<td>' + _swTag(vp, vp.toFixed(2) + '%', isWarn) + '</td>';
+                html += '<td style="text-align:center;"><div class="wb-row-actions">';
+                html += '<button class="wb-icon-btn" onclick="showStoneEditEntry(\'' + e.id + '\',\'' + po.id + '\')" title="Edit">&#9998;</button>';
+                html += '<button class="wb-icon-btn" onclick="deleteStoneEntry(\'' + e.id + '\')" title="Delete">&#128465;</button>';
+                html += '</div></td></tr>';
+            });
+            html += '<tr class="wb-summary-row">';
+            html += '<td colspan="2">' + _swEsc(po.po_no) + ' Total</td>';
+            html += '<td style="color:#0F766E;">' + totalSup.toFixed(3) + '</td>';
+            html += '<td style="color:#0F766E;">' + totalEst.toFixed(3) + '</td>';
+            html += '<td>' + _swTagNeutral(totalVar, totalVar.toFixed(3) + ' MT') + '</td>';
+            html += '<td>' + _swTagNeutral(totalVarPct, totalVarPct.toFixed(2) + '%') + '</td>';
+            html += '<td></td></tr>';
+        }
+        html += '</tbody></table></div></div>';
+    });
+    container.innerHTML = html;
+}
+
+function _swTag(val, text, isWarn) {
+    if (isWarn) return '<span class="wb-tag wb-tag-warn">&#9888; ' + (val >= 0 ? '+' : '') + text + '</span>';
+    if (val > 0) return '<span class="wb-tag wb-tag-pos">+' + text + '</span>';
+    if (val < 0) return '<span class="wb-tag wb-tag-neg">' + text + '</span>';
+    return '<span class="wb-tag" style="background:#F1F5F9;color:#64748B;">' + text + '</span>';
+}
+
+function _swTagNeutral(val, text) {
+    if (val > 0) return '<span class="wb-tag wb-tag-pos">+' + text + '</span>';
+    if (val < 0) return '<span class="wb-tag wb-tag-neg">' + text + '</span>';
+    return '<span class="wb-tag" style="background:#F1F5F9;color:#64748B;">' + text + '</span>';
+}
+
+function _swEsc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _swFmtDate(d) { if (!d) return '—'; var dt = new Date(d + 'T00:00:00'); return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); }
+
+async function saveStoneAddPO() {
+    var poNo = document.getElementById('swPONo').value.trim();
+    var poDate = document.getElementById('swPODate').value;
+    var supplierName = document.getElementById('swSupplierName').value.trim();
+    var stoneSize = document.getElementById('swStoneSize').value.trim();
+    var qtyOrdered = parseFloat(document.getElementById('swQtyOrdered').value);
+    if (!poNo || !poDate || !supplierName || !stoneSize || isNaN(qtyOrdered) || qtyOrdered <= 0) {
+        alert('Please fill in all PO fields.'); return;
+    }
+    var estate = _swGetEstate();
+    var payload = { estate: estate, company_id: (loadSession() || {}).company_id || null, po_no: poNo, po_date: poDate, supplier_name: supplierName, stone_size: stoneSize, qty_ordered_mt: qtyOrdered };
+    var btn = document.getElementById('swSavePOBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    var res = _swCurrentEditPOId
+        ? await supabaseClient.from('stone_weighbridge_po').update(payload).eq('id', _swCurrentEditPOId)
+        : await supabaseClient.from('stone_weighbridge_po').insert([payload]);
+    if (btn) { btn.disabled = false; btn.textContent = _swCurrentEditPOId ? 'Update PO' : 'Save PO'; }
+    if (res.error) { alert('Error: ' + res.error.message); return; }
+    showStoneMain();
+}
+
+async function _swLoadPOForEdit(id) {
+    var res = await supabaseClient.from('stone_weighbridge_po').select('*').eq('id', id).single();
+    if (res.error || !res.data) return;
+    var po = res.data;
+    document.getElementById('swPONo').value = po.po_no;
+    document.getElementById('swPODate').value = po.po_date;
+    document.getElementById('swSupplierName').value = po.supplier_name;
+    document.getElementById('swStoneSize').value = po.stone_size;
+    document.getElementById('swQtyOrdered').value = po.qty_ordered_mt;
+}
+
+async function _swLoadEntryForEdit(id) {
+    var res = await supabaseClient.from('stone_weighbridge_entries').select('*').eq('id', id).single();
+    if (res.error || !res.data) return;
+    var e = res.data;
+    document.getElementById('swEntrySupDoDate').value = e.supplier_do_date;
+    document.getElementById('swEntrySupDoNo').value = e.supplier_do_no;
+    document.getElementById('swEntrySupNetWt').value = e.supplier_net_weight_mt;
+    document.getElementById('swEntryEstNetWt').value = e.estate_net_weight_mt;
+    calcStoneEntryVariance();
+    var saveBtn = document.getElementById('swSaveEntryBtn');
+    if (saveBtn) saveBtn.textContent = 'Update Entry';
+}
+
+async function saveStoneEntry() {
+    var supDoDate = document.getElementById('swEntrySupDoDate').value;
+    var supDoNo = document.getElementById('swEntrySupDoNo').value.trim();
+    var supNetWt = parseFloat(document.getElementById('swEntrySupNetWt').value);
+    var estNetWt = parseFloat(document.getElementById('swEntryEstNetWt').value);
+    if (!supDoDate || !supDoNo || isNaN(supNetWt) || isNaN(estNetWt)) {
+        alert('Please fill in all delivery fields.'); return;
+    }
+    var payload = { po_id: _swCurrentEntryPoId, supplier_do_date: supDoDate, supplier_do_no: supDoNo, supplier_net_weight_mt: supNetWt, estate_net_weight_mt: estNetWt };
+    var btn = document.getElementById('swSaveEntryBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    var res = _swCurrentEditEntryId
+        ? await supabaseClient.from('stone_weighbridge_entries').update(payload).eq('id', _swCurrentEditEntryId)
+        : await supabaseClient.from('stone_weighbridge_entries').insert([payload]);
+    if (btn) { btn.disabled = false; btn.textContent = _swCurrentEditEntryId ? 'Update Entry' : 'Save Entry'; }
+    if (res.error) { alert('Error: ' + res.error.message); return; }
+    _swCurrentEditEntryId = null;
+    showStoneMain();
+}
+
+async function deleteStoneEntry(id) {
+    if (!confirm('Delete this delivery entry?')) return;
+    var res = await supabaseClient.from('stone_weighbridge_entries').delete().eq('id', id);
+    if (res.error) { alert('Error deleting: ' + res.error.message); return; }
+    loadStonePOs();
+}
+
+async function deleteStonePO(id, poNo) {
+    if (!confirm('Delete PO ' + poNo + ' and all its delivery entries? This cannot be undone.')) return;
+    var res = await supabaseClient.from('stone_weighbridge_po').delete().eq('id', id);
+    if (res.error) { alert('Error deleting: ' + res.error.message); return; }
+    loadStonePOs();
+}
+// ── End Weighbridge Module ─────────────────────────────────────────────
+
 var _carlosCasesRows = { estate: '', rows: [], loaded: false };
 var _carlosExtraYears = [];
 var _carlosActiveTab = 'cases';
@@ -18849,6 +19628,7 @@ function carlosAddYear() {
 async function carlosSaveYear(year) {
     var estate = (typeof activeEstate !== 'undefined') ? activeEstate : '';
     if (!estate) { alert('Please select an estate first.'); return; }
+    var _cSess = loadSession(); var _cCoId = _cSess && _cSess.company_id ? _cSess.company_id : null;
     var btn = document.getElementById('carlosSaveBtn_' + year);
     if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     try {
@@ -18860,7 +19640,7 @@ async function carlosSaveYear(year) {
             var closeEl = document.getElementById('carlosClose_' + year + '_' + m);
             var opened  = openEl  ? (parseInt(openEl.value)  || 0) : 0;
             var closed  = closeEl ? (parseInt(closeEl.value) || 0) : 0;
-            var row = { estate: estate, year: year, month: m, opened_cases: opened, closed_cases: closed };
+            var row = { estate: estate, company_id: _cCoId, year: year, month: m, opened_cases: opened, closed_cases: closed };
             if (m === 1) row.bring_forward = janBF;
             upserts.push(row);
         }
@@ -19031,6 +19811,7 @@ function _renderFfbHarvesterTargetSummary(prodRows) {
 async function ffbSaveHarvesterTargetYear(year) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if(!estate)return;
+    var _htCoId=(loadSession()||{}).company_id||null;
     var yRows=_ffbProdRows.rows.filter(function(r){return r.year===year;});
     var toUpsert=[];
     for(var m=1;m<=12;m++){
@@ -19039,7 +19820,7 @@ async function ffbSaveHarvesterTargetYear(year) {
         var val=el.value!==''?parseInt(el.value,10):null;
         var existing=yRows.find(function(r){return r.month===m;});
         if(val!==null||(existing&&existing.harvester_target!=null))
-            toUpsert.push({estate:estate,year:year,month:m,harvester_target:val});
+            toUpsert.push({estate:estate,company_id:_htCoId,year:year,month:m,harvester_target:val});
     }
     try{
         if(toUpsert.length>0){
@@ -19122,6 +19903,7 @@ function _renderFfbGradingSummary(allRows) {
 async function ffbSaveHarvestYear(year) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if (!estate) return;
+    var _hvCoId=(loadSession()||{}).company_id||null;
     var btn=document.getElementById('ffbSaveHarvestBtn_'+year);
     if (btn){btn.disabled=true;btn.textContent='Saving…';}
     var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;});
@@ -19132,7 +19914,7 @@ async function ffbSaveHarvestYear(year) {
         var val=el.value!==''?parseFloat(el.value):null;
         var existing=yRows.find(function(r){return r.month===m;});
         if (val!==null||(existing&&existing.ffb_mt!=null))
-            toUpsert.push({estate:estate,year:year,month:m,ffb_mt:val});
+            toUpsert.push({estate:estate,company_id:_hvCoId,year:year,month:m,ffb_mt:val});
     }
     try {
         if (toUpsert.length>0){
@@ -19186,6 +19968,7 @@ function _renderFfbTargetSummary(allRows) {
 async function ffbSaveTargetYear(year) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if (!estate) return;
+    var _tgCoId=(loadSession()||{}).company_id||null;
     var btn=document.getElementById('ffbSaveTargetBtn_'+year);
     if (btn){btn.disabled=true;btn.textContent='Saving…';}
     var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;});
@@ -19196,7 +19979,7 @@ async function ffbSaveTargetYear(year) {
         var val=el.value!==''?parseFloat(el.value):null;
         var existing=yRows.find(function(r){return r.month===m;});
         if (val!==null||(existing&&existing.ffb_target!=null))
-            toUpsert.push({estate:estate,year:year,month:m,ffb_target:val});
+            toUpsert.push({estate:estate,company_id:_tgCoId,year:year,month:m,ffb_target:val});
     }
     try {
         if (toUpsert.length>0){
@@ -19211,6 +19994,7 @@ async function ffbSaveTargetYear(year) {
 async function ffbSaveHarvestersYear(year) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if (!estate) return;
+    var _hrCoId=(loadSession()||{}).company_id||null;
     var btn=document.getElementById('ffbSaveHarvestersBtn_'+year);
     if (btn){btn.disabled=true;btn.textContent='Saving…';}
     var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;});
@@ -19221,7 +20005,7 @@ async function ffbSaveHarvestersYear(year) {
         var val=el.value!==''?parseInt(el.value,10):null;
         var existing=yRows.find(function(r){return r.month===m;});
         if (val!==null||(existing&&existing.harvesters!=null))
-            toUpsert.push({estate:estate,year:year,month:m,harvesters:val});
+            toUpsert.push({estate:estate,company_id:_hrCoId,year:year,month:m,harvesters:val});
     }
     try {
         if (toUpsert.length>0){
@@ -19236,6 +20020,7 @@ async function ffbSaveHarvestersYear(year) {
 async function ffbSaveGradingYear(year) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if (!estate) return;
+    var _grCoId=(loadSession()||{}).company_id||null;
     var btn=document.getElementById('ffbSaveGradingBtn_'+year);
     if (btn){btn.disabled=true;btn.textContent='Saving…';}
     var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;});
@@ -19246,7 +20031,7 @@ async function ffbSaveGradingYear(year) {
         var val=el.value!==''?parseFloat(el.value):null;
         var existing=yRows.find(function(r){return r.month===m;});
         if (val!==null||(existing&&existing.grading_pct!=null))
-            toUpsert.push({estate:estate,year:year,month:m,grading_pct:val});
+            toUpsert.push({estate:estate,company_id:_grCoId,year:year,month:m,grading_pct:val});
     }
     try {
         if (toUpsert.length>0){
@@ -19264,7 +20049,7 @@ async function ffbClearField(year, month, field) {
     var estate=(typeof activeEstate!=='undefined')?activeEstate:'';
     if (!estate) return;
     if (!confirm('Clear '+field.replace('_',' ')+' for '+MR_MONTH_NAMES[month-1]+' '+year+'?')) return;
-    var payload={estate:estate,year:year,month:month};
+    var payload={estate:estate,company_id:(loadSession()||{}).company_id||null,year:year,month:month};
     payload[field]=null;
     var existing=_ffbAllRows.rows.find(function(r){return r.year===year&&r.month===month;})||{};
     var merged=Object.assign({},existing,payload);

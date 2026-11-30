@@ -83,7 +83,7 @@
     <div id="splash" class="splash" style="display:none;"><div><div class="spin"></div>Signing in from MJM Intranet…</div></div>
     <header class="top"><div class="in">
         <div class="left">
-            <span class="back-slot"><a class="back" id="back" href="https://mjmelon.github.io/MJM-Intranet/" title="Back to MJM Intranet">
+            <span class="back-slot"><a class="back" id="back" href="https://mjm.opispro.com/" title="Back to MJM Intranet">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back to Intranet</span></a></span>
             <div class="co-pick" id="coPick" style="display:none;"><button type="button" class="co-btn" id="coBtn" aria-haspopup="listbox"></button><div class="co-menu" id="coMenu" role="listbox"></div></div>
             <div class="co-pick" id="esPick" style="display:none;"><button type="button" class="co-btn es-btn" id="esBtn" aria-haspopup="listbox" title="Location"></button><div class="co-menu" id="esMenu" role="listbox"></div></div>
@@ -104,7 +104,7 @@
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
     const SESSION_KEY = 'opp_auth_session';
     const APP = 'stock/index.html';
-    const INTRANET_URL = 'https://mjmelon.github.io/MJM-Intranet/';
+    const INTRANET_URL = 'https://mjm.opispro.com/';
     const CTX_KEYS = ['gw_company_id', 'gw_company', 'gw_company_name', 'gw_company_short', 'gw_estate', 'gw_estate_short'];
     const SSO_ERRORS = {
         err_forbidden:      'you do not have access to this module in the Intranet',
@@ -134,6 +134,10 @@
           icon: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>') },
         { module: 'carlos',    title: 'Carlos',            bg: '#4338CA',
           icon: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/>') },
+        { module: 'weighbridge', title: 'Weighbridge',      bg: '#6B21A8',
+          icon: svg('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>') },
+        { module: 'budget',    title: 'Budgeted Program',  bg: '#065F46', href: 'budget/index.html',
+          icon: svg('<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/>') },
         { module: 'access',    title: 'User Access',       bg: '#7C2D12', href: 'access/index.html', admin: true,
           icon: svg('<circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.65-8.65"/><path d="m18 5 3 3"/><path d="m15 8 3 3"/>') },
     ];
@@ -146,6 +150,7 @@
         ffbrecord: ['ffbrecord'],
         rainfall:  ['rainfall', 'rainfallreport', 'rainfallsummary'],
         carlos:    ['carlos'],
+        weighbridge: ['weighbridge'],
         workers:   ['workers'],
     };
     // May this person open this module card? (set in PORT → User Access)
@@ -167,7 +172,7 @@
 
     let authTokens = null; // the Supabase Auth session behind this sign-in (set below)
     const params = new URLSearchParams(location.search);
-    const fromIntranetNoToken = !params.get('gw_token') && /^https:\/\/mjmelon\.github\.io/.test(document.referrer || '');
+    const fromIntranetNoToken = !params.get('gw_token') && /^https:\/\/(mjm\.opispro\.com|mjmelon\.github\.io)/.test(document.referrer || '');
     const ctx = {};
     CTX_KEYS.forEach((k) => { const v = (params.get(k) || '').trim(); if (v) ctx[k] = v; });
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -248,6 +253,11 @@
         if (!(m && m.href)) u.searchParams.set('module', module);
         Object.keys(ctx).forEach((k) => u.searchParams.set(k, ctx[k]));
         return u.pathname + u.search;
+    }
+    function appLinkFresh(module) {
+        const link = appLink(module);
+        if (!link.includes('stock/index.html')) return link;
+        try { const u = new URL(link, location.href); u.searchParams.set('_t', Date.now()); return u.pathname + u.search; } catch (e) { return link; }
     }
     function cleanUrl() {
         try {
@@ -365,7 +375,7 @@
             const res = await fetch(SUPABASE_URL + '/functions/v1/stock-sso', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY },
-                body: JSON.stringify({ token, module: module === 'report' ? 'report' : 'stock' }), // the Intranet icon's API key
+                body: JSON.stringify({ token, module: module === 'report' || module === 'mantap' ? module : 'stock' }), // the Intranet icon's API key
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data && data.session && data.session.email) {
@@ -396,11 +406,43 @@
     }
     if (window.caches) caches.delete('opp-v1').catch(() => {});
 
+    // The Intranet already signed this person in while showing its own small
+    // "Opening…" box, and hands the result over in the address's #hash
+    // (#gw_handoff=<base64url JSON { session, auth }>, or #gw_error=<code>).
+    function takeHandoff() {
+        const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        const raw = h.get('gw_handoff'), err = h.get('gw_error');
+        if (!raw && !err) return null;
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+        if (err) return { error: SSO_ERRORS[err] || err };
+        try {
+            const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+            const json = decodeURIComponent(Array.prototype.map.call(atob(b64), (c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
+            const data = JSON.parse(json);
+            if (!data || !data.session || !data.session.email) return { error: SSO_ERRORS.err_sso_invalid };
+            return { data };
+        } catch (e) { return { error: SSO_ERRORS.err_sso_invalid }; }
+    }
+
     (async () => {
         const token = params.get('gw_token');
         const wanted = params.get('module'); // Intranet icon that points straight at one module
         let session = loadSession(), error = '';
-        if (token) {
+        const handoff = takeHandoff();
+        if (handoff && handoff.data) {
+            // Going straight on to one module: show nothing of this page in between
+            if (wanted) document.documentElement.style.visibility = 'hidden';
+            localStorage.setItem(SESSION_KEY, JSON.stringify(handoff.data.session));
+            session = handoff.data.session;
+            const a = handoff.data.auth;
+            if (a && a.access_token && window.supabase) {
+                try { await window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY).auth.setSession(a); } catch (e) {}
+            }
+        } else if (handoff && handoff.error) {
+            localStorage.removeItem(SESSION_KEY);
+            session = null;
+            error = handoff.error;
+        } else if (token) {
             const r = await signInFromIntranet(token, wanted);
             session = r.session || null;
             error = r.error || '';
@@ -421,7 +463,27 @@
             let last = ''; try { last = localStorage.getItem(COMPANY_KEY) || ''; } catch (e) {}
             if (last) pickCompany(last);
         }
-        if (session && companies.length && wanted && MODULES.some((m) => m.module === wanted)) return location.replace(appLink(wanted));
+        // An Intranet icon that points straight at one module (Management Report: ?module=report,
+        // Mantap: ?module=mantap → Worker Manage): open it for the company the Intranet chose
+        // (else the first), if this person may open it there; otherwise the front page.
+        const wantMod = wanted === 'mantap' ? 'workers' : wanted;
+        const wantM = wantMod && MODULES.find((m) => m.module === wantMod);
+        if (session && companies.length && wantM) {
+            if (!currentCompany()) pickCompany(companies[0].id);
+            const c = currentCompany();
+            if (c) currentLocation(c, locationsOf(c));
+            if (canOpen(liveSession, wantM)) {
+                // Seed sessionStorage AND localStorage so the stock app restores to the right section.
+                // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
+                var _d2s = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
+                if (_d2s[wantMod]) {
+                    try { sessionStorage.setItem('opp_active_section', _d2s[wantMod]); } catch(_e) {}
+                    try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _d2s[wantMod], ts: Date.now()})); } catch(_e) {}
+                }
+                return location.replace(appLinkFresh(wantMod));
+            }
+        }
+        document.documentElement.style.visibility = '';
         if (session && window.supabase) {
             try {
                 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -431,6 +493,43 @@
         }
         draw(session, error);
         enableDrag(document.getElementById('grid'));
+        // On every stock-module tile click: clear any SW-cached stock/index.html entries
+        // and add a fresh timestamp so neither the SW cache nor the browser HTTP cache
+        // can serve a stale copy — the network always delivers the latest build.
+        document.getElementById('grid').addEventListener('click', function (e) {
+            if (e.defaultPrevented) return; // drag already suppressed this click
+            var tile = e.target.closest('a.tile');
+            if (!tile) return;
+            var href = tile.getAttribute('href') || '';
+            if (href.indexOf('stock/index.html') === -1) return;
+            e.preventDefault();
+            var clearP = Promise.resolve();
+            if (typeof caches !== 'undefined') {
+                clearP = caches.keys().then(function (names) {
+                    return Promise.all(names.map(function (n) {
+                        return caches.open(n).then(function (c) {
+                            return c.keys().then(function (ks) {
+                                return Promise.all(ks.filter(function (k) {
+                                    try { return new URL(k.url).pathname.endsWith('/stock/index.html'); } catch (_e) { return false; }
+                                }).map(function (k) { return c.delete(k); }));
+                            });
+                        });
+                    }));
+                }).catch(function () {});
+            }
+            var u = new URL(href, location.href);
+            u.searchParams.set('_t', Date.now());
+            var dest = u.pathname + u.search;
+            // Seed sessionStorage AND localStorage so the stock app restores to the right section.
+            // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
+            var _m2s = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
+            var _ps = _m2s[tile.dataset.module];
+            if (_ps) {
+                try { sessionStorage.setItem('opp_active_section', _ps); } catch(_e) {}
+                try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _ps, ts: Date.now()})); } catch(_e) {}
+            }
+            clearP.then(function () { window.location.href = dest; }).catch(function () { window.location.href = dest; });
+        }, true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
         document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) document.getElementById('coMenu').classList.remove('open'); });
         document.getElementById('esBtn').onclick = () => document.getElementById('esMenu').classList.toggle('open');

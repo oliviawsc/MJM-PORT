@@ -1,5 +1,5 @@
 // Sign-in from MJM Intranet (Intranet "level 2: token redirect").
-//   { token, module: 'stock' | 'report' } → { session, auth, module }
+//   { token, module: 'stock' | 'report' | 'mantap' } → { session, auth, module }
 // The Intranet opens the app with ?gw_token=<60-second single-use token>.
 // We redeem it once with the Intranet's gw-check-access (server to server,
 // with that module's API key), then look the person up in port_users — and
@@ -11,12 +11,13 @@ import {
 } from '../_shared/common.ts';
 import { companyAccessRows, resolveAccess } from '../_shared/companyAccess.ts';
 import {
-  companiesForUser, intranetEstatesOf, intranetLocationShortNames, intranetMasterData, linkEstates, saveCompanies, saveUserCompanies, type PortCompany,
+  companiesForUser, intranetEstatesOf, matchLocations, moduleApiKey, intranetLocationIds, intranetLocationShortNames, intranetMasterData, linkEstates, saveCompanies, saveUserCompanies, type PortCompany,
 } from '../_shared/masterSync.ts';
 
 const INTRANET_URL = Deno.env.get('INTRANET_SUPABASE_URL') ?? 'https://briqzyxfxsvulyizzbiu.supabase.co';
 
-type Module = 'stock' | 'report';
+// Each Intranet icon: Plantation Operation (stock), Management Report (report), Mantap (mantap)
+type Module = 'stock' | 'report' | 'mantap';
 
 // Must match ALL_SECTIONS in the classic app (root index.html) — the Super
 // Admin's session carries every section id as an array.
@@ -39,9 +40,7 @@ interface CheckResult {
 
 /** One API key per Intranet module (the token's audience is the module code). */
 function apiKeyFor(module: Module): string {
-  const key = module === 'report'
-    ? Deno.env.get('INTRANET_REPORT_API_KEY')
-    : Deno.env.get('INTRANET_PORT_API_KEY') || Deno.env.get('INTRANET_STOCK_API_KEY') || Deno.env.get('INTRANET_MODULE_API_KEY');
+  const key = moduleApiKey(module);
   if (!key) throw new ApiError('err_sso_not_set_up', 500);
   return key;
 }
@@ -75,11 +74,14 @@ async function findUser(email: string): Promise<UserRow | null> {
 /** First visit: create an HQ User row that can open the module they came from.
  *  - stock:  no __configured flag → the app defaults every section to 'view'
  *  - report: only Management Report ('view'); everything else 'none'
+ *  - mantap: only Worker Manage ('view'); everything else 'none'
  *  Estates are left empty — an admin assigns them in User Management. */
 async function createUser(email: string, name: string, module: Module): Promise<UserRow> {
   const permissions: Record<string, unknown> = module === 'report'
     ? { __role: 'hq_user', __configured: true, mgmtreport: 'view' }
-    : { __role: 'hq_user' };
+    : module === 'mantap'
+      ? { __role: 'hq_user', __configured: true, workers: 'view' }
+      : { __role: 'hq_user' };
   const row = {
     id: Date.now(), // same id scheme as the app / mantap-worker-admin
     name, email, password_hash: '', estates: [], permissions, status: 'active',
@@ -90,7 +92,7 @@ async function createUser(email: string, name: string, module: Module): Promise<
 }
 
 /** Creates the user's Supabase Auth account if needed and returns a session for it. */
-async function issueSession(row: UserRow) {
+async function issueSession(row: { email: string; id?: number; name?: string }) {
   const admin = serviceClient().auth.admin;
   // Returning users already have an Auth account: ask for the link first and
   // create the account only when it is missing (one round trip less per sign-in)
@@ -112,7 +114,8 @@ async function issueSession(row: UserRow) {
 function toSession(row: UserRow, companies: PortCompany[], avatar = '', intranetSuper = false,
   companyAccess: Record<string, { role: string; permissions: Record<string, unknown>; status: string }> = {},
   companyEstates: Record<string, string[]> = {},
-  companyLocationShort: Record<string, Record<string, string>> = {}) {
+  companyLocationShort: Record<string, Record<string, string>> = {},
+  companyLocationIds: Record<string, Record<string, string>> = {}) {
   // The Intranet Super Admin is the Super Admin here too
   const role = row.email.toLowerCase() === SUPER_ADMIN_EMAIL || intranetSuper ? 'superadmin' : roleOf(row);
   return {
@@ -136,40 +139,56 @@ function toSession(row: UserRow, companies: PortCompany[], avatar = '', intranet
     company_estates: companyEstates,
     // Short name of each location (Intranet → Company → Locations), by company then location name
     company_location_short: companyLocationShort,
+    // Opispro Location ID of each location (a company without locations: its own), by company then name
+    company_location_ids: companyLocationIds,
   };
 }
 
 // When this function instance last linked old estate names to companies
 let lastLink = 0;
 
+// The Intranet's master data per module icon, kept for a short while by this
+// function instance: people opening modules one after another do not each
+// wait for the whole company / people list again.
+const MD_TTL = 30 * 1000;
+const mdCache = new Map<Module, { at: number; md: Promise<Awaited<ReturnType<typeof intranetMasterData>>> }>();
+function masterData(module: Module) {
+  const hit = mdCache.get(module);
+  if (hit && Date.now() - hit.at < MD_TTL) return hit.md;
+  const md = intranetMasterData(module);
+  mdCache.set(module, { at: Date.now(), md });
+  md.catch(() => mdCache.delete(module));
+  return md;
+}
+
 Deno.serve(handler(async (_req, body) => {
   const token = String(body.token ?? '');
   if (!token || token.length > 4000) throw new ApiError('err_sso_invalid', 400);
-  const module: Module = body.module === 'report' ? 'report' : 'stock';
+  const module: Module = body.module === 'report' || body.module === 'mantap' ? body.module : 'stock';
 
+  // Fast path: everything that does not depend on each other runs at the same time.
+  // 1) redeem the token  ‖  the Intranet's master data (who has which companies)
+  const mdP = masterData(module);
+  mdP.catch(() => {}); // awaited below; never an unhandled rejection
   const check = await redeem(token, module);
   if (!check.allowed || !check.user?.email) throw new ApiError('err_forbidden', 403);
   const email = check.user.email.toLowerCase();
   const fullName = (check.user.full_name ?? '').trim() || email.split('@')[0];
 
+  // 2) the sign-in session (it needs only the email)  ‖  the person's row  ‖  master data
+  const authP = issueSession({ email, name: fullName });
+  authP.catch(() => {});
+  const [md, found] = await Promise.all([
+    mdP.catch((e) => {
+      console.error('[stock-sso] Intranet master data:', e instanceof Error ? e.message : e);
+      throw new ApiError(e instanceof Error && e.message === 'err_sso_not_set_up' ? 'err_sso_not_set_up' : 'err_intranet_unavailable', 503);
+    }),
+    findUser(email),
+  ]);
   // Which companies the Intranet gives this person for this module's icon.
   // No company → no entry: the Intranet decides who may open what.
-  let md;
-  try {
-    md = await intranetMasterData(module);
-  } catch (e) {
-    console.error('[stock-sso] Intranet master data:', e instanceof Error ? e.message : e);
-    throw new ApiError(e instanceof Error && e.message === 'err_sso_not_set_up' ? 'err_sso_not_set_up' : 'err_intranet_unavailable', 503);
-  }
   const companies = companiesForUser(email, md);
   if (!companies.length) throw new ApiError('err_no_company', 403);
-
-  // Fast path: everything that does not depend on each other runs at the same time.
-  // 1) the person's row  ‖  PORT's copy of the Intranet company list
-  const [found] = await Promise.all([
-    findUser(email),
-    saveCompanies(md).catch((e) => console.warn('[stock-sso] company list skipped:', e instanceof Error ? e.message : e)),
-  ]);
   let row = found ?? await createUser(email, fullName, module);
   if (row.status === 'inactive') throw new ApiError('err_inactive', 403);
   // The person is who the Intranet says they are: the row carries the Intranet
@@ -190,14 +209,12 @@ Deno.serve(handler(async (_req, body) => {
   }
   row = { ...row, ...fix } as UserRow;
 
-  // 2) this person's company access  ‖  their companies' locations  ‖  per-company
-  //    User Access  ‖  the sign-in session
+  // 3) their companies' locations  ‖  per-company User Access  ‖  the sign-in session
   const ids = companies.map((c) => c.id);
-  const [, estRes, perCoMap, auth] = await Promise.all([
-    saveUserCompanies(email, module, companies),
+  const [estRes, perCoMap, auth] = await Promise.all([
     serviceClient().from('port_estate_company').select('estate, company_id').in('company_id', ids).order('estate'),
     companyAccessRows([email], ids),
-    issueSession(row),
+    authP,
   ]);
   if (estRes.error) throw estRes.error;
   const estRows = (estRes.data ?? []) as { estate: string; company_id: string }[];
@@ -209,6 +226,8 @@ Deno.serve(handler(async (_req, body) => {
   for (const c of companies) companyEstates[c.id] = intranetEstatesOf(md, c.id);
   const companyLocationShort: Record<string, Record<string, string>> = {};
   for (const c of companies) companyLocationShort[c.id] = intranetLocationShortNames(md, c.id);
+  const companyLocationIds: Record<string, Record<string, string>> = {};
+  for (const c of companies) companyLocationIds[c.id] = intranetLocationIds(md, c.id);
   const perCo = perCoMap.get(email);
   const companyAccess: Record<string, { role: string; permissions: Record<string, unknown>; status: string }> = {};
   for (const c of companies) {
@@ -217,20 +236,26 @@ Deno.serve(handler(async (_req, body) => {
   }
   row = { ...row, estates };
 
-  // 3) After the answer: one write for the row, and the old-estate → company
-  //    link (it scans every data table, so at most once every 10 minutes)
+  // 4) After the answer: PORT's copy of the company list and of this person's
+  //    companies, one write for the row, and the old-estate → company link (it
+  //    scans every data table, so at most once every 10 minutes)
   const after = (async () => {
+    try {
+      await saveCompanies(md);
+      await saveUserCompanies(email, module, companies);
+    } catch (e) { console.warn('[stock-sso] company list skipped:', e instanceof Error ? e.message : e); }
     const { error } = await serviceClient().from(USERS_TABLE)
       .update({ ...fix, last_active: new Date().toISOString(), companies: ids, estates }).eq('id', row.id);
     if (error) console.warn('[stock-sso] user row update skipped:', error.message);
     if (Date.now() - lastLink > 10 * 60 * 1000) {
       lastLink = Date.now();
       try { await linkEstates(); } catch (e) { console.warn('[stock-sso] estate link skipped:', e instanceof Error ? e.message : e); }
+      try { await matchLocations(md); } catch (e) { console.warn('[stock-sso] location match skipped:', e instanceof Error ? e.message : e); }
     }
   })();
   // deno-lint-ignore no-explicit-any
   const rt = (globalThis as any).EdgeRuntime;
   if (rt?.waitUntil) rt.waitUntil(after); else await after;
 
-  return { session: toSession(row, companies, String(check.user.avatar_url ?? ''), intranetSuper, companyAccess, companyEstates, companyLocationShort), auth, module };
+  return { session: toSession(row, companies, String(check.user.avatar_url ?? ''), intranetSuper, companyAccess, companyEstates, companyLocationShort, companyLocationIds), auth, module };
 }));

@@ -20,7 +20,7 @@ export type PortModule = 'stock' | 'report' | 'mantap';
 
 interface Company {
   id: string; code: string | null; name: string; short_name: string | null;
-  opispro_id?: string | null; is_active: boolean; sort_order: number | null;
+  opispro_id?: string | null; location_id?: string | null; is_active: boolean; sort_order: number | null;
 }
 
 export interface IntranetEstate { id: string; company_id: string; name: string; short_name: string | null; sort_order: number | null; is_active: boolean }
@@ -49,6 +49,42 @@ export function intranetEstatesOf(md: MasterData, companyId: string): string[] {
   const out: string[] = [];
   for (const e of locs.sort((a, b) => biz(a) - biz(b) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))) {
     const n = e.name.trim(); if (n && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/** A company's Intranet Locations grouped by Business, in the Intranet's business
+ *  and location order: [{ id, name, locations: [location name, …] }]. Locations
+ *  without a business come last under id '' (name ''). */
+export function intranetLocationGroups(md: MasterData, companyId: string): { id: string; name: string; locations: string[] }[] {
+  const locs = (md.locations ?? []).filter((e) => e.company_id === companyId && e.is_active !== false);
+  const bizName = new Map((md.businesses ?? []).map((b) => [b.id, b.name]));
+  const bizOrder = new Map((md.businesses ?? []).map((b, i) => [b.id, i]));
+  const key = (e: { group_id?: string | null }) => (e.group_id && bizName.has(e.group_id) ? e.group_id : '');
+  const groups = new Map<string, { id: string; name: string; locations: string[] }>();
+  for (const e of locs.sort((a, b) => (bizOrder.get(key(a)) ?? 1e6) - (bizOrder.get(key(b)) ?? 1e6) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))) {
+    const k = key(e), n = (e.name ?? '').trim();
+    if (!n) continue;
+    if (!groups.has(k)) groups.set(k, { id: k, name: k ? String(bizName.get(k)) : '', locations: [] });
+    if (!groups.get(k)!.locations.includes(n)) groups.get(k)!.locations.push(n);
+  }
+  return [...groups.values()];
+}
+
+/** Opispro Location ID of each location of a company, by location name. A
+ *  company without multiple locations is its own one location: its name → its
+ *  own Location ID (Intranet → Company → Business Details). */
+export function intranetLocationIds(md: MasterData, companyId: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const locs = (md.locations ?? []).filter((e) => e.company_id === companyId && e.is_active !== false);
+  for (const e of locs) {
+    const n = (e.name ?? '').trim(), id = (e.location_id ?? '').trim();
+    if (n && id && !out[n]) out[n] = id;
+  }
+  if (!locs.length) {
+    const c = (md.companies ?? []).find((x) => x.id === companyId);
+    const id = (c?.location_id ?? '').trim();
+    if (c && id) out[c.name.trim()] = id;
   }
   return out;
 }
@@ -128,8 +164,12 @@ export async function saveCompanies(md: MasterData): Promise<{ added: string[]; 
   const rows = list.map((c) => ({
     id: c.id, code: (c.code ?? '').trim() || null, name: c.name.trim(), short_name: (c.short_name ?? '').trim() || null,
     opispro_id: c.opispro_id ?? null, is_active: c.is_active !== false, synced_at: now,
+    location_id: (c.location_id ?? '').trim() || null, // the company's own Location ID (no multiple locations)
   }));
-  const { error: e2 } = await db.from('port_companies').upsert(rows, { onConflict: 'id' });
+  let { error: e2 } = await db.from('port_companies').upsert(rows, { onConflict: 'id' });
+  if (e2 && /location_id/.test(e2.message ?? '')) { // before the 20261209 SQL: save without it
+    ({ error: e2 } = await db.from('port_companies').upsert(rows.map(({ location_id: _l, ...r }) => r), { onConflict: 'id' }));
+  }
   if (e2) throw e2;
 
   const seen = new Set(rows.map((r) => r.id));
@@ -167,11 +207,63 @@ export async function linkEstates(): Promise<{ linked: number; filled: number; u
   return { linked: r.linked ?? 0, filled: r.filled ?? 0, unlinked: r.unlinked ?? [] };
 }
 
+/** Old estate names → MJM Intranet Locations (port_estate_company.location_name /
+ *  location_id), like the company link. Rules, only when exactly one location fits:
+ *  same name or short name; the name after the company name ("Mega Jutamas (Sg Rait)",
+ *  "Mega Jutamas - Sg Rait"); or all words of the location in the old name.
+ *  A company without Intranet locations is its own one location. Rows set by hand
+ *  (location_matched_by = 'manual') only get their Location ID refreshed. */
+export async function matchLocations(md: MasterData): Promise<{ matched: number }> {
+  const db = serviceClient();
+  const { data, error } = await db.from('port_estate_company').select('estate, company_id, location_name, location_id, location_matched_by').not('company_id', 'is', null);
+  if (error) { if (/location_name/.test(error.message ?? '')) return { matched: 0 }; throw error; } // before the 20261210 SQL
+  const norm = (x: string) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = (x: string) => norm(x).split(' ').filter(Boolean);
+  let matched = 0;
+  for (const r of (data ?? []) as { estate: string; company_id: string; location_name: string | null; location_id: string | null; location_matched_by: string }[]) {
+    const co = (md.companies ?? []).find((c) => c.id === r.company_id);
+    if (!co) continue;
+    const locs = (md.locations ?? []).filter((e) => e.company_id === co.id && e.is_active !== false)
+      .map((e) => ({ name: (e.name ?? '').trim(), short: (e.short_name ?? '').trim(), id: (e.location_id ?? '').trim() })).filter((e) => e.name);
+    let hit: { name: string; id: string } | null = null;
+    // Already linked to a Location ID that still exists → stay with it (follow a rename).
+    // E.g. a company that had one location (its own ID) and now has several: its first
+    // location keeps that ID, so what was linked before stays on it.
+    const byId = r.location_id ? locs.find((x) => x.id && x.id === r.location_id) : undefined;
+    if (byId) {
+      if (byId.name === r.location_name) continue;
+      hit = byId;
+    } else if (r.location_matched_by === 'manual') {
+      const l = locs.find((x) => x.name === r.location_name);
+      if (l && l.id !== (r.location_id ?? '')) hit = l; else continue; // refresh the ID only
+    } else if (!locs.length) {
+      hit = { name: co.name.trim(), id: (co.location_id ?? '').trim() }; // the company is its own one location
+    } else {
+      const e = norm(r.estate);
+      const coNames = [co.name, co.short_name ?? ''].map(norm).filter(Boolean);
+      let rest = e;
+      for (const cn of coNames) if (rest.startsWith(cn + ' ')) { rest = rest.slice(cn.length).trim(); break; }
+      const by = (f: (l: typeof locs[number]) => boolean) => { const m = locs.filter(f); return m.length === 1 ? m[0] : null; };
+      hit = by((l) => norm(l.name) === e || (!!l.short && norm(l.short) === e))
+        ?? by((l) => norm(l.name) === rest || (!!l.short && norm(l.short) === rest))
+        ?? by((l) => { const w = words(l.name), ew = words(r.estate); return w.length > 0 && w.every((x) => ew.includes(x)); });
+    }
+    if (!hit) continue;
+    if (hit.name === r.location_name && (hit.id || null) === (r.location_id || null)) continue;
+    const { error: e2 } = await db.from('port_estate_company')
+      .update({ location_name: hit.name, location_id: hit.id || null, updated_at: new Date().toISOString() }).eq('estate', r.estate);
+    if (e2) throw e2;
+    matched++;
+  }
+  return { matched };
+}
+
 /** Full sync: Intranet companies into port_companies, then old estate names
  *  linked to them. Runs at every sign-in from the Intranet and from
  *  Settings → "Sync from Intranet". */
 export async function syncCompaniesFromIntranet(md?: MasterData): Promise<SyncResult> {
   const saved = await saveCompanies(md ?? await intranetMasterData('stock'));
   const link = await linkEstates();
+  try { await matchLocations(md ?? await intranetMasterData('stock')); } catch (e) { console.warn('[sync] location match skipped:', e instanceof Error ? e.message : e); }
   return { ok: true, ...saved, skipped: false, ...link };
 }
