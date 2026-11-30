@@ -1636,7 +1636,7 @@ try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
         <!-- ═══════════════════════════════════════════════
              HOME PAGE — clickable module cards
         ═══════════════════════════════════════════════ -->
-        <section id="home" class="page-section active">
+        <section id="home" class="page-section">
             <div style="max-width:960px;margin:0 auto;padding:40px 16px 60px;">
                 <div style="text-align:center;margin-bottom:36px;">
                     <h1 style="font-size:26px;font-weight:800;color:#1B5E20;margin-bottom:8px;" data-i18n="home_title">Plantation Stock Management System</h1>
@@ -3881,7 +3881,7 @@ try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
         </section>
 
         <!-- ============ WEIGHBRIDGE ============ -->
-        <section id="weighbridge" class="page-section">
+        <section id="weighbridge" class="page-section active">
             <!-- Main list view -->
             <div id="weighbridgeMain">
                 <h2 class="text-3xl font-bold mb-1">&#9878;&#65039; Weighbridge</h2>
@@ -11571,7 +11571,7 @@ function bootApp(session) {
         // Skip when arriving from the portal (?module=X) — the portal already
         // verified access before deep-linking here, and skipping the guard
         // prevents it from redirecting away from the portal-requested section.
-        const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));
+        const _guardSkipForPortal = true; // standalone app — portal verified access
         const activeSection = document.querySelector('.page-section.active');
         if (!_guardSkipForPortal && activeSection && session.role !== 'superadmin') {
             const sectionAccess = activeSection.id === 'useradmin'

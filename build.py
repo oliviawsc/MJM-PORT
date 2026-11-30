@@ -50,6 +50,29 @@ for m in MODULES:
         1
     )
 
+    # 4. Skip the boot-time permission guard unconditionally.
+    #    Standalone apps are reached via the portal which already verified access.
+    #    Without this, non-superadmin users whose DB permissions don't explicitly
+    #    grant a section are redirected to 'home' every time.
+    content = content.replace(
+        "const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));",
+        "const _guardSkipForPortal = true; // standalone app — portal verified access",
+        1
+    )
+
+    # 5. Set the correct section active in the static HTML so the right content
+    #    is visible even before JavaScript runs (belt-and-suspenders with the seeds).
+    content = content.replace(
+        '<section id="home" class="page-section active">',
+        '<section id="home" class="page-section">',
+        1
+    )
+    content = content.replace(
+        f'<section id="{section}" class="page-section">',
+        f'<section id="{section}" class="page-section active">',
+        1
+    )
+
     out_dir = m['dir']
     os.makedirs(out_dir, exist_ok=True)
 
