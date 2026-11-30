@@ -11040,12 +11040,14 @@ function bootApp(session) {
     // Remove the pre-auth flash-prevention style (no longer needed once booted)
     const _preAuthHide = document.getElementById('pre-auth-hide');
     if (_preAuthHide) _preAuthHide.remove();
-    document.getElementById('authOverlay').style.display = 'none';
+    const _authOverlayEl = document.getElementById('authOverlay');
+    if (_authOverlayEl) _authOverlayEl.style.display = 'none';
     // For estate users, defer revealing appLayout until after the mobile hub is
     // fully set up (estate-mobile class + navToSection). Revealing it here first
     // would briefly show the desktop layout before the mobile setup completes.
     if (!isEstateMobile(session)) {
-        document.getElementById('appLayout').classList.remove('hidden');
+        const _appLayoutEl = document.getElementById('appLayout');
+        if (_appLayoutEl) _appLayoutEl.classList.remove('hidden');
     }
 
     // Populate the sidebar estate dropdown with only this user's estates
@@ -12530,7 +12532,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Quick resume from sessionStorage so the app appears instantly on refresh.
     const localSession = loadSession();
     if (localSession) {
-        bootApp(localSession);
+        try {
+            bootApp(localSession);
+        } catch (_bootErr) {
+            console.error('[boot] bootApp failed', _bootErr);
+            // Only show the sign-in screen if the app layout was never revealed.
+            // If the reveal already happened, something crashed after boot — keep
+            // the layout visible rather than covering it with the sign-in screen.
+            const _al = document.getElementById('appLayout');
+            if (!_al || _al.classList.contains('hidden')) {
+                document.getElementById('pre-auth-hide')?.remove();
+                const _ao = document.getElementById('authOverlay');
+                if (_ao) _ao.style.display = 'flex';
+                return;
+            }
+        }
         // Do NOT return — always do the Supabase check below to catch
         // permission changes made by an admin while this user was logged in.
     }
