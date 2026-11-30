@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-110';
+var APP_BUILD = '20261130-111';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -11582,16 +11582,32 @@ function bootApp(session) {
     // Deep link from MJM Intranet: ?module=stock opens Home, ?module=report
     // opens Management Report. The parameter is removed after use so a
     // later reload resumes the last page as before.
+    // Navigate directly (bypass the user-facing permission alert) — the portal
+    // already verified the user may open this module before linking here.
     const _params = new URLSearchParams(window.location.search);
     applyIntranetCompany(gwCompanyHints(_params));
     const _module = _params.get('module');
     if (_module) {
-        if (_module === 'report') navigateToSection('mgmtreport');
-        else if (_module === 'ffbrecord') navigateToSection('ffbrecord');
-        else if (_module === 'rainfall') navigateToFirstRainfallSection();
-        else if (_module === 'stock') navigateToSection('home');
-        else if (_module === 'carlos') navigateToSection('carlos');
-        else if (_module === 'weighbridge') navigateToSection('weighbridge');
+        var _portalTarget = null;
+        if (_module === 'report') _portalTarget = 'mgmtreport';
+        else if (_module === 'ffbrecord') _portalTarget = 'ffbrecord';
+        else if (_module === 'carlos') _portalTarget = 'carlos';
+        else if (_module === 'weighbridge') _portalTarget = 'weighbridge';
+        else if (_module === 'stock') _portalTarget = 'home';
+        if (_portalTarget) {
+            var _pl = document.getElementById('appLayout');
+            if (_pl) _pl.classList.toggle('home-mode', _portalTarget === 'home');
+            document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+            var _pnb = document.querySelector('.nav-item[data-target="' + _portalTarget + '"]');
+            if (_pnb) _pnb.classList.add('active');
+            document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+            var _psec = document.getElementById(_portalTarget);
+            if (_psec) _psec.classList.add('active');
+            sessionStorage.setItem('opp_active_section', _portalTarget);
+            if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(_portalTarget);
+        } else if (_module === 'rainfall') {
+            navigateToFirstRainfallSection();
+        }
         const _url = new URL(window.location.href);
         ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t', '_lr'].forEach((k) => _url.searchParams.delete(k));
         history.replaceState(null, '', _url.pathname + _url.search + _url.hash);
@@ -11699,25 +11715,26 @@ function updateMobileBottomNav(sectionId) {
 function applyNavPermissions(session) {
     const isSuperAdmin = session.role === 'superadmin';
     const isHQ         = session.role === 'hq_user';
+    const isAdmin      = session.role === 'admin';
 
     // Mark body so CSS can hide mobile-only chrome for admin/HQ roles
-    document.body.classList.toggle('webapp-role', isSuperAdmin || isHQ);
+    document.body.classList.toggle('webapp-role', isSuperAdmin || isHQ || isAdmin);
 
-    // Show Adjustment transaction type only for superadmin and hq_user
+    // Show Adjustment transaction type only for superadmin, admin and hq_user
     const adjBtn = document.getElementById('txnTypeBtnAdj');
-    if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ) ? 'flex' : 'none';
+    if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ || isAdmin) ? 'flex' : 'none';
 
     // Show/hide admin-only nav items (setup pages now consolidated in Settings)
-    var _navUA = document.getElementById('navUserAdmin'); if (_navUA) _navUA.classList.toggle('hidden', !isSuperAdmin);
-    var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin);
+    var _navUA = document.getElementById('navUserAdmin'); if (_navUA) _navUA.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
     document.getElementById('navManuring').classList.toggle('hidden', !isSuperAdmin);
     document.getElementById('navFieldmaint').classList.toggle('hidden', !isSuperAdmin);
 
     // Show/hide admin-only home page cards
     const homeCardSettings  = document.getElementById('homeCardSettings');
     const homeCardUserAdmin = document.getElementById('homeCardUserAdmin');
-    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin);
-    if (homeCardUserAdmin) homeCardUserAdmin.classList.toggle('hidden', !isSuperAdmin);
+    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    if (homeCardUserAdmin) homeCardUserAdmin.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
 
     // Dashboard home card: visible only if dashboard is accessible
     const homeCardDashboard = document.getElementById('homeCardDashboard');
@@ -17961,7 +17978,9 @@ function navigateToSection(target) {
     }
     const session = loadSession();
     if (session && session.role !== 'superadmin') {
-        if (['useradmin','settings','items','locations','manuring','fieldmaint'].includes(target)) return;
+        // 'settings' is accessible to admin role; all other setup-only pages remain superadmin-only.
+        if (['useradmin','items','locations','manuring','fieldmaint'].includes(target)) return;
+        if (target === 'settings' && session.role !== 'admin') return;
         if (target !== 'home') {
             const access = typeof getSectionAccess === 'function' ? getSectionAccess(session, target) : 'none';
             if (access === 'none') { alert('You do not have permission to access this section.'); return; }
