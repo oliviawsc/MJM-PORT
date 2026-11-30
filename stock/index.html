@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261127-107';
+var APP_BUILD = '20261130-108';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -12812,17 +12812,50 @@ async function saveEditUser() {
 }
 
 // ── Auto-resume session on page load ──────────────────────────────
+// Last-resort blank-page recovery: if window finishes loading and neither the
+// app layout nor the auth overlay is visible, something in the boot sequence
+// silently failed (an uncaught async throw, an unresolved await, etc.).
+// Force-reveal the app layout when a valid intranet session is cached, or
+// show the auth overlay so the user can re-open from MJM Intranet.
+window.addEventListener('load', function () {
+    setTimeout(function () {
+        var _layout  = document.getElementById('appLayout');
+        var _overlay = document.getElementById('authOverlay');
+        var _layoutVisible  = _layout  && getComputedStyle(_layout).display  !== 'none';
+        var _overlayVisible = _overlay && getComputedStyle(_overlay).display !== 'none';
+        if (_layoutVisible || _overlayVisible) return; // something is already showing — OK
+        console.warn('[last-resort] page still blank after 1.5 s; recovering');
+        var _preAuth   = document.getElementById('pre-auth-hide');
+        var _preMobile = document.getElementById('pre-mobile-hide');
+        if (_preAuth)   _preAuth.remove();
+        if (_preMobile) _preMobile.remove();
+        try {
+            var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s && _s.via === 'intranet' && _layout) {
+                // Valid session — reveal the layout so the user sees the app even if
+                // boot initialisation was incomplete.
+                _layout.classList.remove('hidden');
+                return;
+            }
+        } catch (_e) {}
+        // No valid session — show the auth overlay so the user can sign in again.
+        if (_overlay) _overlay.style.display = 'flex';
+    }, 1500);
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
     // Populate the Account Type select in the register form from the ROLES constant
-    const regRoleEl = document.getElementById('regRole');
-    if (regRoleEl) regRoleEl.innerHTML = buildRoleOptions('estate_user');
-
-    // Populate estate checkboxes in the register form from the global list
-    populateRegEstatesGrid();
-
-    renderPermissionCheckboxes();
-    // Apply saved language preference regardless of login state
-    setLang(localStorage.getItem('opp_lang') || 'en');
+    try {
+        const regRoleEl = document.getElementById('regRole');
+        if (regRoleEl) regRoleEl.innerHTML = buildRoleOptions('estate_user');
+        // Populate estate checkboxes in the register form from the global list
+        populateRegEstatesGrid();
+        renderPermissionCheckboxes();
+        // Apply saved language preference regardless of login state
+        setLang(localStorage.getItem('opp_lang') || 'en');
+    } catch (_initErr) {
+        console.warn('[DOMContentLoaded init]', _initErr);
+    }
 
     // Sign-in from MJM Intranet: ?gw_token=… wins over any cached session
     // (so switching Intranet users works). See signInFromIntranet().
