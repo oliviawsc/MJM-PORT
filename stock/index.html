@@ -1174,7 +1174,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261130-111';
+var APP_BUILD = '20261130-112';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -11315,6 +11315,20 @@ function bootApp(session) {
         const hubSec = document.getElementById('estate_hub');
         if (hubSec) hubSec.classList.remove('active');
 
+        // If this page load came from the portal with ?module=X, pre-seed
+        // sessionStorage NOW — before the section-restore code below reads it —
+        // so the restore directly activates the portal-requested section instead
+        // of whatever was last open.  The module routing at the end of bootApp
+        // also sets the section, but setting it here means the permission guard
+        // (lines ~11540) sees the correct section and doesn't redirect to home.
+        {
+            var _portalEarly = new URLSearchParams(window.location.search).get('module');
+            var _portalEarlyMap = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home' };
+            if (_portalEarly && _portalEarlyMap[_portalEarly]) {
+                sessionStorage.setItem('opp_active_section', _portalEarlyMap[_portalEarly]);
+            }
+        }
+
         // Resume whichever section the user was last viewing before the page
         // reloaded — sessionStorage survives a refresh but not a fresh visit
         // or logout (see logoutUser(), which clears it). The static HTML
@@ -11605,6 +11619,18 @@ function bootApp(session) {
             if (_psec) _psec.classList.add('active');
             sessionStorage.setItem('opp_active_section', _portalTarget);
             if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(_portalTarget);
+            // Safety fallback: re-apply after any async post-boot operations.
+            // Uses a closure to capture _portalTarget value.
+            (function(t) {
+                setTimeout(function() {
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _sf = document.getElementById(t);
+                    if (_sf) _sf.classList.add('active');
+                    sessionStorage.setItem('opp_active_section', t);
+                    var _lf = document.getElementById('appLayout');
+                    if (_lf) _lf.classList.toggle('home-mode', t === 'home');
+                }, 0);
+            })(_portalTarget);
         } else if (_module === 'rainfall') {
             navigateToFirstRainfallSection();
         }
