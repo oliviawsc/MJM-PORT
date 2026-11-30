@@ -11546,7 +11546,7 @@ function bootApp(session) {
         else if (_module === 'carlos') navigateToSection('carlos');
         else if (_module === 'weighbridge') navigateToSection('weighbridge');
         const _url = new URL(window.location.href);
-        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short'].forEach((k) => _url.searchParams.delete(k));
+        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t'].forEach((k) => _url.searchParams.delete(k));
         history.replaceState(null, '', _url.pathname + _url.search + _url.hash);
     }
 }

@@ -254,6 +254,11 @@
         Object.keys(ctx).forEach((k) => u.searchParams.set(k, ctx[k]));
         return u.pathname + u.search;
     }
+    function appLinkFresh(module) {
+        const link = appLink(module);
+        if (!link.includes('stock/index.html')) return link;
+        try { const u = new URL(link, location.href); u.searchParams.set('_t', Date.now()); return u.pathname + u.search; } catch (e) { return link; }
+    }
     function cleanUrl() {
         try {
             const u = new URL(location.href);
@@ -467,7 +472,7 @@
             if (!currentCompany()) pickCompany(companies[0].id);
             const c = currentCompany();
             if (c) currentLocation(c, locationsOf(c));
-            if (canOpen(liveSession, wantM)) return location.replace(appLink(wantMod));
+            if (canOpen(liveSession, wantM)) return location.replace(appLinkFresh(wantMod));
         }
         document.documentElement.style.visibility = '';
         if (session && window.supabase) {
@@ -479,6 +484,35 @@
         }
         draw(session, error);
         enableDrag(document.getElementById('grid'));
+        // On every stock-module tile click: clear any SW-cached stock/index.html entries
+        // and add a fresh timestamp so neither the SW cache nor the browser HTTP cache
+        // can serve a stale copy — the network always delivers the latest build.
+        document.getElementById('grid').addEventListener('click', function (e) {
+            if (e.defaultPrevented) return; // drag already suppressed this click
+            var tile = e.target.closest('a.tile');
+            if (!tile) return;
+            var href = tile.getAttribute('href') || '';
+            if (href.indexOf('stock/index.html') === -1) return;
+            e.preventDefault();
+            var clearP = Promise.resolve();
+            if (typeof caches !== 'undefined') {
+                clearP = caches.keys().then(function (names) {
+                    return Promise.all(names.map(function (n) {
+                        return caches.open(n).then(function (c) {
+                            return c.keys().then(function (ks) {
+                                return Promise.all(ks.filter(function (k) {
+                                    try { return new URL(k.url).pathname.endsWith('/stock/index.html'); } catch (_e) { return false; }
+                                }).map(function (k) { return c.delete(k); }));
+                            });
+                        });
+                    }));
+                }).catch(function () {});
+            }
+            var u = new URL(href, location.href);
+            u.searchParams.set('_t', Date.now());
+            var dest = u.pathname + u.search;
+            clearP.then(function () { window.location.href = dest; }).catch(function () { window.location.href = dest; });
+        }, true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
         document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) document.getElementById('coMenu').classList.remove('open'); });
         document.getElementById('esBtn').onclick = () => document.getElementById('esMenu').classList.toggle('open');
