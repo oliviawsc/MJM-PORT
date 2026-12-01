@@ -291,8 +291,18 @@ function switchTopCompany(id) {
     var sess = loadSession(); if (!sess) return;
     var companies = Array.isArray(sess.companies) ? sess.companies : [];
     var c = companies.find(function(x) { return x.id === id; });
-    if (!c || (sess.company_id && c.id === sess.company_id)) return;
+    if (!c) return;
+    if (sess.company_id && c.id === sess.company_id) return; // already on this company
+
+    // Apply company to session — same logic as portal's applyCompany()
+    var acc = sess.company_access && sess.company_access[c.id];
+    if (acc && sess.role !== 'superadmin') { sess.role = acc.role; sess.permissions = acc.permissions; }
+    var est = sess.company_estates && sess.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { sess.estates = est; if (!est.includes(sess.estate)) sess.estate = ''; }
+    sess.company_id = c.id; sess.company_name = c.name;
+    saveSession(sess);
     try { localStorage.setItem('port_company_id', c.id); localStorage.setItem('port_company', c.name); } catch(e) {}
+
     var sw = document.getElementById('switchOverlay');
     if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
     setTimeout(function() { location.reload(); }, 350);
