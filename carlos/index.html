@@ -179,7 +179,9 @@ const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'applic
 async function api(path, opt) {
     var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
     if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.hint || m; } catch(e) {} throw new Error(m); }
-    return res.status === 204 ? null : res.json();
+    if (res.status === 204) return null;
+    var text = await res.text();
+    return text ? JSON.parse(text) : null;
 }
 
 /* ── Session ────────────────────────────────────────────────── */
@@ -611,7 +613,7 @@ async function carlosSaveYear(year) {
         }
         await api('port_carlos_cases?on_conflict=estate,year,month', {
             method: 'POST',
-            headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+            headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }),
             body: JSON.stringify(upserts)
         });
         _carlosCasesRows = { key: '', estate: '', rows: [], loaded: false };
