@@ -281,7 +281,7 @@ function populateTopEstatePicker(allowedEstates, currentEstate) {
 
 function setActiveEstate(estate) {
     activeEstate = estate;
-    _carlosCasesRows  = { estate: '', rows: [], loaded: false };
+    _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
     _carlosExtraYears = [];
     renderCarlosModule();
 }
@@ -333,18 +333,23 @@ document.addEventListener('click', function(e) {
    CARLOS MODULE FUNCTIONS
    ══════════════════════════════════════════════════════════════ */
 async function carlosLoadRows(estate) {
-    if (_carlosCasesRows.estate === estate && _carlosCasesRows.loaded) return _carlosCasesRows.rows;
-    var { data, error } = await supabaseClient.from('port_carlos_cases')
+    var sess = loadSession();
+    var companyId = sess && sess.company_id ? sess.company_id : null;
+    var cacheKey = estate + '::' + (companyId || '');
+    if (_carlosCasesRows.key === cacheKey && _carlosCasesRows.loaded) return _carlosCasesRows.rows;
+    var query = supabaseClient.from('port_carlos_cases')
         .select('*').eq('estate', estate).order('year').order('month');
+    if (companyId) query = query.eq('company_id', companyId);
+    var { data, error } = await query;
     if (error) throw error;
-    _carlosCasesRows = { estate: estate, rows: data || [], loaded: true };
+    _carlosCasesRows = { key: cacheKey, estate: estate, rows: data || [], loaded: true };
     return _carlosCasesRows.rows;
 }
 
 function renderCarlosModule() {
     var estate = activeEstate;
     if (_carlosCasesRows.estate !== estate) {
-        _carlosCasesRows  = { estate: '', rows: [], loaded: false };
+        _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
         _carlosExtraYears = [];
     }
     if (_carlosActiveTab === 'cases') renderCarlosCasesTab();
@@ -555,7 +560,7 @@ async function carlosSaveYear(year) {
         var { error } = await supabaseClient.from('port_carlos_cases')
             .upsert(upserts, { onConflict: 'estate,year,month' });
         if (error) throw error;
-        _carlosCasesRows = { estate: '', rows: [], loaded: false };
+        _carlosCasesRows = { key: '', estate: '', rows: [], loaded: false };
         await carlosLoadRows(estate);
         _renderCarlosCasesSummary(_carlosCasesRows.rows);
         if (btn) { btn.disabled = false; btn.textContent = '✓ Saved'; setTimeout(function() { if (btn) btn.textContent = 'Save'; }, 2000); }
