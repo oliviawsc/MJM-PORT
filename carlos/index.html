@@ -602,7 +602,12 @@ async function carlosSaveYear(year) {
     var ce   = session.company_estates;
     var locs = (cid && ce && Array.isArray(ce[cid])) ? ce[cid].filter(Boolean)
              : (Array.isArray(session.estates) ? session.estates : []);
-    var def  = session.estate || (locs.length ? locs[0] : '');
+    var _portLocFallback = '';
+    if (cid) { try { _portLocFallback = localStorage.getItem('port_location:' + cid) || ''; } catch(e) {} }
+    var def  = (session.estate && locs.includes(session.estate))
+             ? session.estate
+             : (_portLocFallback && locs.includes(_portLocFallback) ? _portLocFallback
+             : (locs.length ? locs[0] : ''));
     populateTopEstatePicker(locs, def);
 
     // Set initial active estate and render
