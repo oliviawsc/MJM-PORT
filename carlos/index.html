@@ -10,7 +10,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -169,15 +168,21 @@
 </main>
 
 <script>
-/* ── Supabase ───────────────────────────────────────────────── */
+/* ── Supabase (direct REST — no JS client) ──────────────────── */
 const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
-const supabaseClient = (window.supabase && typeof window.supabase.createClient === 'function')
-    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
-    : null;
+const KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+const SESSION_KEY = 'opp_auth_session';
+const COMPANY_ID_KEY = 'port_company_id';
+const COMPANY_KEY    = 'port_company';
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+
+async function api(path, opt) {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
+    if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.hint || m; } catch(e) {} throw new Error(m); }
+    return res.status === 204 ? null : res.json();
+}
 
 /* ── Session ────────────────────────────────────────────────── */
-const SESSION_KEY = 'opp_auth_session';
 function loadSession() {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e) { return null; }
 }
@@ -185,11 +190,61 @@ function saveSession(s) {
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e) {}
 }
 
+/* ── Company / Estate init (mirrors Estate Info pattern) ────── */
+var session = loadSession();
+if (session && session.via !== 'intranet') session = null;
+
+var companies = (session && Array.isArray(session.companies))
+    ? session.companies.filter(function(c) { return c && c.id && c.name; })
+    : [];
+
+var _params = new URLSearchParams(location.search);
+
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) ||
+           companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+
+var _ctxEstate = (_params.get('gw_estate') || '').trim();
+var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+
+/* clean gw_ params from the URL immediately after reading them */
+(function cleanUrl() {
+    try {
+        var u = new URL(location.href);
+        ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(function(k) { u.searchParams.delete(k); });
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
+})();
+
+if (!company) {
+    try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
+}
+if (!company && session) {
+    company = findCompany(session.company_id) || (companies.length === 1 ? companies[0] : null);
+}
+
+/* ── Estates for the active company ────────────────────────── */
+var locs = [];
+function loadEstates() {
+    locs = [];
+    if (!company) return '';
+    var ce = session && session.company_estates;
+    if (ce && Array.isArray(ce[company.id])) locs = ce[company.id].filter(Boolean);
+    if (!locs.length && session && Array.isArray(session.estates)) locs = session.estates.filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = _ctxEstate;
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+
 /* ── Active estate (global — used by Carlos functions) ─────── */
 var activeEstate = '';
 
 /* ── Module state ───────────────────────────────────────────── */
-var _carlosCasesRows  = { estate: '', rows: [], loaded: false };
+var _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
 var _carlosExtraYears = [];
 var _carlosActiveTab  = 'cases';
 
@@ -217,10 +272,10 @@ function setLang(lang) {
 }
 
 /* ── Avatar ─────────────────────────────────────────────────── */
-function updateAvatarFromSession(session) {
-    if (!session) return;
-    var name  = session.name  || '';
-    var email = session.email || '';
+function updateAvatarFromSession(sess) {
+    if (!sess) return;
+    var name  = sess.name  || '';
+    var email = sess.email || '';
     var initials = name ? (name.trim().split(' ')[0][0] || '').toUpperCase() : (email[0] || '?').toUpperCase();
     var circle = document.getElementById('avatarCircle');
     var aname  = document.getElementById('avatarName');
@@ -231,19 +286,17 @@ function updateAvatarFromSession(session) {
 }
 
 /* ── Company picker ─────────────────────────────────────────── */
-function populateTopCompanyPicker(session) {
-    var companies = Array.isArray(session && session.companies) ? session.companies : [];
-    var companyName = (session && session.company_name) || (companies[0] && companies[0].name) || '';
+function populateTopCompanyPicker() {
     var pick = document.getElementById('topCompanyPick');
     var btn  = document.getElementById('topCompanyBtn');
     var menu = document.getElementById('topCompanyMenu');
     if (!pick) return;
-    if (!companyName) { pick.style.display = 'none'; return; }
+    if (!companies.length || !company) { pick.style.display = 'none'; return; }
     pick.style.display = '';
-    if (btn) btn.textContent = companyName;
+    if (btn) btn.textContent = company.name;
     if (menu) {
         menu.innerHTML = companies.map(function(c) {
-            return '<button type="button" data-co="' + c.id + '" class="' + (c.name === companyName ? 'on' : '') + '">' + c.name + '</button>';
+            return '<button type="button" data-co="' + c.id + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + c.name + '</button>';
         }).join('');
         menu.onclick = function(e) {
             var b = e.target.closest('[data-co]'); if (!b) return;
@@ -270,17 +323,18 @@ function populateTopEstatePicker(allowedEstates, currentEstate) {
         menu.onclick = function(ev) {
             var b = ev.target.closest('[data-es]'); if (!b) return;
             menu.classList.remove('open');
-            var estate = b.dataset.es;
-            if (btn) btn.textContent = estate;
-            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === estate); });
-            setActiveEstate(estate);
+            var est = b.dataset.es;
+            if (btn) btn.textContent = est;
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === est); });
+            try { if (company && est) localStorage.setItem('port_location:' + company.id, est); } catch(e) {}
+            setActiveEstate(est);
         };
     }
     if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
 }
 
-function setActiveEstate(estate) {
-    activeEstate = estate;
+function setActiveEstate(est) {
+    activeEstate = est;
     _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
     _carlosExtraYears = [];
     renderCarlosModule();
@@ -288,20 +342,18 @@ function setActiveEstate(estate) {
 
 /* ── Switch company ─────────────────────────────────────────── */
 function switchTopCompany(id) {
-    var sess = loadSession(); if (!sess) return;
-    var companies = Array.isArray(sess.companies) ? sess.companies : [];
-    var c = companies.find(function(x) { return x.id === id; });
-    if (!c) return;
-    if (sess.company_id && c.id === sess.company_id) return; // already on this company
+    if (!session) return;
+    var c = findCompany(id);
+    if (!c || (company && c.id === company.id)) return;
 
     // Apply company to session — same logic as portal's applyCompany()
-    var acc = sess.company_access && sess.company_access[c.id];
-    if (acc && sess.role !== 'superadmin') { sess.role = acc.role; sess.permissions = acc.permissions; }
-    var est = sess.company_estates && sess.company_estates[c.id];
-    if (Array.isArray(est) && est.length) { sess.estates = est; if (!est.includes(sess.estate)) sess.estate = ''; }
-    sess.company_id = c.id; sess.company_name = c.name;
-    saveSession(sess);
-    try { localStorage.setItem('port_company_id', c.id); localStorage.setItem('port_company', c.name); } catch(e) {}
+    var acc = session.company_access && session.company_access[c.id];
+    if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+    var est = session.company_estates && session.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+    session.company_id = c.id; session.company_name = c.name;
+    saveSession(session);
+    try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(e) {}
 
     var sw = document.getElementById('switchOverlay');
     if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
@@ -312,9 +364,7 @@ function switchTopCompany(id) {
 function logoutUser() {
     if (!confirm('Sign out?')) return;
     try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
-    if (supabaseClient) supabaseClient.auth.signOut().catch(function(){}).finally(function() {
-        window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
-    }); else window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
 }
 
 /* ── Close menus when clicking outside ─────────────────────── */
@@ -332,17 +382,14 @@ document.addEventListener('click', function(e) {
 /* ══════════════════════════════════════════════════════════════
    CARLOS MODULE FUNCTIONS
    ══════════════════════════════════════════════════════════════ */
-async function carlosLoadRows(estate) {
-    var sess = loadSession();
-    var companyId = sess && sess.company_id ? sess.company_id : null;
-    var cacheKey = estate + '::' + (companyId || '');
+async function carlosLoadRows(est) {
+    var cid = company ? company.id : null;
+    var cacheKey = est + '::' + (cid || '');
     if (_carlosCasesRows.key === cacheKey && _carlosCasesRows.loaded) return _carlosCasesRows.rows;
-    var query = supabaseClient.from('port_carlos_cases')
-        .select('*').eq('estate', estate).order('year').order('month');
-    if (companyId) query = query.eq('company_id', companyId);
-    var { data, error } = await query;
-    if (error) throw error;
-    _carlosCasesRows = { key: cacheKey, estate: estate, rows: data || [], loaded: true };
+    var q = 'port_carlos_cases?select=*&estate=eq.' + encodeURIComponent(est) + '&order=year.asc,month.asc';
+    if (cid) q += '&company_id=eq.' + encodeURIComponent(cid);
+    var rows = await api(q);
+    _carlosCasesRows = { key: cacheKey, estate: est, rows: rows || [], loaded: true };
     return _carlosCasesRows.rows;
 }
 
@@ -538,10 +585,10 @@ function carlosAddYear() {
 }
 
 async function carlosSaveYear(year) {
-    var estate = activeEstate;
-    if (!estate) { alert('Please select an estate first.'); return; }
-    var sess = loadSession();
-    var companyId = sess && sess.company_id ? sess.company_id : null;
+    var est = activeEstate;
+    if (!est) { alert('Please select an estate first.'); return; }
+    if (!company) { alert('No company selected.'); return; }
+    var cid = company.id;
     var btn = document.getElementById('carlosSaveBtn_' + year);
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
@@ -553,15 +600,17 @@ async function carlosSaveYear(year) {
             var closeEl = document.getElementById('carlosClose_' + year + '_' + m);
             var opened  = openEl  ? (parseInt(openEl.value)  || 0) : 0;
             var closed  = closeEl ? (parseInt(closeEl.value) || 0) : 0;
-            var row = { estate: estate, company_id: companyId, year: year, month: m, opened_cases: opened, closed_cases: closed };
+            var row = { estate: est, company_id: cid, year: year, month: m, opened_cases: opened, closed_cases: closed };
             if (m === 1) row.bring_forward = janBF;
             upserts.push(row);
         }
-        var { error } = await supabaseClient.from('port_carlos_cases')
-            .upsert(upserts, { onConflict: 'estate,year,month' });
-        if (error) throw error;
+        await api('port_carlos_cases?on_conflict=estate,year,month', {
+            method: 'POST',
+            headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+            body: JSON.stringify(upserts)
+        });
         _carlosCasesRows = { key: '', estate: '', rows: [], loaded: false };
-        await carlosLoadRows(estate);
+        await carlosLoadRows(est);
         _renderCarlosCasesSummary(_carlosCasesRows.rows);
         if (btn) { btn.disabled = false; btn.textContent = '✓ Saved'; setTimeout(function() { if (btn) btn.textContent = 'Save'; }, 2000); }
         showSyncSuccess('Carlos Cases for ' + year + ' saved.');
@@ -575,9 +624,7 @@ async function carlosSaveYear(year) {
    BOOT — read session and initialise header + module
    ══════════════════════════════════════════════════════════════ */
 (function boot() {
-    var session = loadSession();
-    if (!session || session.via !== 'intranet') {
-        // No valid session — redirect to portal
+    if (!session) {
         window.location.href = '../';
         return;
     }
@@ -594,20 +641,11 @@ async function carlosSaveYear(year) {
     // Avatar
     updateAvatarFromSession(session);
 
-    // Company picker
-    populateTopCompanyPicker(session);
+    // Company picker (uses module-level `company`)
+    populateTopCompanyPicker();
 
-    // Location picker + set active estate
-    var cid  = session.company_id;
-    var ce   = session.company_estates;
-    var locs = (cid && ce && Array.isArray(ce[cid])) ? ce[cid].filter(Boolean)
-             : (Array.isArray(session.estates) ? session.estates : []);
-    var _portLocFallback = '';
-    if (cid) { try { _portLocFallback = localStorage.getItem('port_location:' + cid) || ''; } catch(e) {} }
-    var def  = (session.estate && locs.includes(session.estate))
-             ? session.estate
-             : (_portLocFallback && locs.includes(_portLocFallback) ? _portLocFallback
-             : (locs.length ? locs[0] : ''));
+    // Location picker — loadEstates() derives `locs` and returns the best default
+    var def = loadEstates();
     populateTopEstatePicker(locs, def);
 
     // Set initial active estate and render
