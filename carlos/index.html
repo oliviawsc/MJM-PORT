@@ -604,8 +604,9 @@ async function carlosSaveYear(year) {
             var closeEl = document.getElementById('carlosClose_' + year + '_' + m);
             var opened  = openEl  ? (parseInt(openEl.value)  || 0) : 0;
             var closed  = closeEl ? (parseInt(closeEl.value) || 0) : 0;
-            var row = { estate: est, company_id: cid, year: year, month: m, opened_cases: opened, closed_cases: closed };
-            if (m === 1) row.bring_forward = janBF;
+            var row = { estate: est, company_id: cid, year: year, month: m,
+                        opened_cases: opened, closed_cases: closed,
+                        bring_forward: m === 1 ? janBF : null };
             upserts.push(row);
         }
         await api('port_carlos_cases?on_conflict=estate,year,month', {
