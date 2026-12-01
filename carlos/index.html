@@ -238,10 +238,18 @@ function loadEstates() {
     var ce = session && session.company_estates;
     if (ce && Array.isArray(ce[company.id])) locs = ce[company.id].filter(Boolean);
     if (!locs.length && session && Array.isArray(session.estates)) locs = session.estates.filter(Boolean);
-    if (!locs.length) locs = [company.name];
-    var want = _ctxEstate;
+    // Build the preferred estate: URL gw_estate → session.estate → port_location localStorage
+    var want = _ctxEstate || (session && session.estate) || '';
     try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
-    return locs.includes(want) ? want : (locs[0] || '');
+    if (locs.length) {
+        // Known list exists — validate want against it
+        return locs.includes(want) ? want : locs[0];
+    }
+    // No estate list from session — trust want (portal's last-picked location) directly
+    if (want) { locs = [want]; return want; }
+    // Absolute last resort: use company.name so queries don't break
+    locs = [company.name];
+    return company.name;
 }
 
 /* ── Active estate (global — used by Carlos functions) ─────── */
