@@ -221,12 +221,14 @@ var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.g
     } catch(e) {}
 })();
 
+/* session.company_id is what the portal sets — prefer it over localStorage */
+if (!company && session) {
+    company = findCompany(session.company_id) || null;
+}
 if (!company) {
     try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
 }
-if (!company && session) {
-    company = findCompany(session.company_id) || (companies.length === 1 ? companies[0] : null);
-}
+if (!company && companies.length === 1) company = companies[0];
 
 /* ── Estates for the active company ────────────────────────── */
 var locs = [];
@@ -611,7 +613,7 @@ async function carlosSaveYear(year) {
                         bring_forward: m === 1 ? janBF : null };
             upserts.push(row);
         }
-        await api('port_carlos_cases?on_conflict=estate,year,month', {
+        await api('port_carlos_cases?on_conflict=estate,company_id,year,month', {
             method: 'POST',
             headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }),
             body: JSON.stringify(upserts)
