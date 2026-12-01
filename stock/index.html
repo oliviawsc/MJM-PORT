@@ -4620,7 +4620,9 @@ const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
 // IMPORTANT: Only the anon/public JWT key is used in the browser.
 // The secret key (sb_secret_*) must NEVER be placed here — it is for server-side use only.
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabaseClient = (window.supabase && typeof window.supabase.createClient === 'function')
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+    : null;
 
 /* Authentication is now handled by Supabase Auth (supabase.auth.signInWithPassword).
    Passwords are never stored in port_users — that table holds only profile data. */
@@ -6027,7 +6029,7 @@ function cancelEditRound() {
     document.getElementById('mrSubmitBtn').textContent = 'Save Round';
     showManuringListPanel();
 }
-document.getElementById('mrCancelBtn').addEventListener('click', cancelEditRound);
+{ const _mrCancelBtn = document.getElementById('mrCancelBtn'); if (_mrCancelBtn) _mrCancelBtn.addEventListener('click', cancelEditRound); }
 
 // Save / update round — called directly by the button onclick
 function saveManuringRound() {
@@ -11451,7 +11453,7 @@ function bootApp(session) {
     const estateOptionsHtml = '<option value="">— Select estate —</option>' +
         allowedEstates.map(e => `<option value="${e}">${e}</option>`).join('');
 
-    estateSelect.innerHTML = estateOptionsHtml;
+    if (estateSelect) estateSelect.innerHTML = estateOptionsHtml;
     // Keep the VISIBLE selector (the one users actually interact with) in sync
     // with the user's permitted estates — never show estates they aren't
     // assigned to, even though those options exist statically in HTML.
@@ -12150,7 +12152,7 @@ function startStatusWatcher() {
     if (!session || !session.email) return;
 
     // Status polling + realtime deactivation only applies to non-superadmin users
-    if (session.role !== 'superadmin') {
+    if (supabaseClient && session.role !== 'superadmin') {
         // Realtime: instant logout the moment the admin flips status to inactive
         _statusRealtimeChannel = supabaseClient
             .channel('status-watch-' + session.email.replace(/[^a-z0-9]/gi, '_'))
@@ -15501,10 +15503,31 @@ function populateChemFilters() {
             btnDone(saveBtn);
         }
     };
-    // On load, populate avatar from existing session
+    // Populate header from session — avatar synchronously; pickers + language
+    // after DOMContentLoaded (belt-and-suspenders in case bootApp didn't run).
     (function(){
-        var s = window.loadSession ? loadSession() : null;
-        if(s) updateAvatarFromSession(s);
+        var KEY = 'opp_auth_session';
+        function _readSess() {
+            try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); return (s && s.via === 'intranet') ? s : null; } catch(e) { return null; }
+        }
+        function _initHeader() {
+            var s = _readSess(); if (!s) return;
+            updateAvatarFromSession(s);
+            if (typeof populateTopCompanyPicker === 'function') populateTopCompanyPicker(s);
+            if (typeof populateTopEstatePicker === 'function') {
+                var cid = s.company_id, ce = s.company_estates;
+                var locs = (cid && ce && Array.isArray(ce[cid])) ? ce[cid].filter(Boolean) : (Array.isArray(s.estates) ? s.estates : []);
+                var def = s.estate || (locs.length ? locs[0] : '');
+                populateTopEstatePicker(locs, def);
+            }
+            try { if (typeof setLang === 'function') setLang(localStorage.getItem('opp_lang') || 'en'); } catch(e) {}
+        }
+        var _s0 = _readSess(); if (_s0) updateAvatarFromSession(_s0);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function(){ setTimeout(_initHeader, 150); });
+        } else {
+            setTimeout(_initHeader, 0);
+        }
     })();
     // Patch onSidebarEstateChange to update estate label
     var _origOnEstate = window.onSidebarEstateChange;
