@@ -11485,10 +11485,11 @@ function bootApp(session) {
 
     // Location picker: only show when this company has locations (mirror portal).
     // company_estates[companyId] is the authoritative list; fall back to
-    // allowedEstates only when no company is selected (direct access, no portal).
+    // allowedEstates when company_estates hasn't been fetched yet (async) or
+    // when no company is selected (direct access, no portal).
     const companyLocs = (session.company_id && session.company_estates && Array.isArray(session.company_estates[session.company_id]))
         ? session.company_estates[session.company_id].filter(Boolean)
-        : (session.company_id ? [] : allowedEstates);
+        : allowedEstates;
     if (typeof populateTopEstatePicker === 'function') populateTopEstatePicker(companyLocs, defaultEstate);
 
     activeEstate = defaultEstate;
