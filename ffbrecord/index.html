@@ -560,12 +560,15 @@ function renderFfbModule() {
 function renderFfbHarvestTab() {
     var estate = activeEstate; var tbody = document.getElementById('ffbHarvestSummaryBody');
     if (!estate) { if (tbody) tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>'; return; }
-    ffbLoadAllRows(estate).then(function(allRows) { _renderFfbHarvestSummary(allRows); });
+    Promise.all([ffbLoadAllRows(estate), ffbLoadBlocks(estate)]).then(function(res) {
+        var totalHa = res[1].reduce(function(s,b){ return s + (parseFloat(b.hectares)||0); }, 0);
+        _renderFfbHarvestSummary(res[0], totalHa);
+    });
 }
-function _renderFfbHarvestSummary(allRows) {
+function _renderFfbHarvestSummary(allRows, totalHa) {
     var tbody = document.getElementById('ffbHarvestSummaryBody');
     if (!tbody) return;
-    var totalHa = 0;
+    if (totalHa == null) totalHa = 0;
     var curYear = new Date().getFullYear();
     var years = [];
     allRows.forEach(function(r){if(r.ffb_mt!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
