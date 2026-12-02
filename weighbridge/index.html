@@ -69,17 +69,87 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
 .sw-tbl-wrap .wb-table th{font-size:11px;}
 .sw-col-del{color:#0F766E;font-weight:600;}
 @media(max-width:680px){.sw-po-header{flex-direction:column;}.sw-entry-grid{grid-template-columns:1fr!important;}}
+/* Top header bar */
+#topHeaderBar{display:flex;align-items:center;justify-content:space-between;padding:0 24px;height:56px;flex-shrink:0;background:linear-gradient(90deg,rgba(224,242,254,.85),rgba(240,253,244,.85));backdrop-filter:blur(10px);border-bottom:1px solid rgba(226,232,240,.8);position:fixed;top:0;left:0;right:0;z-index:90;}
+#headerWho{display:flex;align-items:center;gap:12px;}
+#headerWho .hw-me{text-align:right;line-height:1.25;min-width:0;}
+#headerWho .hw-me b{display:block;font-size:14px;font-weight:500;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#headerWho .hw-me small{display:block;font-size:12px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#headerWho .hw-avatar{width:32px;height:32px;border-radius:50%;background:#E2E8F0;color:#0F172A;display:grid;place-items:center;font-size:14px;font-weight:600;flex-shrink:0;overflow:hidden;cursor:pointer;}
+#headerWho .hw-logout{width:36px;height:36px;border-radius:10px;border:0;background:transparent;color:#64748B;display:grid;place-items:center;cursor:pointer;flex-shrink:0;}
+#headerWho .hw-logout:hover{background:rgba(241,245,249,.9);color:#0F172A;}
+#headerWho .hw-logout svg{width:20px;height:20px;}
+.top-co-pick{position:relative;}
+.top-co-btn{height:34px;padding:0 28px 0 12px;border:1px solid #CBD5E1;border-radius:10px;background:#fff;font-family:Inter,sans-serif;font-size:13px;font-weight:600;color:#0F172A;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;position:relative;}
+.top-es-btn{padding-left:28px;}
+.top-es-btn::before{content:'';position:absolute;left:10px;top:10px;width:8px;height:8px;border:2px solid #64748B;border-radius:50% 50% 50% 0;transform:rotate(-45deg);}
+.top-co-btn::after{content:'';position:absolute;right:10px;top:12px;width:7px;height:7px;border-right:2px solid #64748B;border-bottom:2px solid #64748B;transform:rotate(45deg);}
+.top-co-menu{display:none;position:absolute;left:0;top:40px;min-width:100%;width:max-content;max-width:60vw;max-height:60vh;overflow:auto;background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 16px 40px rgba(15,23,42,.16);padding:6px;z-index:400;}
+.top-co-menu.open{display:block;}
+.top-co-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font-family:Inter,sans-serif;font-size:13px;color:#0F172A;cursor:pointer;white-space:nowrap;}
+.top-co-menu button:hover{background:#F1F5F9;}
+.top-co-menu button.on{font-weight:700;color:#14532D;}
+.top-co-menu button.on::before{content:'\2713\00a0';color:#16A34A;}
+.top-co-menu button:not(.on)::before{content:'';display:inline-block;width:16px;}
+#switchOverlay{display:none;position:fixed;inset:0;z-index:9999;place-items:center;background:rgba(248,250,252,.92);backdrop-filter:blur(6px);font-family:Inter,sans-serif;font-weight:600;color:#14532D;font-size:15px;}
+#authRedirect{display:none;position:fixed;inset:0;z-index:9999;background:#F8FAFC;align-items:center;justify-content:center;font-family:Inter,sans-serif;font-size:15px;color:#64748B;}
+@keyframes spin{to{transform:rotate(360deg);}}
+#mainContent{padding-top:72px;padding-left:24px;padding-right:24px;padding-bottom:40px;max-width:1200px;margin:0 auto;}
 </style>
 </head>
 <body>
-<div id="app">
-<div style="max-width:1200px;margin:0 auto;padding:24px 16px;">
 
-  <!-- Estate selector -->
-  <div id="estateBar" style="display:flex;align-items:center;gap:10px;margin-bottom:18px;padding:10px 14px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
-    <span style="font-size:12px;font-weight:600;color:#475569;text-transform:uppercase;letter-spacing:.04em;">Estate</span>
-    <select id="estateSelector" style="height:34px;padding:0 10px;border:1px solid #E2E8F0;border-radius:7px;background:#fff;color:#0F172A;font-size:13px;font-family:Inter,sans-serif;outline:none;" onchange="onEstateChange()"></select>
-  </div>
+<!-- Auth redirect overlay -->
+<div id="authRedirect" style="display:flex;">
+    <div style="text-align:center;">
+        <div style="width:40px;height:40px;border:3px solid #BBF7D0;border-top-color:#166534;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px;"></div>
+        Redirecting to portal…
+    </div>
+</div>
+
+<!-- Switching company overlay -->
+<div id="switchOverlay"></div>
+
+<!-- Top header bar -->
+<div id="topHeaderBar" style="display:none;">
+    <div style="flex:1;display:flex;align-items:center;gap:10px;">
+        <button onclick="location.href='../'" title="Home"
+            style="display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;flex-shrink:0;"
+            onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Home
+        </button>
+        <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+            <button type="button" class="top-co-btn" id="topCompanyBtn"></button>
+            <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+        </div>
+        <div class="top-co-pick" id="topEstatePick" style="display:none;">
+            <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn"></button>
+            <div class="top-co-menu" id="topEstateMenu" role="listbox"></div>
+        </div>
+    </div>
+    <div style="flex:1;"></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+        <div style="display:flex;align-items:center;border-radius:8px;overflow:hidden;border:1px solid #D1FAE5;flex-shrink:0;">
+            <button id="topLangEN" onclick="setLang('en')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#2E7D32;color:#fff;">EN</button>
+            <button id="topLangMS" onclick="setLang('ms')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#F0FDF4;color:#2E7D32;">BM</button>
+        </div>
+        <div id="headerWho">
+            <div class="hw-me">
+                <b id="avatarName">—</b>
+                <small id="avatarEmail">—</small>
+            </div>
+            <div id="avatarCircle" class="hw-avatar">?</div>
+            <button class="hw-logout" onclick="logoutUser()" title="Log out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<main id="mainContent" style="display:none;">
 
   <!-- Main view -->
   <div id="weighbridgeMain">
@@ -331,8 +401,7 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
     </div>
   </div><!-- /stoneAddEntryPage -->
 
-</div>
-</div>
+</main>
 
 <script>
 var SUPABASE_URL = 'https://xjmcwltwjkdcphokckts.supabase.co';
@@ -357,41 +426,177 @@ function api(path, opt) {
         });
 }
 
+var SESSION_KEY = 'opp_auth_session';
+var COMPANY_ID_KEY = 'port_company_id';
+var COMPANY_KEY = 'port_company';
+
 function loadSession() {
-    try { return JSON.parse(localStorage.getItem('opp_auth_session') || 'null'); } catch(e) { return null; }
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e) { return null; }
+}
+function saveSession(s) {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e) {}
 }
 
-var company = null;
+var session = loadSession();
+if (session && session.via !== 'intranet') session = null;
+
+var companies = (session && Array.isArray(session.companies))
+    ? session.companies.filter(function(c) { return c && c.id && c.name; })
+    : [];
+
+var _params = new URLSearchParams(location.search);
+
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) ||
+           companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+
+var _ctxEstate = (_params.get('gw_estate') || '').trim();
+var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+
+(function cleanUrl() {
+    try {
+        var u = new URL(location.href);
+        ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(function(k) { u.searchParams.delete(k); });
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
+})();
+
+if (!company && session) {
+    company = findCompany(session.company_id) || null;
+}
+if (!company) {
+    try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
+}
+if (!company && companies.length === 1) company = companies[0];
+
+var locs = [];
+function loadEstates() {
+    locs = [];
+    if (!company) return '';
+    if (session && session.company_estates && Array.isArray(session.company_estates[company.id]))
+        locs = session.company_estates[company.id].filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = _ctxEstate;
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+
 var activeEstate = '';
 
-function loadEstates(co) {
-    if (!co) return [];
-    var sess = loadSession();
-    if (!sess) return [co.name];
-    var map = sess.company_estates || {};
-    var list = map[co.id];
-    if (!list || !list.length) return [co.name];
-    return list;
-}
-
-function renderEstateSelector(estates) {
-    var sel = document.getElementById('estateSelector');
-    if (!sel) return;
-    sel.innerHTML = estates.map(function(e) {
-        return '<option value="' + e + '">' + e + '</option>';
-    }).join('');
-    sel.value = activeEstate;
-}
-
-function onEstateChange() {
-    var sel = document.getElementById('estateSelector');
-    activeEstate = sel ? sel.value : '';
+function setActiveEstate(est) {
+    activeEstate = est;
     if (_wbActiveTab === 'stone') {
         loadStonePOs();
     } else {
         loadWeighbridgeData();
     }
 }
+
+function setLang(lang) {
+    try { localStorage.setItem('opp_lang', lang); } catch(e) {}
+    var en = document.getElementById('topLangEN');
+    var ms = document.getElementById('topLangMS');
+    if (en) { en.style.background = lang === 'en' ? '#2E7D32' : '#F0FDF4'; en.style.color = lang === 'en' ? '#fff' : '#2E7D32'; }
+    if (ms) { ms.style.background = lang === 'ms' ? '#2E7D32' : '#F0FDF4'; ms.style.color = lang === 'ms' ? '#fff' : '#2E7D32'; }
+}
+
+function updateAvatarFromSession(sess) {
+    if (!sess) return;
+    var name = sess.name || '';
+    var email = sess.email || '';
+    var initials = name ? (name.trim().split(' ')[0][0] || '').toUpperCase() : (email[0] || '?').toUpperCase();
+    var circle = document.getElementById('avatarCircle');
+    var aname = document.getElementById('avatarName');
+    var aemail = document.getElementById('avatarEmail');
+    if (circle) circle.textContent = initials;
+    if (aname) aname.textContent = name || email;
+    if (aemail) aemail.textContent = email.replace(/@psms\.app$/, '');
+}
+
+function populateTopCompanyPicker() {
+    var pick = document.getElementById('topCompanyPick');
+    var btn = document.getElementById('topCompanyBtn');
+    var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companies.length || !company) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = company.name;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            return '<button type="button" data-co="' + c.id + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) {
+            var b = e.target.closest('[data-co]'); if (!b) return;
+            menu.classList.remove('open');
+            switchTopCompany(b.dataset.co);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick');
+    var btn = document.getElementById('topEstateBtn');
+    var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    var show = !!(company && session && session.company_estates &&
+                  Array.isArray(session.company_estates[company.id]) &&
+                  session.company_estates[company.id].length > 0);
+    if (!show || !allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var est = b.dataset.es;
+            if (btn) btn.textContent = est;
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === est); });
+            try { if (company && est) localStorage.setItem('port_location:' + company.id, est); } catch(e) {}
+            setActiveEstate(est);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function switchTopCompany(id) {
+    if (!session) return;
+    var c = findCompany(id);
+    if (!c || (company && c.id === company.id)) return;
+    var acc = session.company_access && session.company_access[c.id];
+    if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+    var est = session.company_estates && session.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+    session.company_id = c.id; session.company_name = c.name;
+    saveSession(session);
+    try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(e) {}
+    var sw = document.getElementById('switchOverlay');
+    if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
+    setTimeout(function() { location.reload(); }, 350);
+}
+
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+}
+
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) {
+        var m = document.getElementById('topCompanyMenu');
+        if (m) m.classList.remove('open');
+    }
+    if (!e.target.closest('#topEstatePick')) {
+        var m = document.getElementById('topEstateMenu');
+        if (m) m.classList.remove('open');
+    }
+});
 
 // ── State ──────────────────────────────────────────────────────────────────
 var _wbCurrentEditId = null;
@@ -954,18 +1159,22 @@ async function deleteStonePO(id, poNo) {
     }
 }
 
-// ── Init ───────────────────────────────────────────────────────────────────
-(function init() {
-    var sess = loadSession();
-    if (!sess) {
-        document.getElementById('app').innerHTML = '<div style="padding:40px;text-align:center;color:#DC2626;">Not logged in. Please open from the portal.</div>';
+// ── Boot ────────────────────────────────────────────────────────────────────
+(function boot() {
+    if (!session) {
+        window.location.href = '../';
         return;
     }
-    var companies = sess.companies || [];
-    company = companies.find(function(c){ return c.id === sess.company_id; }) || { id: sess.company_id, name: sess.company_name || '' };
-    var estates = loadEstates(company);
-    activeEstate = estates[0] || '';
-    renderEstateSelector(estates);
+    document.getElementById('authRedirect').style.display = 'none';
+    document.getElementById('topHeaderBar').style.display = '';
+    document.getElementById('mainContent').style.display = '';
+    var lang = localStorage.getItem('opp_lang') || 'en';
+    setLang(lang);
+    updateAvatarFromSession(session);
+    populateTopCompanyPicker();
+    var def = loadEstates();
+    populateTopEstatePicker(locs, def);
+    activeEstate = def;
     initWeighbridgeFilters();
     wbShowTab('ffb');
 })();
