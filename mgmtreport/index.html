@@ -1024,8 +1024,33 @@ function saveMgmtInput() {
 }
 
 // ── Print ──────────────────────────────────────────────────────────────────
+// A4 portrait with 1.5cm margins → printable width ≈ 680px.
+// 2 columns with 6px gap → each column ≈ 337px wide.
+var PRINT_COL_W = 337, PRINT_COL_H = 150;
+var _printActive = false;
+
+function _resizeChartsForPrint() {
+    if (_printActive) return;
+    _printActive = true;
+    _mrCharts.forEach(function(c) {
+        try { c.resize(PRINT_COL_W, PRINT_COL_H); } catch(e) {}
+    });
+}
+
+function _restoreChartsAfterPrint() {
+    _mrCharts.forEach(function(c) {
+        try { c.resize(); } catch(e) {}
+    });
+    _printActive = false;
+}
+
+window.addEventListener('beforeprint', _resizeChartsForPrint);
+window.addEventListener('afterprint', _restoreChartsAfterPrint);
+
 function printMgmtReport() {
-    window.print();
+    _resizeChartsForPrint();
+    // Give the resize a tick to flush before the print dialog opens
+    setTimeout(function() { window.print(); }, 150);
 }
 
 // ── Boot ───────────────────────────────────────────────────────────────────
