@@ -418,10 +418,14 @@ function api(path, opt) {
     }, opt.headers || {});
     return fetch(url, Object.assign({}, opt, { headers: headers }))
         .then(function(r) {
-            if (r.status === 204) return null;
-            return r.json().then(function(data) {
-                if (!r.ok) throw new Error((data && data.message) || r.statusText);
-                return data;
+            return r.text().then(function(text) {
+                if (!r.ok) {
+                    var msg = r.statusText;
+                    if (text) { try { var d = JSON.parse(text); msg = d.message || d.hint || msg; } catch(e) {} }
+                    throw new Error(msg);
+                }
+                if (!text) return null;
+                return JSON.parse(text);
             });
         });
 }
