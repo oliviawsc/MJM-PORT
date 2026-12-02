@@ -858,12 +858,12 @@ function _ffbEscHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&
 
 async function ffbLoadBlocks(estate) {
     if (_ffbBlocks.estate === estate && _ffbBlocks.loaded) return _ffbBlocks.blocks;
-    _ffbBlocks = { estate: estate, blocks: [], loaded: false };
+    _ffbBlocks = { estate: estate, blocks: [], loaded: false, error: null };
     if (!estate) { _ffbBlocks.loaded = true; return []; }
     try {
         var rows = await api('port_locations?select=id,name,area&estate=eq.' + encodeURIComponent(estate) + '&order=name.asc');
         _ffbBlocks.blocks = (rows || []).map(function(r) { return { id: r.id, block_name: r.name, hectares: r.area }; });
-    } catch(e) { console.error('ffbLoadBlocks error:', e); }
+    } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
     _ffbBlocks.loaded = true;
     return _ffbBlocks.blocks;
 }
@@ -896,7 +896,12 @@ function renderFfbBlockYieldTab() {
 
 function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
     var container = document.getElementById('ffbBlockYieldTableContainer'); if (!container) return;
-    if (!blocks || !blocks.length) { container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No locations found for this estate. Add blocks in the Locations module first.</p>'; return; }
+    if (!blocks || !blocks.length) {
+        var errMsg = (_ffbBlocks && _ffbBlocks.error) ? '<br><span class="text-red-400 text-xs">' + _ffbEscHtml(_ffbBlocks.error) + '</span>' : '';
+        var estateLabel = (_ffbBlocks && _ffbBlocks.estate) ? ' &ldquo;' + _ffbEscHtml(_ffbBlocks.estate) + '&rdquo;' : '';
+        container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No locations found for estate' + estateLabel + '. Add blocks in the Locations module first.' + errMsg + '</p>';
+        return;
+    }
     var daysInMonth = new Date(year, month, 0).getDate();
     var lookup = {};
     yieldRows.forEach(function(r) { if (!lookup[r.day]) lookup[r.day] = {}; lookup[r.day][r.block_name] = r.ffb_mt; });
