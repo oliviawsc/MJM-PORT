@@ -1156,7 +1156,7 @@ async function ffbSavePenaltyYear(year) {
         var elR=document.getElementById('ffbPenRm_'+year+'_'+m);
         var bv=elB&&elB.value!==''?parseFloat(elB.value):null;
         var rv=elR&&elR.value!==''?parseFloat(elR.value):null;
-        if(bv!==null||rv!==null)toUpsert.push({estate:estate,year:year,month:m,downgraded_bunch:bv,penalty_rm:rv});
+        if(bv!==null||rv!==null)toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,downgraded_bunch:bv,penalty_rm:rv});
     }
     try {
         if(toUpsert.length>0){
