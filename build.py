@@ -9,7 +9,6 @@ import shutil
 
 MODULES = [
     {'dir': 'mgmtreport',  'title': 'Management Report',  'section': 'mgmtreport'},
-    {'dir': 'ffbrecord',   'title': 'FFB Production',      'section': 'ffbrecord'},
     {'dir': 'rainfall',    'title': 'Rainfall',            'section': 'rainfall'},
     {'dir': 'carlos',      'title': 'Carlos',              'section': 'carlos'},
     {'dir': 'weighbridge', 'title': 'Weighbridge',         'section': 'weighbridge'},
