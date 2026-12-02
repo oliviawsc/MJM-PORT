@@ -1148,6 +1148,7 @@ function ffbAddPenaltyYear() {
 
 async function ffbSavePenaltyYear(year) {
     var estate=activeEstate; if(!estate)return;
+    var _coId=company?company.id:null;
     var btn=document.getElementById('ffbSavePenBtn_'+year);
     if(btn){btn.disabled=true;btn.textContent='Saving…';}
     var toUpsert=[];
