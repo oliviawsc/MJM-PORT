@@ -737,6 +737,7 @@ function initWeighbridgeFilters() {
             yearSel.innerHTML += '<option value="' + y + '"' + (y === now.getFullYear() ? ' selected' : '') + '>' + y + '</option>';
         }
     }
+    loadWeighbridgeData();
 }
 
 function initSwFilters() {
