@@ -862,6 +862,9 @@ async function ffbLoadBlocks(estate) {
     if (!estate) { _ffbBlocks.loaded = true; return []; }
     try {
         var rows = await api('port_locations?select=id,name,area&estate=eq.' + encodeURIComponent(estate) + '&order=name.asc');
+        if ((!rows || !rows.length) && company && company.id) {
+            rows = await api('port_locations?select=id,name,area&company_id=eq.' + encodeURIComponent(company.id) + '&order=name.asc');
+        }
         _ffbBlocks.blocks = (rows || []).map(function(r) { return { id: r.id, block_name: r.name, hectares: r.area }; });
     } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
     _ffbBlocks.loaded = true;
