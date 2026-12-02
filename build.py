@@ -8,7 +8,7 @@ import os
 import shutil
 
 MODULES = [
-    {'dir': 'mgmtreport',  'title': 'Management Report',  'section': 'mgmtreport'},
+    # All modules have been split into standalone pages; build.py is no longer used.
 ]
 
 with open('stock/index.html', 'r', encoding='utf-8') as f:
