@@ -9,7 +9,6 @@ import shutil
 
 MODULES = [
     {'dir': 'mgmtreport',  'title': 'Management Report',  'section': 'mgmtreport'},
-    {'dir': 'weighbridge', 'title': 'Weighbridge',         'section': 'weighbridge'},
 ]
 
 with open('stock/index.html', 'r', encoding='utf-8') as f:
