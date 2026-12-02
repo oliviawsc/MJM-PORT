@@ -869,8 +869,8 @@ async function ffbLoadBlocks(estate) {
     _ffbBlocks = { estate: estate, blocks: [], loaded: false, error: null };
     if (!estate) { _ffbBlocks.loaded = true; return []; }
     try {
-        var rows = await api('port_estate_blocks?select=division,phase,block,palm_count&estate=eq.' + encodeURIComponent(estate) + '&order=division.asc,phase.asc,block.asc');
-        _ffbBlocks.blocks = (rows || []).map(function(r) { return { block_name: _estateBlockLabel(r), hectares: null, palm_count: r.palm_count }; });
+        var rows = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&estate=eq.' + encodeURIComponent(estate) + '&order=division.asc,phase.asc,block.asc');
+        _ffbBlocks.blocks = (rows || []).map(function(r) { return { block_name: _estateBlockLabel(r), hectares: r.area_ha, palm_count: r.palm_count }; });
     } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
     _ffbBlocks.loaded = true;
     return _ffbBlocks.blocks;
