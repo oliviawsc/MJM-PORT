@@ -222,6 +222,11 @@
         .viewing { display: flex; align-items: center; gap: 10px; }
         .viewing .sp { flex: 1; }
         table.grid td.prevv { color: #475569; background: #FAFAFA; }
+        table.grid td.warn { background: #FFF7ED; color: #9A3412; }
+        table.grid tr.var td { background: #F8FAFC; color: #475569; font-weight: 600; border-top: 0; }
+        .kind-pick { display: inline-flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 28px; }
+        .kind-pick button { border: 0; background: #fff; font: inherit; font-size: 12px; font-weight: 600; color: var(--mute); padding: 0 9px; cursor: pointer; }
+        .kind-pick button.on { background: #DCFCE7; color: #14532D; }
         .lvl-tog { width: 20px; height: 20px; border: 1px solid #CBD5E1; border-radius: 6px; background: #fff; color: #475569; cursor: pointer; font-size: 12px; line-height: 1; padding: 0; margin-right: 5px; vertical-align: middle; }
         .lvl-tog:hover { border-color: var(--brand); color: var(--brand); }
         .iconbtn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -339,6 +344,29 @@
 
     // estates = locations of the company; project = the table shown (current, or one from History)
     let estates = [], estate = '', rows = [], meta = {}, projects = [], project = null, viewId = null, prevMap = null, legacy = false;
+    // Location type: 'estate' (blocks, palms) or 'nursery' (plots, seedling capacity).
+    // Set in port_estate_locations; a location named "... Nursery ..." is a nursery by default.
+    let kind = 'estate', kindSet = false;
+    const isNursery = () => kind === 'nursery';
+    const nameKind = (n) => (/nursery/i.test(n || '') ? 'nursery' : 'estate');
+    async function loadKind() {
+        kind = nameKind(estate); kindSet = false;
+        try { const k = await api('port_estate_locations?select=kind&estate=eq.' + encodeURIComponent(estate)); if (k[0] && k[0].kind) { kind = k[0].kind; kindSet = true; } } catch (e) {}
+    }
+    async function setKind(k) { // Super Admin only
+        try {
+            await api('port_estate_locations?on_conflict=estate', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }), body: JSON.stringify({ estate, company_id: company.id, kind: k, updated_by: session.email || '', updated_at: new Date().toISOString() }) });
+            kind = k; kindSet = true; drawBlocks(); toast(k === 'nursery' ? 'Shown as a nursery' : 'Shown as an estate');
+        } catch (e) { toast(/port_estate_locations/.test(e.message) ? 'Run docs/nursery-locations.sql in Supabase first' : 'Save failed: ' + e.message); }
+    }
+    // Wording that differs between an estate and a nursery
+    const W = () => isNursery()
+        ? { info: 'nursery info', division: 'Section', block: 'Plot', blocks: 'plots', palms: 'Capacity (seedlings)', dens: 'Plot density (seedlings/ha)', unit: 'seedlings/ha', lvlTip: 'section and phase', densTip: 'Ideal 10,500 seedlings/ha (soft warning below 10,000 or above 12,500)' }
+        : { info: 'estate info', division: 'Division', block: 'Block', blocks: 'blocks', palms: 'Palm count', dens: 'Density (palms/ha)', unit: 'palms/ha', lvlTip: 'division and phase', densTip: '' };
+    const DENS_LO = 10000, DENS_HI = 12500;
+    const densWarn = (d) => isNursery() && d != null && (d < DENS_LO || d > DENS_HI) ? ' warn' : '';
+    // Nursery: an empty Before is not 0. sumN gives null when no row of the list has the value.
+    const sumN = (list, k) => (isNursery() && !list.some((r) => r[k] != null && r[k] !== '') ? null : sum(list, k));
 
     async function api(path, opt) {
         const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
@@ -410,7 +438,13 @@
     const hasData = (list, k) => list.some((r) => r[k] != null && String(r[k]).trim() !== '');
     // Division and Phase show together: open when either has data (or the chevron beside Block was clicked)
     const lvlOpen = (list) => colPref.lvl != null ? !!colPref.lvl : (hasData(list, 'division') || hasData(list, 'phase'));
-    const colOn = (k, list) => !HIDEABLE.includes(k) ? true : lvlOpen(list);
+    const colOn = (k, list) => {
+        const f = FIELDS.find((x) => x.k === k);
+        if (f && f.estateOnly && isNursery()) return false;
+        if (f && f.nurseryOnly && !isNursery()) return false;
+        return !HIDEABLE.includes(k) ? true : lvlOpen(list);
+    };
+    const fieldLabel = (f) => (f.k === 'division' ? W().division : f.k === 'block' ? W().block : f.h);
 
     // ---- Load the table shown: the current project of the location (or one from History)
     const bkey = (r) => [(r.division || ''), (r.phase || ''), (r.block || '')].map((s) => String(s).trim().toLowerCase()).join('|');
@@ -423,6 +457,7 @@
         editing = false; draft = []; removed = [];
         rows = []; meta = {}; projects = []; project = null; prevMap = null;
         const E = encodeURIComponent(estate);
+        await loadKind();
         try { projects = await api('port_estate_projects?select=*&estate=eq.' + E + '&order=created_at.desc,id.desc'); legacy = false; }
         catch (e) { legacy = true; projects = []; }
         if (!legacy) { project = (viewId && projects.find((p) => p.id === viewId)) || projects.find((p) => p.status === 'current') || null; if (!project || project.status === 'current') viewId = null; }
@@ -489,7 +524,8 @@
         { k: 'division',        type: 'text', lvl: true,  w: 110, h: 'Division' },
         { k: 'phase',           type: 'text', lvl: true,  w: 85,  h: 'Phase' },
         { k: 'block',           type: 'text',             w: 90,  h: 'Block' },
-        { k: 'year_planted',    type: 'text',             w: 90,  h: 'Year planted' },
+        { k: 'year_planted',    type: 'text',             w: 90,  h: 'Year planted', estateOnly: true },
+        { k: 'remark',          type: 'text',             w: 130, h: 'Remark / Old plot no.', nurseryOnly: true },
         { k: 'area_ha_prev',    type: 'dec',  prev: true, w: 100 },
         { k: 'area_ha',         type: 'dec',              w: 100 },
         { k: 'palm_count_prev', type: 'int',  prev: true, w: 100 },
@@ -516,8 +552,8 @@
         const widths = [].concat(edit ? [40] : [], lead.map((f) => f.w), [100, 100, 100, 100, 55, 100, 100, 55], edit ? [40] : []);
         const total = widths.reduce((a, b) => a + b, 0);
         const head = '<colgroup>' + widths.map((w) => '<col style="width:' + (w / total * 100).toFixed(2) + '%">').join('') + '</colgroup><thead>' +
-            '<tr>' + (edit ? '<th rowspan="2"></th>' : '') + lead.map((f) => '<th rowspan="2">' + (f.k === 'block' && !vis.division ? '<button type="button" class="lvl-tog" id="lvlTog" title="Show division and phase">&lsaquo;</button>' : f.k === 'division' ? '<button type="button" class="lvl-tog" id="lvlTog" title="Hide division and phase">&rsaquo;</button>' : '') + f.h + '</th>').join('') +
-            '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="3" class="grp-h">Palm count</th><th colspan="3" class="grp-h">Density (palms/ha)</th>' + (edit ? '<th rowspan="2"></th>' : '') + '</tr>' +
+            '<tr>' + (edit ? '<th rowspan="2"></th>' : '') + lead.map((f) => '<th rowspan="2">' + (f.k === 'block' && !vis.division ? '<button type="button" class="lvl-tog" id="lvlTog" title="Show ' + W().lvlTip + '">&lsaquo;</button>' : f.k === 'division' ? '<button type="button" class="lvl-tog" id="lvlTog" title="Hide ' + W().lvlTip + '">&rsaquo;</button>' : '') + esc(fieldLabel(f)) + '</th>').join('') +
+            '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="3" class="grp-h">' + esc(W().palms) + '</th><th colspan="3" class="grp-h"' + (W().densTip ? ' title="' + esc(W().densTip) + '"' : '') + '>' + esc(W().dens) + '</th>' + (edit ? '<th rowspan="2"></th>' : '') + '</tr>' +
             '<tr>' + dateCell('prev_map_date', before) + dateCell('map_date', after) +
             dateCell('prev_map_date', before) + dateCell('map_date', after) + '<th class="pm">&plusmn;</th>' +
             '<th class="num">' + esc(before) + '</th><th class="num">' + esc(after) + '</th><th class="pm">&plusmn;</th></tr></thead>';
@@ -536,24 +572,29 @@
                     body += rowHtml(r, edit, i > 0, edit ? null : { div: first ? span : 0, phase: i === 0 ? g.rows.length : 0 });
                     first = false;
                 });
-                if (g.rows.length > 1) body += totalRow(g.rows[0].phase ? 'Phase ' + g.rows[0].phase : 'Subtotal', g.rows, 'sub', edit, !edit && vis.division);
+                if (g.rows.length > 1) body += totalRow(g.rows[0].phase ? 'Phase ' + g.rows[0].phase : (isNursery() && g.rows[0].division ? g.rows[0].division : 'Subtotal'), g.rows, 'sub', edit, !edit && vis.division);
             });
         });
         if (list.length) body += totalRow('Total', list, 'total', edit);
-        const empty = !list.length ? '<div class="empty" id="gridEmpty">No blocks recorded for ' + esc(estate) + ' yet.' + (canEditNow() && !edit ? '<br>Press the pen to start.' : '') + '</div>' : '';
+        if (list.length && isNursery()) body += varianceRow(list, edit); // grand total area variance from the previous map
+        const empty = !list.length ? '<div class="empty" id="gridEmpty">No ' + W().blocks + ' recorded for ' + esc(estate) + ' yet.' + (canEditNow() && !edit ? '<br>Press the pen to start.' : '') + '</div>' : '';
         // title row: table title (rename), History, Columns, Archive & start new, Edit
         // title: "Latest estate info : <map date>" (an archived one: "Estate info : <map date>")
-        const title = '<div class="ptitle"><h2 id="projTitle">' + (archived() ? 'Estate info' : 'Latest estate info') + (meta.map_date ? ' : ' + esc(monthLabel(meta.map_date)) : '') + '</h2></div>';
+        const info = W().info, Info = info.charAt(0).toUpperCase() + info.slice(1);
+        const kindPick = session && session.role === 'superadmin' && !legacy && !edit && !archived()
+            ? '<span class="kind-pick" id="kindPick" title="Location type (Super Admin)"><button type="button" data-kind="estate" class="' + (isNursery() ? '' : 'on') + '">Estate</button><button type="button" data-kind="nursery" class="' + (isNursery() ? 'on' : '') + '">Nursery</button></span>' : '';
+        const title = '<div class="ptitle"><h2 id="projTitle">' + (archived() ? Info : 'Latest ' + info) + (meta.map_date ? ' : ' + esc(monthLabel(meta.map_date)) : '') + '</h2>' + kindPick + '</div>';
         const tools = (list.length && !edit ? '<button type="button" class="iconbtn' + (calcOn ? ' on' : '') + '" id="calcBtn" title="Sum up: click a row and drag to add rows up">' + CALC_SVG + '</button>' : '') + (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>');
         const bar = edit
             ? '<div class="bar">' + title + '<span class="sp"></span><button class="btn sm" id="addBtn">+ Add row</button><button class="btn sm" id="cancelBtn">Cancel</button><button class="btn sm primary" id="saveBtn">Save</button></div>'
-            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before' + (hasDraft() ? ' (a draft is kept)' : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
-        const viewing = archived() ? '<p class="note info viewing"><span>Viewing the estate info of <b>' + esc(monthLabel(project.map_date) || 'an earlier date') + '</b> (archived ' + esc(dayLabel(project.archived_at)) + '). This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
+            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New ' + info + ': the latest figures become Before' + (hasDraft() ? ' (a draft is kept)' : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
+        const viewing = archived() ? '<p class="note info viewing"><span>Viewing the ' + info + ' of <b>' + esc(monthLabel(project.map_date) || 'an earlier date') + '</b> (archived ' + esc(dayLabel(project.archived_at)) + '). This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
         const sqlNote = legacy && canEdit() ? '<p class="note warn">History is not set up yet: run <b>docs/run-after-setup.sql</b> in Supabase (SQL Editor) to keep every table of this location.</p>' : '';
         $('blocksSec').innerHTML = viewing + sqlNote + '<div class="sheet">' + bar + '<div class="wrap"><table class="grid' + (edit ? ' editing' : '') + '" style="width:' + total + 'px' + (list.length ? '' : ';display:none') + '">' + head + '<tbody id="gridBody">' + body + '</tbody></table>' + empty + '</div></div>';
         const bc = $('backCur'); if (bc) bc.onclick = () => { viewId = null; load(); };
         const hb = $('histBtn'); if (hb) hb.onclick = openHistory;
         const lt = $('lvlTog'); if (lt) lt.onclick = () => { colPref.lvl = !vis.division; saveColPref(); redraw(); };
+        const kp = $('kindPick'); if (kp) kp.onclick = (e) => { const b = e.target.closest('[data-kind]'); if (b && b.dataset.kind !== kind) setKind(b.dataset.kind); };
         const cbtn = $('calcBtn'); if (cbtn) cbtn.onclick = () => setCalc(!calcOn);
         if (calcOn && edit) setCalc(false); else if (calcOn) enableCalc($('gridBody'));
         freezeHeads($('blocksSec').querySelector('table.grid'));
@@ -604,17 +645,25 @@
                 (f.type === 'dec' ? ' inputmode="decimal"' : f.type === 'int' ? ' inputmode="numeric"' : '') + '></td>';
         };
         return '<tr data-key="' + esc(r._key) + '"' + (r.id ? '' : ' class="new"') + '>' + (edit ? '<td class="hd"><span class="handle" title="Drag to move">&#8942;&#8942;</span></td>' : '') + FIELDS.map(cell).join('') +
-            '<td class="calc" data-c="pd">' + c.pd + '</td><td class="calc" data-c="d0">' + num(c.d0, 0) + '</td><td class="calc" data-c="d1">' + num(c.d1, 0) + '</td><td class="calc" data-c="dd">' + c.dd + '</td>' +
+            '<td class="calc" data-c="pd">' + c.pd + '</td><td class="calc' + densWarn(c.d0) + '" data-c="d0">' + num(c.d0, 0) + '</td><td class="calc' + densWarn(c.d1) + '" data-c="d1">' + num(c.d1, 0) + '</td><td class="calc" data-c="dd">' + c.dd + '</td>' +
             (edit ? '<td><button class="x" data-del title="Delete row">&times;</button></td>' : '') + '</tr>';
     }
     function totalRow(label, list, cls, edit, underDivision) {
-        const d0 = avgDens(list, 'area_ha_prev', 'palm_count_prev'), d1 = avgDens(list, 'area_ha', 'palm_count');
-        const ha = (v) => num(v, 2) + ' <small>ha</small>', ph = (v) => (v == null ? '—' : num(v, 0) + ' <small>palms/ha</small>');
+        const a0 = sumN(list, 'area_ha_prev'), a1 = sum(list, 'area_ha'), p0 = sumN(list, 'palm_count_prev'), p1 = sumN(list, 'palm_count');
+        const d0 = a0 == null || p0 == null ? null : avgDens(list, 'area_ha_prev', 'palm_count_prev'), d1 = avgDens(list, 'area_ha', 'palm_count');
+        const ha = (v) => (v == null ? '—' : num(v, 2) + ' <small>ha</small>'), ph = (v) => (v == null ? '—' : num(v, 0) + ' <small>' + W().unit + '</small>');
         const lead = FIELDS.filter((f) => f.type === 'text' && vis[f.k]).length;
         return '<tr class="' + cls + '"><td colspan="' + ((edit ? 1 : 0) + lead - (underDivision ? 1 : 0)) + '">' + esc(label) + '</td>' +
-            '<td class="num">' + ha(sum(list, 'area_ha_prev')) + '</td><td class="num">' + ha(sum(list, 'area_ha')) + '</td>' +
-            '<td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td>' +
-            '<td class="num">' + ph(d0) + '</td><td class="num">' + ph(d1) + '</td><td class="num">' + diff(d0, d1, 0) + '</td>' + (edit ? '<td></td>' : '') + '</tr>';
+            '<td class="num">' + ha(a0) + '</td><td class="num">' + ha(a1) + '</td>' +
+            '<td class="num">' + num(p0, 0) + '</td><td class="num">' + num(p1, 0) + '</td><td class="num">' + (p0 == null || p1 == null ? '—' : diff(p0, p1, 0)) + '</td>' +
+            '<td class="num' + densWarn(d0) + '">' + ph(d0) + '</td><td class="num' + densWarn(d1) + '">' + ph(d1) + '</td><td class="num">' + (d0 == null ? '—' : diff(d0, d1, 0)) + '</td>' + (edit ? '<td></td>' : '') + '</tr>';
+    }
+    // Nursery: grand total area variance from the previous map (ha and %)
+    function varianceRow(list, edit) {
+        const a0 = sumN(list, 'area_ha_prev'), a1 = sum(list, 'area_ha');
+        const lead = FIELDS.filter((f) => f.type === 'text' && vis[f.k]).length;
+        const v = a0 == null ? '—' : diff(a0, a1, 2) + ' <small>ha</small>' + (a0 > 0 ? ' (' + diff(0, (a1 - a0) / a0 * 100, 1) + '%)' : '');
+        return '<tr class="total var"><td colspan="' + ((edit ? 1 : 0) + lead) + '">Area variance from previous map</td><td class="num" colspan="2">' + v + '</td><td colspan="6"></td>' + (edit ? '<td></td>' : '') + '</tr>';
     }
     const rowOf = (tr) => draft.find((r) => r._key === tr.dataset.key);
     function readRow(tr) {
@@ -630,6 +679,7 @@
         const c = calc(r);
         const set = (k, v) => { const td = tr.querySelector('[data-c="' + k + '"]'); if (td) td.textContent = v; };
         set('pd', c.pd); set('d0', num(c.d0, 0)); set('d1', num(c.d1, 0)); set('dd', c.dd);
+        if (isNursery()) ['d0', 'd1'].forEach((k) => { const td = tr.querySelector('[data-c="' + k + '"]'); if (td) td.classList.toggle('warn', !!densWarn(c[k])); });
         if (linked()) { set('area_ha_prev', num(r.area_ha_prev, 2)); set('palm_count_prev', r.palm_count_prev == null ? '—' : num(r.palm_count_prev, 0)); }
     }
     let keyN = 0;
@@ -692,7 +742,7 @@
     async function saveAll() {
         // check
         const missing = draft.find((r) => !(r.block || '').trim());
-        if (missing) { toast('Every row needs a block'); const tr = $('gridBody').querySelector('tr[data-key="' + missing._key + '"] input[data-k="block"]'); if (tr) tr.focus(); return; }
+        if (missing) { toast('Every row needs a ' + W().block.toLowerCase()); const tr = $('gridBody').querySelector('tr[data-key="' + missing._key + '"] input[data-k="block"]'); if (tr) tr.focus(); return; }
         const seen = new Map();
         $('gridBody').querySelectorAll('input.bad').forEach((i) => i.classList.remove('bad'));
         for (let i = 0; i < draft.length; i++) {
@@ -752,7 +802,9 @@
     // the blocks stay and the new figures are keyed in. Saving archives the
     // latest table and makes the new one current.
     let newRows = [];
-    const NEWF = [{ k: 'division', h: 'Division' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Block' }, { k: 'year_planted', h: 'Year planted' }];
+    const NEWF = () => isNursery()
+        ? [{ k: 'division', h: 'Section' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Plot' }, { k: 'remark', h: 'Remark / Old plot no.' }]
+        : [{ k: 'division', h: 'Division' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Block' }, { k: 'year_planted', h: 'Year planted' }];
     const draftKey = () => 'port_estate_draft:' + estate + ':' + (project ? project.id : 0);
     const hasDraft = () => { try { return !!localStorage.getItem(draftKey()); } catch (e) { return false; } };
     let newOrig = '';
@@ -775,15 +827,16 @@
     }
     function drawNew() {
         const showLvl = lvlOpen(rows) || newRows.some((r) => r.division || r.phase);
-        const lead = NEWF.filter((f) => showLvl || (f.k !== 'division' && f.k !== 'phase'));
+        const lead = NEWF().filter((f) => showLvl || (f.k !== 'division' && f.k !== 'phase'));
+        $('newModal').querySelector('h2').textContent = 'New ' + W().info;
         const before = monthLabel(meta.map_date) || 'Before', after = monthLabel($('newDate').value) || 'New';
         const cellIn = (r, k, cls) => '<td><input data-k="' + k + '" class="' + (cls || '') + '" value="' + esc(r[k] == null ? '' : r[k]) + '"' + (cls ? ' inputmode="decimal"' : '') + '></td>';
-        const head = '<thead><tr>' + lead.map((f) => '<th rowspan="2">' + f.h + '</th>').join('') + '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="2" class="grp-h">Palm count</th><th rowspan="2"></th></tr>' +
+        const head = '<thead><tr>' + lead.map((f) => '<th rowspan="2">' + f.h + '</th>').join('') + '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="2" class="grp-h">' + esc(W().palms) + '</th><th rowspan="2"></th></tr>' +
             '<tr><th class="num">' + esc(before) + '</th><th class="num">' + esc(after) + '</th><th class="num">' + esc(before) + '</th><th class="num">' + esc(after) + '</th></tr></thead>';
         const body = newRows.map((r) => '<tr data-key="' + r._key + '">' + lead.map((f) => cellIn(r, f.k)).join('') +
             '<td class="calc prevv">' + num(r.area_ha_prev, 2) + '</td>' + cellIn(r, 'area_ha', 'num') + '<td class="calc prevv">' + (r.palm_count_prev == null ? '—' : num(r.palm_count_prev, 0)) + '</td>' + cellIn(r, 'palm_count', 'num') +
             '<td><button class="x" data-del title="Delete row">&times;</button></td></tr>').join('');
-        $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No blocks. Press + Add row.</div>');
+        $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No ' + W().blocks + '. Press + Add row.</div>');
         freezeHeads($('newWrap').querySelector('table.grid'));
     }
     function saveDraft() {
@@ -807,7 +860,7 @@
     $('newAdd').onclick = () => { const last = newRows[newRows.length - 1] || {}; newRows.push({ division: last.division || '', phase: last.phase || '', block: '', year_planted: '', remark: '', area_ha_prev: null, palm_count_prev: null, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }); drawNew(); const tr = $('newBody').lastElementChild; tr.querySelector('input[data-k="block"]').focus(); };
     $('newGo').onclick = async () => {
         if (!$('newDate').value) { $('newDate').focus(); return toast('Choose the map date of the new estate info'); }
-        const missing = newRows.find((r) => !(r.block || '').trim()); if (missing) return toast('Every row needs a block');
+        const missing = newRows.find((r) => !(r.block || '').trim()); if (missing) return toast('Every row needs a ' + W().block.toLowerCase());
         const seen = new Set();
         for (const r of newRows) { const k = [r.division || '', r.phase || '', r.block.trim()].join('|'); if (seen.has(k)) return toast('Block ' + r.block + ' is listed twice under the same division and phase'); seen.add(k); }
         const now = new Date().toISOString(), who = session.email || '';
@@ -815,11 +868,11 @@
         try {
             await api('port_estate_projects?id=eq.' + project.id, { method: 'PATCH', body: JSON.stringify({ status: 'archived', archived_at: now }) });
             const np = (await api('port_estate_projects?select=*', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }),
-                body: JSON.stringify({ estate, company_id: company.id, title: 'Estate info ' + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: project.id, prev_map_date: project.map_date || null, status: 'current', created_by: who }) }))[0];
+                body: JSON.stringify({ estate, company_id: company.id, title: (isNursery() ? 'Nursery info ' : 'Estate info ') + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: project.id, prev_map_date: project.map_date || null, status: 'current', created_by: who }) }))[0];
             if (newRows.length) await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(newRows.map((r, i) => { const yr = String(r.year_planted || '').trim(); return { estate, company_id: company.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block.trim(), year_planted: /^\d{4}$/.test(yr) ? +yr : null, remark: r.remark || '',
                 area_ha: r.area_ha, palm_count: r.palm_count, area_ha_prev: r.area_ha_prev, palm_count_prev: r.palm_count_prev, sort_order: i + 1, updated_by: who, updated_at: now }; })) });
             try { localStorage.removeItem(draftKey()); } catch (e2) {}
-            $('newModal').classList.remove('open'); viewId = null; toast('New estate info saved'); load();
+            $('newModal').classList.remove('open'); viewId = null; toast('New ' + W().info + ' saved'); load();
         } catch (e) { toast('Could not save: ' + e.message); }
         $('newGo').disabled = false;
     };
@@ -863,7 +916,7 @@
         box.innerHTML = '<h3 class="grab">' + CALC_SVG + ' ' + list.length + ' row' + (list.length > 1 ? 's' : '') + ' selected<span class="sp"></span><button type="button" class="x" id="calcClose" title="Close">&times;</button></h3><table>' +
             '<tr><td class="k"></td><td class="num">' + esc(before) + '</td><td class="num">' + esc(after) + '</td><td class="num">&plusmn;</td></tr>' +
             '<tr><td class="k">Area (ha)</td><td class="num">' + num(sum(list, 'area_ha_prev'), 2) + '</td><td class="num">' + num(sum(list, 'area_ha'), 2) + '</td><td class="num">' + diff(sum(list, 'area_ha_prev'), sum(list, 'area_ha'), 2) + '</td></tr>' +
-            '<tr><td class="k">Palm count</td><td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td></tr>' +
+            '<tr><td class="k">' + esc(W().palms) + '</td><td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td></tr>' +
             '<tr><td class="k">Density</td><td class="num">' + num(d0, 0) + '</td><td class="num">' + num(d1, 0) + '</td><td class="num">' + diff(d0, d1, 0) + '</td></tr></table>';
         box.style.display = 'block';
         $('calcClose').onclick = () => setCalc(false);
