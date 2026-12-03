@@ -1354,7 +1354,7 @@ var APP_BUILD = '20261130-114';
         <div id="estateBlankState" style="display:none;position:absolute;inset:0;background:#F8FAFC;z-index:10;flex-direction:column;align-items:center;justify-content:center;gap:12px;">
             <div style="width:60px;height:60px;background:linear-gradient(135deg,#2E7D32,#43A047);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 8px 24px rgba(46,125,50,.3);">&#127796;</div>
             <h2 style="font-family:Inter,sans-serif;font-size:18px;font-weight:700;color:#0F172A;">Select an Estate</h2>
-            <p style="color:#64748B;font-size:13px;text-align:center;max-width:280px;line-height:1.6;">Choose an estate from the sidebar to load its inventory data.</p>
+            <p style="color:#64748B;font-size:13px;text-align:center;max-width:280px;line-height:1.6;">Choose a location from the top bar to load its inventory data.</p>
         </div>
 
         <!-- Main content -->
@@ -12094,10 +12094,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /* -----------------------------------------------------------------
    ESTATE BLANK STATE
-   Shows a centred overlay on the right panel when no estate is
-   selected. Hides it once the user picks an estate from the sidebar.
+   Shows a centred overlay when no estate is selected, but never on
+   the home section (home cards don't need an estate).
    ----------------------------------------------------------------- */
 function showEstateBlankState() {
+    const homeActive = document.getElementById('home');
+    if (homeActive && homeActive.classList.contains('active')) return;
     const el = document.getElementById('estateBlankState');
     if (el) el.style.display = 'flex';
     const mc = document.getElementById('mainContent');
@@ -15954,6 +15956,8 @@ function navigateToSection(target) {
     document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
     const sec = document.getElementById(target);
     if (sec) sec.classList.add('active');
+    // Home section is always accessible regardless of estate selection
+    if (target === 'home') hideEstateBlankState();
     sessionStorage.setItem('opp_active_section', target);
     if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(target);
     // Restore tools section chrome that mobile Peralatan flow may have hidden
