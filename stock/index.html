@@ -933,7 +933,16 @@ var APP_BUILD = '20261203-115';
                         </div>
                         <span class="home-card-title" data-i18n="home_card_tools">Tools</span>
                     </button>
-                    <!-- Management Report -->
+                    <!-- Mobile Interface (opens Mantap worker app) -->
+                    <button class="home-card" id="homeCardMobile" onclick="previewMobileInterface()">
+                        <div class="home-card-icon">
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
+                                <line x1="12" y1="18" x2="12.01" y2="18"/>
+                            </svg>
+                        </div>
+                        <span class="home-card-title" data-i18n="home_card_mobile">Mobile Interface</span>
+                    </button>
                     <!-- Settings (superadmin only) -->
                     <button class="home-card hidden" id="homeCardSettings" onclick="navigateToSection('settings')">
                         <div class="home-card-icon">
@@ -14014,7 +14023,11 @@ function navigateToFirstToolsSection() {
     }
 }
 
-
+function previewMobileInterface() {
+    if (typeof WORKER_PORTAL_URL !== 'undefined' && WORKER_PORTAL_URL) {
+        window.open(WORKER_PORTAL_URL, '_blank', 'noopener');
+    }
+}
 
 function navigateToSection(target) {
     if (target === 'useradmin') { window.location.href = '../access/index.html'; return; }
