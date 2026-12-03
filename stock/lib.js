@@ -1,0 +1,10984 @@
+/* -----------------------------------------------------------------
+   SUPABASE CLIENT - connection to the cloud database
+   ----------------------------------------------------------------- */
+const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+// IMPORTANT: Only the anon/public JWT key is used in the browser.
+// The secret key (sb_secret_*) must NEVER be placed here — it is for server-side use only.
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+const supabaseClient = (window.supabase && typeof window.supabase.createClient === 'function')
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+    : null;
+/* -----------------------------------------------------------------
+   CROSS-MODULE ROUTING — maps section IDs to their module pages
+   ----------------------------------------------------------------- */
+var SECTION_MODULE_MAP = {
+    'dashboard':     'dashboard.html',
+    'transactions':  'transactions.html',
+    'summary':       'transactions.html',
+    'ledger':        'transactions.html',
+    'roundprogress': 'fieldops.html',
+    'maintprogress': 'fieldops.html',
+    'chemusage':     'fieldops.html',
+    'fertrecord':    'records.html',
+    'chemrecord':    'records.html',
+    'plantrecord':   'records.html',
+    'tools':         'tools.html',
+    'toolsrecord':   'tools.html',
+    'settings':      'settings.html',
+    'home':          'index.html',
+};
+
+
+/* Authentication is now handled by Supabase Auth (supabase.auth.signInWithPassword).
+   Passwords are never stored in port_users — that table holds only profile data. */
+
+/* -----------------------------------------------------------------
+   GLOBAL STATE - Loaded from / persisted to localStorage
+   (localStorage is kept as an instant-render cache; Supabase is the
+   source of truth and gets synced on every save.)
+   ----------------------------------------------------------------- */
+// ── Active estate (set after login / estate switch) ───────────────
+// All data reads/writes use this to scope localStorage and Supabase.
+let activeEstate = '';
+
+/**
+ * Returns localStorage key names scoped to the active estate.
+ * e.g. "port_items::Ulu Niah Estate"
+ */
+function getEstateKeys(estate) {
+    const e = estate || activeEstate;
+    return {
+        items:            `port_items::${e}`,
+        locations:        `port_locations::${e}`,
+        transactions:     `port_transactions::${e}`,
+        manuringRounds:   `port_manuring_rounds::${e}`,
+        fieldMaintRounds: `port_fieldmaint_rounds::${e}`,
+        maintClaims:      `port_maint_claims::${e}`,
+        chemIngredients:  `port_chem_ingredients::${e}`,
+        rainfallTxns:     `port_rainfall_txns::${e}`,
+    };
+}
+
+// Keep STORAGE_KEYS for backward-compat reference (table names used for Supabase)
+const STORAGE_KEYS = {
+    items:            'port_items',
+    locations:        'port_locations',
+    transactions:     'port_transactions',
+    manuringRounds:   'port_manuring_rounds',
+    fieldMaintRounds: 'port_fieldmaint_rounds',
+    maintClaims:      'port_maint_claims',
+    chemIngredients:  'port_chem_ingredients',
+    rainfallTxns:     'port_rainfall_txns'
+};
+
+// In-memory arrays — always reflect the ACTIVE estate's data
+let items            = [];
+let locations        = [];
+let transactions     = [];
+let manuringRounds   = [];
+let fieldMaintRounds = [];
+let maintClaims      = []; // { id, roundId, roundName, blockName, claimedArea, month }
+let chemIngredients  = []; // { id, name, itemId, itemName, unit, maxDosage }
+let rainfallTxns     = []; // { id, date, mm, picture, createdAt }
+let estateBlocks     = []; // { division, phase, block } from port_estate_blocks
+
+// Snapshot of last-known ids per estate+table for Supabase delete sync
+const lastKnownIds = {
+    port_items:              new Set(),
+    port_locations:          new Set(),
+    port_transactions:       new Set(),
+    port_manuring_rounds:    new Set(),
+    port_fieldmaint_rounds:  new Set(),
+    port_maint_claims:       new Set(),
+    port_chem_ingredients:   new Set(),
+    port_rainfall_txns:      new Set()
+};
+
+/**
+ * Load in-memory arrays from localStorage for the given estate.
+ * Falls back to [] if nothing stored yet.
+ */
+function loadEstateData(estate) {
+    const keys = getEstateKeys(estate);
+    const _parseArr = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch(e) { return []; } };
+    items            = _parseArr(keys.items);
+    locations        = _parseArr(keys.locations);
+    transactions     = _parseArr(keys.transactions);
+    manuringRounds   = _parseArr(keys.manuringRounds);
+    fieldMaintRounds = _parseArr(keys.fieldMaintRounds);
+    maintClaims      = _parseArr(keys.maintClaims);
+    chemIngredients  = _parseArr(keys.chemIngredients);
+    rainfallTxns     = _parseArr(keys.rainfallTxns);
+    // Refresh id snapshots
+    lastKnownIds.port_items              = new Set(items.map(r => r.id));
+    lastKnownIds.port_locations          = new Set(locations.map(r => r.id));
+    lastKnownIds.port_transactions       = new Set(transactions.map(r => r.id));
+    lastKnownIds.port_manuring_rounds    = new Set(manuringRounds.map(r => r.id));
+    lastKnownIds.port_fieldmaint_rounds  = new Set(fieldMaintRounds.map(r => r.id));
+    lastKnownIds.port_maint_claims       = new Set(maintClaims.map(r => r.id));
+    lastKnownIds.port_chem_ingredients   = new Set(chemIngredients.map(r => r.id));
+    lastKnownIds.port_rainfall_txns      = new Set(rainfallTxns.map(r => r.id));
+    estateBlocks = []; // reset on estate switch; repopulated by loadFromSupabase()
+}
+
+// Show a spinner + disable a save button while an operation is in flight.
+function btnLoad(btn, label) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.dataset.origHtml = btn.innerHTML;
+    btn.innerHTML = '<span class="save-spinner"></span>' + (label || 'Saving…');
+}
+// Restore a save button to its pre-loading state.
+function btnDone(btn) {
+    if (!btn) return;
+    btn.disabled = false;
+    if (btn.dataset.origHtml !== undefined) {
+        btn.innerHTML = btn.dataset.origHtml;
+        delete btn.dataset.origHtml;
+    }
+}
+// Show a ✓ Saved! success state on the button for ~1.2s, then restore.
+// Optionally call onDone() after the animation (e.g. to close the form).
+// Safe to call even if btnLoad() was never called.
+function btnSuccess(btn, onDone) {
+    if (!btn) { if (onDone) onDone(); return; }
+    if (btn.dataset.origHtml === undefined) btn.dataset.origHtml = btn.innerHTML;
+    btn.disabled = true;
+    var _prevBg = btn.style.background, _prevColor = btn.style.color;
+    btn.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="width:14px;height:14px;flex-shrink:0;" viewBox="0 0 20 20" fill="none"><path d="M4 10.5l5 4.5 7-8" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Saved!</span>';
+    btn.style.background = 'linear-gradient(135deg,#16a34a,#166534)';
+    btn.style.color      = '#fff';
+    btn.style.transform  = 'scale(1.06)';
+    btn.style.transition = 'transform 0.17s ease';
+    setTimeout(function() { if (btn) btn.style.transform = 'scale(1)'; }, 170);
+    setTimeout(function() {
+        if (!btn) return;
+        btn.style.background = _prevBg;
+        btn.style.color      = _prevColor;
+        btn.style.transform  = '';
+        btn.style.transition = '';
+        btnDone(btn);
+        if (onDone) onDone();
+    }, 1200);
+}
+// For save operations that complete synchronously (instant localStorage writes),
+// btnLoad()+btnDone() back-to-back never gets painted by the browser — JS blocks
+// the render until it yields. btnLoadThen() shows the spinner, yields so it
+// actually paints, then runs `work` after a short delay so it's visible.
+function btnLoadThen(btn, work, label) {
+    btnLoad(btn, label);
+    setTimeout(work, 300);
+}
+
+// Browser copy of the data (offline use). Browsers allow only ~5 MB per site, shared
+// with every app on the same address; when it is full, copies of the OTHER locations
+// are dropped and the write is tried again. If it still does not fit, the copy is
+// skipped: the data is already on screen (and in Supabase), so the page keeps working.
+function cacheSet(key, value) {
+    try { localStorage.setItem(key, value); return true; } catch (e) {}
+    try {
+        var cur = '::' + (typeof activeEstate !== 'undefined' ? activeEstate : '');
+        var drop = [];
+        for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf('::') > 0 && k.slice(-cur.length) !== cur && k !== SYNC_QUEUE_KEY) drop.push(k);
+        }
+        // never drop a location's copy that still has changes waiting to be sent
+        var waiting = {};
+        try { (JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []).forEach(function (q) { waiting[q.key + '::' + q.estate] = 1; }); } catch (e2) {}
+        drop.filter(function (k) { return !waiting[k]; }).forEach(function (k) { localStorage.removeItem(k); });
+        localStorage.setItem(key, value);
+        return true;
+    } catch (e3) {
+        console.warn('[cache] browser storage full, not keeping a copy of', key);
+        return false;
+    }
+}
+
+// Persist a key back to localStorage AND sync to Supabase.
+function save(key, data) {
+    // Guard: never write to a key scoped to an empty estate
+    if (!activeEstate) {
+        alert((I18N[currentLang] || I18N['en']).alert_select_estate || 'Please select an Estate before saving data.');
+        return;
+    }
+    // key is a STORAGE_KEYS value (table name); scope it to active estate
+    const estateKey = `${key}::${activeEstate}`;
+    cacheSet(estateKey, JSON.stringify(data));
+    syncToSupabase(key, data);
+}
+
+// ── Offline sync queue ──────────────────────────────────────────────
+// When a Supabase write fails because the device is offline, we save the
+// (key, estate) pair to a persistent queue in localStorage.  When the
+// browser fires the `online` event we drain the queue, reading the
+// latest localStorage snapshot for each key and pushing it to Supabase.
+
+const SYNC_QUEUE_KEY = 'opp_sync_queue';
+
+function _loadSyncQueue() {
+    try { return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; } catch (_e) { return []; }
+}
+function _saveSyncQueue(q) {
+    try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch (_e) {}
+}
+
+function _queueSync(key, estate) {
+    const q = _loadSyncQueue();
+    if (!q.find(e => e.key === key && e.estate === estate)) {
+        q.push({ key, estate });
+        _saveSyncQueue(q);
+    }
+    showSyncQueued();
+}
+
+let _drainInProgress = false;
+
+async function drainSyncQueue() {
+    if (_drainInProgress) return;
+    if (_loadSyncQueue().length === 0) return;
+
+    _drainInProgress = true;
+    // Three attempts: immediately, then after 4 s, then after 10 s.
+    // This handles the common case where the browser fires 'online' a
+    // second or two before the network is stable enough for Supabase.
+    const retryDelays = [0, 4000, 10000];
+    try {
+        for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+            if (retryDelays[attempt] > 0) {
+                await new Promise(r => setTimeout(r, retryDelays[attempt]));
+            }
+            if (!navigator.onLine) return; // went offline again — wait for next 'online' event
+
+            const current = _loadSyncQueue();
+            if (current.length === 0) return; // already cleared (e.g. another tab)
+
+            const remaining = [];
+            for (const entry of current) {
+                const estateKey = `${entry.key}::${entry.estate}`;
+                let data;
+                try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch (_e) { data = []; }
+                const ok = await _executeSyncForEstate(entry.key, entry.estate, data);
+                if (!ok) remaining.push(entry);
+            }
+            _saveSyncQueue(remaining);
+
+            if (remaining.length === 0) {
+                showSyncSuccess('Offline data has been saved to the server.');
+                return;
+            }
+            // Some failed — loop back and retry after delay
+        }
+        // All attempts exhausted
+        const final = _loadSyncQueue();
+        if (final.length > 0) {
+            showSyncError(`${final.length} pending item(s) could not sync. Will retry next time you come online.`);
+        }
+    } finally {
+        _drainInProgress = false;
+    }
+}
+
+// Internal: attempt one sync for a given estate (may differ from activeEstate
+// when draining the queue after an estate switch).
+async function _executeSyncForEstate(key, estate, data) {
+    const table = key;
+    try {
+        const currentIds  = new Set(data.map(r => r.id));
+        const previousIds = lastKnownIds[table] || new Set();
+        const removedIds  = [...previousIds].filter(id => !currentIds.has(id));
+
+        if (removedIds.length > 0) {
+            const { error: delErr } = await supabaseClient
+                .from(table).delete().in('id', removedIds);
+            if (delErr) {
+                if (!navigator.onLine) return false;
+                console.error(`[Supabase] delete ${table}`, delErr);
+                showSyncError(`Delete failed on ${table}: ${delErr.message}`);
+                return false;
+            }
+        }
+
+        if (data.length > 0) {
+            const _syncCoId = (loadSession() || {}).company_id || null;
+            const tagged = data.map(r => {
+                const rec = { ...r, estate };
+                delete rec.picture;
+                if (rec.created_at == null) delete rec.created_at;
+                if (_syncCoId) rec.company_id = _syncCoId;
+                return rec;
+            });
+            const { error: upErr } = await supabaseClient
+                .from(table).upsert(tagged, { onConflict: 'id' });
+            if (upErr) {
+                if (!navigator.onLine) return false;
+                console.error(`[Supabase] upsert ${table}`, upErr);
+                showSyncError(`Save failed on ${table}: ${upErr.message}`);
+                return false;
+            }
+        }
+
+        lastKnownIds[table] = currentIds;
+        return true;
+    } catch (err) {
+        if (!navigator.onLine) return false;
+        console.error(`[Supabase] sync error for ${table}`, err);
+        showSyncError(`Sync error on ${table}: ${err.message || err}`);
+        return false;
+    }
+}
+
+// Push the current array for `key` into the matching Supabase table:
+//   - upsert every row currently in `data` (tagged with activeEstate)
+//   - delete rows whose ids existed before but are no longer in `data`
+//   - if offline or network fails, queue the operation for retry on reconnect
+async function syncToSupabase(key, data) {
+    if (!activeEstate) return;
+
+    // Immediately queue without attempting if we know we're offline
+    if (!navigator.onLine) {
+        _queueSync(key, activeEstate);
+        return;
+    }
+
+    const ok = await _executeSyncForEstate(key, activeEstate, data);
+    if (!ok) {
+        // Could be a transient network failure — queue for retry
+        _queueSync(key, activeEstate);
+    }
+}
+
+// Manual sync triggered by user pressing the "Sync Now" button.
+// Pushes ALL data arrays for the current estate to Supabase, then drains the queue.
+async function manualSyncNow() {
+    const btn = document.getElementById('syncNowBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Syncing…'; }
+    try {
+        if (!navigator.onLine) {
+            showSyncError('Device is offline — cannot sync right now.');
+            return;
+        }
+        if (!activeEstate) {
+            showSyncError('No estate selected — please select an estate first.');
+            return;
+        }
+        // Push every table for the active estate
+        const keyDataPairs = [
+            [STORAGE_KEYS.transactions,    transactions],
+            [STORAGE_KEYS.items,           items],
+            [STORAGE_KEYS.locations,       locations],
+            [STORAGE_KEYS.manuringRounds,  manuringRounds],
+            [STORAGE_KEYS.fieldMaintRounds,fieldMaintRounds],
+            [STORAGE_KEYS.maintClaims,     maintClaims],
+            [STORAGE_KEYS.chemIngredients, chemIngredients],
+            [STORAGE_KEYS.rainfallTxns,    rainfallTxns],
+        ];
+        let anyFailed = false;
+        for (const [key, data] of keyDataPairs) {
+            const ok = await _executeSyncForEstate(key, activeEstate, data);
+            if (!ok) anyFailed = true;
+        }
+        // Also drain queued items for other estates / keys
+        await drainSyncQueue();
+        if (!anyFailed) {
+            showSyncSuccess('All data has been synced to the server.');
+        } else {
+            showSyncError('Some data could not be synced — check your connection and try again.');
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '☁️ Sync Now'; }
+    }
+}
+
+// Drain the queue whenever the browser reports it is back online.
+// A 2-second delay lets the connection stabilise before we hit Supabase.
+window.addEventListener('online', () => {
+    setTimeout(() => drainSyncQueue(), 2000);
+});
+
+/** Show a non-blocking red toast at the top-right when a Supabase sync fails */
+function showSyncError(msg) {
+    _showToast('⚠️ Sync Error: ' + msg, '#dc2626', 8000);
+}
+
+/** Show a yellow toast when data is queued for later sync */
+function showSyncQueued() {
+    // Avoid stacking multiple identical toasts
+    if (document.getElementById('syncQueuedToast')) return;
+    const t = _showToast('📶 Offline — data saved locally and will sync when reconnected.', '#b45309', 0);
+    if (t) t.id = 'syncQueuedToast';
+}
+
+/** Show a green toast when queued data successfully syncs */
+function showSyncSuccess(msg) {
+    const old = document.getElementById('syncQueuedToast');
+    if (old) old.remove();
+    _showToast('✅ ' + msg, '#166534', 6000);
+}
+
+function _showToast(msg, bg, autoDismissMs) {
+    const toast = document.createElement('div');
+    toast.textContent = msg;
+    toast.style.cssText = [
+        'position:fixed', 'top:16px', 'right:16px', 'z-index:9999',
+        `background:${bg}`, 'color:#fff', 'font-size:13px', 'font-weight:600',
+        'padding:10px 16px', 'border-radius:8px', 'box-shadow:0 4px 12px rgba(0,0,0,.3)',
+        'max-width:360px', 'line-height:1.4', 'cursor:pointer'
+    ].join(';');
+    toast.title = 'Click to dismiss';
+    toast.onclick = () => toast.remove();
+    document.body.appendChild(toast);
+    if (autoDismissMs > 0) setTimeout(() => toast.remove(), autoDismissMs);
+    return toast;
+}
+
+// Pull the full dataset down from Supabase on boot, replacing in-memory
+// arrays and refreshing the UI.  localStorage cache is left in place so
+// the app shows something instantly while this runs.
+function _showDashLoadingSpinner() {
+    ['chartFertilizerEmpty','chartChemicalEmpty','chartSeedlingEmpty'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.dataset.origText = el.dataset.origText || el.innerHTML;
+        el.innerHTML = '<span style="display:inline-flex;align-items:center;gap:8px;">' +
+            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="animation:saveBtnSpin .9s linear infinite;flex-shrink:0;">' +
+            '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>' +
+            '<span data-i18n="loading_data">Loading data…</span></span>';
+        el.classList.remove('hidden');
+    });
+    ['chartFertilizerWrap','chartChemicalWrap','chartSeedlingWrap'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+}
+
+function _hideDashLoadingSpinner() {
+    ['chartFertilizerEmpty','chartChemicalEmpty','chartSeedlingEmpty'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        if (el.dataset.origText !== undefined) {
+            el.innerHTML = el.dataset.origText;
+            delete el.dataset.origText;
+        }
+        el.classList.add('hidden');
+    });
+}
+
+async function loadFromSupabase() {
+    if (!activeEstate) return;
+    _showDashLoadingSpinner();
+    try {
+        const [itemsRes, locsRes, txnsRes, roundsRes,
+               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes] = await Promise.all([
+            supabaseClient.from('port_items').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_locations').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_manuring_rounds').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_fieldmaint_rounds').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
+            supabaseClient.from('port_estate_blocks').select('division,phase,block,palm_count').eq('estate', activeEstate).order('division').order('phase').order('block')
+        ]);
+
+        if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
+        if (locsRes.error)     console.error('[Supabase] load locations',      locsRes.error);
+        if (txnsRes.error)     console.error('[Supabase] load transactions',   txnsRes.error);
+        if (roundsRes.error)   console.error('[Supabase] load manuring_rounds',roundsRes.error);
+        if (fmRoundsRes.error) console.error('[Supabase] load fm_rounds',      fmRoundsRes.error);
+        if (claimsRes.error)   console.error('[Supabase] load maint_claims',   claimsRes.error);
+        if (chemRes.error)     console.error('[Supabase] load chem_ingr',      chemRes.error);
+        if (rainfallRes.error)   console.error('[Supabase] load rainfall_txns',  rainfallRes.error);
+        if (estBlocksRes.error)  console.error('[Supabase] load estate_blocks',  estBlocksRes.error);
+
+        if (!itemsRes.error  && itemsRes.data  !== null) items            = itemsRes.data;
+        if (!locsRes.error   && locsRes.data   !== null) locations        = locsRes.data;
+        if (!txnsRes.error   && txnsRes.data   !== null) {
+            const sbTxns    = txnsRes.data;
+            const prevKnown = lastKnownIds.port_transactions; // ids known at last sync
+            const localIds  = new Set(transactions.map(r => String(r.id)));
+            // Tombstone: ids deleted locally that may not yet be deleted in Supabase
+            let tombstoneIds = new Set();
+            try {
+                const tKey = `opp_deleted_txn_ids::${activeEstate}`;
+                tombstoneIds = new Set((JSON.parse(localStorage.getItem(tKey)) || []).map(String));
+            } catch(e) {}
+            // Filter out records that were locally deleted
+            const filtered  = sbTxns.filter(r => {
+                if (tombstoneIds.has(String(r.id))) return false; // in tombstone — pending delete
+                if (prevKnown.has(r.id) && !localIds.has(String(r.id))) return false; // locally deleted
+                return true;
+            });
+            // Re-issue Supabase deletes for any tombstoned ids still present in Supabase
+            if (tombstoneIds.size > 0) {
+                const stillInSb = sbTxns.filter(r => tombstoneIds.has(String(r.id))).map(r => r.id);
+                if (stillInSb.length > 0 && typeof supabaseClient !== 'undefined') {
+                    supabaseClient.from('port_transactions').delete().in('id', stillInSb)
+                        .then(function(res) {
+                            if (res && !res.error) {
+                                try {
+                                    const tKey2 = `opp_deleted_txn_ids::${activeEstate}`;
+                                    const remaining = (JSON.parse(localStorage.getItem(tKey2)) || [])
+                                        .filter(sid => !stillInSb.map(String).includes(String(sid)));
+                                    localStorage.setItem(tKey2, JSON.stringify(remaining));
+                                } catch(e) {}
+                            }
+                        });
+                }
+            }
+            // Keep locally-added records not yet pushed to Supabase.
+            // Exclude tombstoned ids and records that were previously known in Supabase
+            // (prevKnown): if a record was once confirmed in Supabase but is now absent,
+            // it was deleted remotely (e.g. by superadmin) — never re-push it.
+            const sbIds        = new Set(sbTxns.map(r => String(r.id)));
+            const localUnsynced = transactions.filter(r =>
+                !sbIds.has(String(r.id)) &&
+                !tombstoneIds.has(String(r.id)) &&
+                !prevKnown.has(r.id)   // not previously confirmed in Supabase = truly new local
+            );
+            transactions = [...filtered, ...localUnsynced];
+            // Update lastKnownIds to reflect what is actually in Supabase now
+            lastKnownIds.port_transactions = new Set(transactions.map(r => r.id));
+            // Persist updated transactions to localStorage so stale remote-deleted records
+            // don't survive the next page load on this device.
+            if (activeEstate) {
+                try {
+                    const _estKey = getEstateKeys(activeEstate);
+                    cacheSet(_estKey.transactions, JSON.stringify(transactions));
+                } catch(e) {}
+            }
+            if (localUnsynced.length > 0) syncToSupabase(STORAGE_KEYS.transactions, transactions);
+        }
+        if (!roundsRes.error && roundsRes.data !== null) manuringRounds   = roundsRes.data;
+        if (!fmRoundsRes.error && fmRoundsRes.data !== null) fieldMaintRounds = fmRoundsRes.data;
+        if (!claimsRes.error && claimsRes.data !== null) maintClaims      = claimsRes.data;
+        if (!chemRes.error   && chemRes.data   !== null) chemIngredients  = chemRes.data;
+        if (!rainfallRes.error && rainfallRes.data !== null) {
+            const sbRf = rainfallRes.data;
+            // Merge: find any locally-saved records that never made it to Supabase
+            // (e.g. records saved before Supabase sync was added) and push them up.
+            const keys0 = getEstateKeys(activeEstate);
+            const localRf = JSON.parse(localStorage.getItem(keys0.rainfallTxns)) || [];
+            const sbIds = new Set(sbRf.map(r => String(r.id)));
+            const unsynced = localRf.filter(r => !sbIds.has(String(r.id)));
+            let merged = unsynced.length > 0 ? [...sbRf, ...unsynced] : sbRf;
+            // Deduplicate by date: keep the record with the highest id per date
+            const byDate = {};
+            merged.forEach(r => {
+                const key = r.date || '';
+                if (!byDate[key] || r.id > byDate[key].id) byDate[key] = r;
+            });
+            const deduped = Object.values(byDate);
+            const hadDuplicates = deduped.length < merged.length;
+            rainfallTxns = deduped.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            if (unsynced.length > 0 || hadDuplicates) {
+                // Push cleaned data back to Supabase (removes duplicates + adds unsynced)
+                syncToSupabase(STORAGE_KEYS.rainfallTxns, rainfallTxns);
+            }
+        }
+        if (!estBlocksRes.error && estBlocksRes.data !== null) estateBlocks = estBlocksRes.data;
+
+        // Cache all tables with estate-scoped localStorage keys
+        const keys = getEstateKeys(activeEstate);
+        cacheSet(keys.items,            JSON.stringify(items));
+        cacheSet(keys.locations,        JSON.stringify(locations));
+        cacheSet(keys.transactions,     JSON.stringify(transactions));
+        cacheSet(keys.manuringRounds,   JSON.stringify(manuringRounds));
+        cacheSet(keys.fieldMaintRounds, JSON.stringify(fieldMaintRounds));
+        cacheSet(keys.maintClaims,      JSON.stringify(maintClaims));
+        cacheSet(keys.chemIngredients,  JSON.stringify(chemIngredients));
+        cacheSet(keys.rainfallTxns,     JSON.stringify(rainfallTxns));
+
+        // Refresh lastKnownIds snapshots for all tables
+        lastKnownIds.port_items              = new Set(items.map(r => r.id));
+        lastKnownIds.port_locations          = new Set(locations.map(r => r.id));
+        lastKnownIds.port_transactions       = new Set(transactions.map(r => r.id));
+        lastKnownIds.port_manuring_rounds    = new Set(manuringRounds.map(r => r.id));
+        lastKnownIds.port_fieldmaint_rounds  = new Set(fieldMaintRounds.map(r => r.id));
+        lastKnownIds.port_maint_claims       = new Set(maintClaims.map(r => r.id));
+        lastKnownIds.port_chem_ingredients   = new Set(chemIngredients.map(r => r.id));
+        lastKnownIds.port_rainfall_txns      = new Set(rainfallTxns.map(r => r.id));
+
+        try { refreshAll(); } catch (_e) { console.error('[refreshAll in loadFromSupabase]', _e); }
+        renderManuringRounds();
+        renderManuringHistory();
+        renderRoundProgress();
+        renderFieldMaintRounds();
+        renderMaintProgressDropdowns();
+        renderCiTable();
+        renderMaintProgressTables();
+        renderManuringPctChart();
+        renderMaintPctTracker();
+        renderChemUsageTracker();
+        renderRainfallChart();
+        // Re-render the management report if it is currently open, so live round
+        // dosage data (kgPerPalm) is available for Sasaran / Pencapaian computation.
+
+        // Silently refresh the current user's own permissions from Supabase.
+        // This ensures that if an admin changes this user's access while they
+        // are logged in, the nav updates without requiring a re-login.
+        const _liveSession = loadSession();
+        if (_liveSession && _liveSession.role !== 'superadmin' && _liveSession.email) {
+            try {
+                const _freshUser = await fetchUserByEmail(_liveSession.email);
+                if (_freshUser) {
+                    const _permsBefore = JSON.stringify(_liveSession.permissions);
+                    const _permsAfter  = JSON.stringify(_freshUser.permissions);
+                    if (_permsBefore !== _permsAfter || _liveSession.role !== _freshUser.role) {
+                        const _refreshed = {
+                            ..._liveSession,
+                            name:        _freshUser.name,
+                            estates:     _freshUser.estates,
+                            permissions: _freshUser.permissions,
+                            role:        _freshUser.role,
+                        };
+                        saveSession(_refreshed);
+                        applyNavPermissions(_refreshed);
+                    }
+                }
+            } catch (_e) { /* non-critical — ignore */ }
+        }
+    } catch (err) {
+        console.error('[Supabase] loadFromSupabase failed', err);
+    } finally {
+        _hideDashLoadingSpinner();
+    }
+}
+
+/* -----------------------------------------------------------------
+   NAVIGATION - Show/hide sections without reload
+   ----------------------------------------------------------------- */
+const navButtons   = document.querySelectorAll('.nav-item');
+const pageSections = document.querySelectorAll('.page-section');
+
+navButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-target');
+        if (!target) return; // no data-target, nothing to do
+
+        // Authoritative permission check — blocks navigation to inaccessible sections.
+        const session = loadSession();
+        if (session && session.role !== 'superadmin') {
+            if (['useradmin','settings','items','locations','manuring','fieldmaint'].includes(target)) return; // setup pages are superadmin-only
+            if (target === 'home') { /* home is always accessible */ }
+            else {
+                const access = typeof getSectionAccess === 'function' ? getSectionAccess(session, target) : 'none';
+                if (access === 'none') {
+                    alert((I18N[currentLang] || I18N['en']).alert_no_permission || 'You do not have permission to access this section.');
+                    return;
+                }
+            }
+        }
+
+        // Toggle home-mode (hides sidebar on home page)
+        const _layout = document.getElementById('appLayout');
+        if (_layout) _layout.classList.toggle('home-mode', target === 'home');
+        // toggle nav active class
+        navButtons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        // toggle visible section
+        pageSections.forEach(sec => sec.classList.toggle('active', sec.id === target));
+        // Remember this section so a page reload resumes here instead of
+        // always landing back on the Dashboard.
+        sessionStorage.setItem('opp_active_section', target);
+        // refresh the section being shown so data is up-to-date
+        refreshAll();
+        // For maintprogress: explicitly re-populate dropdowns after section becomes active
+        if (target === 'maintprogress') {
+            renderMaintProgressDropdowns();
+        }
+        if (target === 'chemusage') {
+            renderCiTable();
+            renderChemByRound();
+            renderChemByBlock();
+        }
+        if (target === 'fertrecord') {
+            renderFertRecord();
+        }
+        if (target === 'chemrecord') {
+            renderChemRecord();
+        }
+        if (target === 'plantrecord') {
+            renderPlantRecord();
+        }
+        if (target === 'tools') {
+            if (typeof renderToolsPage === 'function') renderToolsPage();
+        }
+        if (target === 'toolsrecord') {
+            if (typeof renderToolsRecord === 'function') renderToolsRecord();
+        }
+        if (target === 'settings') {
+            renderItemsTable();
+            renderManuringRounds();
+            renderMrBlocksGrid();
+            renderFieldMaintRounds();
+            renderFmBlocksGrid();
+            renderCiTable();
+        }
+        // Enforce view-only lock for this section based on the user's
+        // permissions — runs LAST, after every render call above, so any
+        // table that was just rebuilt is guaranteed to be locked down.
+        if (typeof applyViewOnlyLock === 'function') applyViewOnlyLock(target);
+    });
+});
+
+/* -----------------------------------------------------------------
+   ITEM FILE - create + edit + list
+   ----------------------------------------------------------------- */
+// Track which item (if any) is being edited
+let editingItemId = null;
+
+function showAddItemPanel(isEdit) {
+    document.getElementById('itemListPanel').classList.add('hidden');
+    document.getElementById('addItemPanel').classList.remove('hidden');
+    const title = document.getElementById('itemFormTitle');
+    if (title) title.textContent = isEdit ? 'Edit Item' : 'Add New Item';
+    const btn = document.getElementById('itemSubmitBtn');
+    if (btn) btn.textContent = isEdit ? 'Update Item' : 'Save Item';
+}
+function showItemListPanel() {
+    document.getElementById('addItemPanel').classList.add('hidden');
+    document.getElementById('itemListPanel').classList.remove('hidden');
+}
+
+function startEditItem(id) {
+    const it = items.find(i => String(i.id) === String(id));
+    if (!it) return;
+    document.getElementById('itemName').value        = it.name;
+    document.getElementById('itemCategory').value    = it.category;
+    document.getElementById('itemBaseUnit').value    = it.baseUnit || it.unit || '';
+    document.getElementById('itemPackageUnit').value = it.packageUnit || '';
+    document.getElementById('itemQtyPerUnit').value  = it.qtyPerUnit || '';
+    document.getElementById('itemThreshold').value   = it.threshold || 0;
+    const defVal = it.defaultQtyUnit || 'base';
+    const radioEl = document.querySelector(`input[name="itemDefaultUnit"][value="${defVal}"]`);
+    if (radioEl) radioEl.checked = true;
+    document.getElementById('itemCodeDisplay').value = it.itemCode || '—';
+    document.getElementById('itemCodeRow').classList.remove('hidden');
+    editingItemId = it.id;
+    showAddItemPanel(true);
+}
+
+function cancelEditItem() {
+    editingItemId = null;
+    document.getElementById('itemName').value        = '';
+    document.getElementById('itemCategory').value    = '';
+    document.getElementById('itemBaseUnit').value    = '';
+    document.getElementById('itemPackageUnit').value = '';
+    document.getElementById('itemQtyPerUnit').value  = '';
+    document.getElementById('itemThreshold').value   = '';
+    document.getElementById('itemDefaultUnitBase').checked = true;
+    document.getElementById('itemCodeDisplay').value = '';
+    document.getElementById('itemCodeRow').classList.add('hidden');
+    showItemListPanel();
+}
+
+/**
+ * Generates the next unique sequential Item ID in the format ITM-001, ITM-002, etc.
+ * Always checks ALL existing item codes to guarantee no duplicates, even if the
+ * localStorage counter drifted out of sync (e.g. after Supabase sync or item deletion).
+ */
+function generateItemCode() {
+    // Collect every code already in use (strip prefix, parse number)
+    const usedNumbers = new Set(
+        items
+            .map(i => i.itemCode)
+            .filter(c => c && String(c).startsWith('ITM-'))
+            .map(c => parseInt(String(c).replace('ITM-', ''), 10))
+            .filter(n => !isNaN(n))
+    );
+
+    // Find the next number not already taken
+    const counterKey = `opp_item_counter::${activeEstate}`;
+    let next = parseInt(localStorage.getItem(counterKey) || '0', 10) + 1;
+    while (usedNumbers.has(next)) {
+        next++;
+    }
+
+    // Persist the new counter value
+    localStorage.setItem(counterKey, String(next));
+    return 'ITM-' + String(next).padStart(3, '0');
+}
+
+function saveItem() {
+    const name         = document.getElementById('itemName').value.trim();
+    const category     = document.getElementById('itemCategory').value;
+    const baseUnit     = document.getElementById('itemBaseUnit').value.trim();
+    const packageUnit  = document.getElementById('itemPackageUnit').value.trim();
+    const qtyPerUnit   = parseFloat(document.getElementById('itemQtyPerUnit').value) || 0;
+    const threshold    = parseFloat(document.getElementById('itemThreshold').value) || 0;
+    // Read the default qty unit radio — if no package unit set, always fall back to 'base'
+    var _checkedUnit = document.querySelector('input[name="itemDefaultUnit"]:checked');
+    const rawDefault   = (_checkedUnit && _checkedUnit.value) || 'base';
+    const defaultQtyUnit = (packageUnit && rawDefault === 'package') ? 'package' : 'base';
+
+    if (!name)     { alert('Please enter an Item Name.'); return; }
+    if (!category) { alert('Please enter a Category.'); return; }
+    if (!baseUnit) { alert('Please enter a Base Unit (e.g. kg, litre, pcs).'); return; }
+
+    const itemSubmitBtn = document.getElementById('itemSubmitBtn');
+    btnLoadThen(itemSubmitBtn, () => {
+    if (editingItemId) {
+        const idx = items.findIndex(i => String(i.id) === String(editingItemId));
+        if (idx < 0) { editingItemId = null; btnDone(itemSubmitBtn); return; }
+        const oldName = items[idx].name;
+        if (items.some((i, j) => j !== idx && i.name.toLowerCase() === name.toLowerCase())) {
+            alert('Another item with that name already exists.'); btnDone(itemSubmitBtn); return;
+        }
+        items[idx] = { ...items[idx], name, category,
+                       baseUnit, packageUnit, qtyPerUnit, threshold,
+                       defaultQtyUnit, unit: baseUnit };
+        if (oldName !== name) {
+            transactions.forEach(t => { if (t.itemName === oldName) t.itemName = name; });
+            save(STORAGE_KEYS.transactions, transactions);
+        }
+        save(STORAGE_KEYS.items, items);
+        btnDone(itemSubmitBtn);
+        cancelEditItem();
+    } else {
+        if (items.some(i => i.name.toLowerCase() === name.toLowerCase())) {
+            alert('An item with that name already exists.'); btnDone(itemSubmitBtn); return;
+        }
+        const itemCode = generateItemCode();
+        items.push({ id: Date.now(), itemCode, name, category,
+                     baseUnit, packageUnit, qtyPerUnit, threshold,
+                     defaultQtyUnit, unit: baseUnit });
+        save(STORAGE_KEYS.items, items);
+        btnDone(itemSubmitBtn);
+        cancelEditItem();
+    }
+    refreshAll();
+    });
+}
+
+// Render existing items table
+function renderItemsTable() {
+    const body = document.getElementById('itemsTableBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (items.length === 0) {
+        body.innerHTML = '<tr><td colspan="9" class="px-3 py-4 text-center text-gray-500">No items yet.</td></tr>';
+        return;
+    }
+    items.forEach((it, idx) => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+
+        const baseUnitDisplay    = it.baseUnit || it.unit || '—';
+        const packageUnitDisplay = it.packageUnit
+            ? `<span class="font-medium">${it.packageUnit}</span>`
+            : '<span class="text-gray-400">—</span>';
+        const qtyPkgDisplay = it.qtyPerUnit
+            ? `${it.qtyPerUnit} ${baseUnitDisplay}/${it.packageUnit || 'pkg'}`
+            : '<span class="text-gray-400">—</span>';
+
+        // Default qty unit badge
+        const defUnit = it.defaultQtyUnit || 'base';
+        const defUnitLabel = (defUnit === 'package' && it.packageUnit) ? it.packageUnit : baseUnitDisplay;
+        const defBadgeColour = (defUnit === 'package' && it.packageUnit)
+            ? 'bg-orange-100 text-orange-800'
+            : 'bg-green-100 text-green-800';
+        const defBadge = `<span class="inline-block ${defBadgeColour} text-xs font-semibold px-2 py-0.5 rounded-full">${defUnitLabel}</span>`;
+
+        // Normalise itemCode
+        let displayCode = it.itemCode;
+        if (!displayCode || typeof displayCode === 'number' || !String(displayCode).startsWith('ITM-')) {
+            displayCode = `ITM-${String(idx + 1).padStart(3, '0')}`;
+            it.itemCode = displayCode;
+        }
+        const codeLabel = `<span class="font-mono text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">${displayCode}</span>`;
+
+        tr.innerHTML = `
+            <td class="px-3 py-2">${codeLabel}</td>
+            <td class="px-3 py-2 font-medium">${it.name}</td>
+            <td class="px-3 py-2">${it.category}</td>
+            <td class="px-3 py-2">${baseUnitDisplay}</td>
+            <td class="px-3 py-2">${packageUnitDisplay}</td>
+            <td class="px-3 py-2 text-center">${qtyPkgDisplay}</td>
+            <td class="px-3 py-2">${defBadge}</td>
+            <td class="px-3 py-2">${it.category === 'Chemical' ? it.threshold : '<span class="text-gray-400">N/A</span>'}</td>
+            <td class="px-3 py-2 flex gap-2 flex-wrap">
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded"
+                    onclick="startEditItem('${it.id}')">✏️ Edit</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteItem('${it.id}')">🗑 Delete</button>
+            </td>`;
+        body.appendChild(tr);
+    });
+}
+
+// Delete an item (and any transactions linked to it)
+function deleteItem(id) {
+    const it = items.find(i => String(i.id) === String(id));
+    if (!it) return;
+    if (!confirm(`Delete item "${it.name}"? This will also remove its transactions.`)) return;
+    items        = items.filter(i => String(i.id) !== String(id));
+    transactions = transactions.filter(t => String(t.itemId) !== String(id));
+    save(STORAGE_KEYS.items, items);
+    save(STORAGE_KEYS.transactions, transactions);
+    refreshAll();
+}
+
+/* -----------------------------------------------------------------
+   LOCATION AREA - create + list
+   ----------------------------------------------------------------- */
+// Track which location (if any) is being edited
+let editingLocId = null;
+
+function startEditLocation(id) {
+    const l = locations.find(x => x.id === id);
+    if (!l) return;
+    document.getElementById('locName').value = l.name;
+    document.getElementById('locArea').value = l.area;
+    document.getElementById('locPalms').value = l.numPalms || 0;
+    editingLocId = id;
+    document.getElementById('locSubmitBtn').textContent = 'Update Location';
+    document.getElementById('locCancelBtn').classList.remove('hidden');
+    document.getElementById('locForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEditLocation() {
+    editingLocId = null;
+    document.getElementById('locForm').reset();
+    document.getElementById('locSubmitBtn').textContent = 'Save Location';
+    document.getElementById('locCancelBtn').classList.add('hidden');
+}
+document.getElementById('locCancelBtn').addEventListener('click', cancelEditLocation);
+
+function saveLocation() {
+    const formLoc = {
+        name: document.getElementById('locName').value.trim(),
+        area: parseFloat(document.getElementById('locArea').value) || 0,
+        numPalms: parseInt(document.getElementById('locPalms').value, 10) || 0
+    };
+    const locSubmitBtn = document.getElementById('locSubmitBtn');
+    btnLoadThen(locSubmitBtn, () => {
+
+    if (editingLocId) {
+        // ===== UPDATE EXISTING =====
+        const idx = locations.findIndex(x => x.id === editingLocId);
+        if (idx < 0) { editingLocId = null; btnDone(locSubmitBtn); return; }
+        // Block name collision with OTHER locations
+        if (locations.some(l => l.id !== editingLocId && l.name.toLowerCase() === formLoc.name.toLowerCase())) {
+            alert('Another location with that name already exists.');
+            btnDone(locSubmitBtn);
+            return;
+        }
+        const oldName = locations[idx].name;
+        locations[idx] = { id: editingLocId, ...formLoc };
+        // Propagate name change to existing transactions
+        if (oldName !== formLoc.name) {
+            transactions.forEach(t => { if (t.location === oldName) t.location = formLoc.name; });
+            save(STORAGE_KEYS.transactions, transactions);
+        }
+        btnDone(locSubmitBtn);
+        cancelEditLocation();
+    } else {
+        // ===== CREATE NEW (existing logic) =====
+        if (locations.some(l => l.name.toLowerCase() === formLoc.name.toLowerCase())) {
+            alert('A location with that name already exists.');
+            btnDone(locSubmitBtn);
+            return;
+        }
+        locations.push({ id: Date.now(), ...formLoc });
+        document.getElementById('locForm').reset();
+    }
+    save(STORAGE_KEYS.locations, locations);
+    refreshAll();
+    btnDone(locSubmitBtn);
+    });
+}
+
+// Render location grid
+function renderLocationGrid() {
+    const grid = document.getElementById('locGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    // Totals (always recompute, even when empty)
+    const totalArea  = locations.reduce((s, l) => s + (parseFloat(l.area) || 0), 0);
+    const totalPalms = locations.reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
+    document.getElementById('locTotalArea').textContent  = totalArea.toFixed(2);
+    document.getElementById('locTotalPalms').textContent = totalPalms.toLocaleString();
+
+    if (locations.length === 0) {
+        grid.innerHTML = '<p class="text-gray-500 col-span-full">No locations registered yet.</p>';
+        return;
+    }
+    locations.forEach(l => {
+        const card = document.createElement('div');
+        card.className = 'border-2 border-green-200 rounded-lg p-4 bg-green-50 relative';
+        card.innerHTML = `
+            <button onclick="deleteLocation(${l.id})" class="absolute top-2 right-2 text-red-500 hover:text-red-700 text-sm" title="Delete">✕</button>
+            <h4 class="font-bold text-lg">📍 ${l.name}</h4>
+            <p class="text-sm text-green-700 mt-1">Area: <b>${l.area.toFixed(2)} Ha</b></p>
+            <p class="text-sm text-green-700">No. of Palm: <b>${(l.numPalms || 0).toLocaleString()}</b></p>
+            <button onclick="startEditLocation(${l.id})" class="mt-3 text-xs bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded">✏️ Edit</button>`;
+        grid.appendChild(card);
+    });
+}
+
+function deleteLocation(id) {
+    const l = locations.find(x => x.id === id);
+    if (!l) return;
+    if (!confirm(`Delete location "${l.name}"?`)) return;
+    locations = locations.filter(x => x.id !== id);
+    save(STORAGE_KEYS.locations, locations);
+    refreshAll();
+}
+
+/* -----------------------------------------------------------------
+   STOCK TRANSACTIONS - create
+   ----------------------------------------------------------------- */
+/* -----------------------------------------------------------------
+   MULTI-ROW BREAKDOWN BUILDER (Out transactions only)
+   Each row holds an independent Quantity + Location, so a single
+   submission can split one item across multiple blocks in a day.
+   ----------------------------------------------------------------- */
+// Returns a human-readable label for one estate block row,
+// omitting levels that are blank ("whichever applicable").
+function _estateBlockLabel(r) {
+    var parts = [];
+    if (r.division) parts.push('Division ' + r.division);
+    if (r.phase)    parts.push('Phase ' + r.phase);
+    parts.push('Block ' + r.block);
+    return parts.join(' / ');
+}
+
+function buildLocationOptionsHtml() {
+    const d = I18N[currentLang] || I18N['en'];
+    const noneOpt  = `<option value="None/Storage">${d.opt_none_storage || 'None/Storage'}</option>`;
+
+    var blocks = estateBlocks.slice();
+    var optionsHtml;
+
+    // Flat list — full label as both value and display text so the stored
+    // transaction value already carries the full context (Phase / Block etc.)
+    optionsHtml = blocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `<option value="${lbl}">${lbl}</option>`;
+    }).join('');
+
+    return noneOpt + optionsHtml;
+}
+
+function addTxnRow() {
+    const container = document.getElementById('txnRowsBody');
+    const itemId    = document.getElementById('txnItem').value;
+    const item      = items.find(i => String(i.id) === String(itemId));
+    const baseUnit  = item ? (item.baseUnit || item.unit || '—') : '—';
+    const pkgUnit   = item ? (item.packageUnit || '') : '';
+    const defUnit   = (pkgUnit && item && item.defaultQtyUnit === 'package') ? 'package' : 'base';
+    const unitLabel = defUnit === 'package' ? pkgUnit : baseUnit;
+    var _dRow = I18N[currentLang] || I18N['en'];
+
+    const tr = document.createElement('tr');
+    tr.className = 'txn-row-card';
+    tr.style.cssText = 'border-bottom:1px solid #F1F5F9;';
+    const rmOnclick = `this.closest('.txn-row-card').remove();updateTxnRowTotal();`;
+    tr.innerHTML = `
+        <td style="padding:6px 8px 6px 0;vertical-align:middle;min-width:140px;">
+            <!-- mobile card header: BLOCK label + Remove button on same line -->
+            <div class="txn-mob-hdr">
+                <span style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.05em;font-family:Inter,sans-serif;">${_dRow.mp_lbl_block || 'Block'}</span>
+                <button type="button" onclick="${rmOnclick}" style="font-size:12px;font-weight:700;color:#DC2626;background:none;border:none;cursor:pointer;font-family:Inter,sans-serif;padding:0;-webkit-tap-highlight-color:transparent;">${_dRow.btn_remove_row || '✕ Remove'}</button>
+            </div>
+            <!-- Block / Location select wrapped in clipping div for consistent height on desktop -->
+            <div style="position:relative;height:38px;border:1px solid #D1D5DB;border-radius:8px;background:#fff;overflow:hidden;box-sizing:border-box;">
+                <select class="txn-row-loc" style="position:absolute;inset:0;width:100%;height:100%;border:none;background:transparent;padding:0 28px 0 10px;font-size:14px;color:#0F172A;font-family:Inter,sans-serif;-webkit-appearance:none;-moz-appearance:none;appearance:none;cursor:pointer;box-sizing:border-box;">${buildLocationOptionsHtml()}</select>
+                <div style="pointer-events:none;position:absolute;right:10px;top:50%;transform:translateY(-50%);width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #6B7280;"></div>
+            </div>
+        </td>
+        <td style="padding:6px 8px;vertical-align:middle;min-width:140px;">
+            <!-- mobile quantity label -->
+            <div class="txn-mob-lbl">${_dRow.lbl_quantity || 'Quantity'}</div>
+            <div style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input type="number" min="0" step="0.001" placeholder="0" class="txn-row-qty"
+                    style="flex:1;min-width:0;height:38px;box-sizing:border-box;border:1.5px solid #86EFAC;border-radius:8px;padding:0 10px;background:#fff;font-size:15px;font-weight:600;color:#0F172A;font-family:Inter,sans-serif;"
+                    oninput="updateRowConversion(this);updateTxnRowTotal();" />
+                <span class="txn-row-unit-label" style="flex-shrink:0;display:inline-flex;align-items:center;height:38px;padding:0 12px;background:#DCFCE7;color:#166534;font-size:13px;font-weight:700;border-radius:8px;border:1px solid #86EFAC;box-sizing:border-box;white-space:nowrap;">${unitLabel}</span>
+                <input type="hidden" class="txn-row-unit" value="${defUnit}" />
+            </div>
+            <p class="txn-row-conv" style="display:none;font-size:11px;color:#16a34a;margin:3px 0 0;font-style:italic;line-height:normal;"></p>
+        </td>
+        <!-- desktop-only remove button column -->
+        <td class="txn-desk-rm" style="padding:6px 8px;vertical-align:middle;text-align:center;">
+            <button type="button" onclick="${rmOnclick}"
+                style="font-size:12px;font-weight:700;color:#DC2626;background:none;border:none;cursor:pointer;font-family:Inter,sans-serif;padding:4px 8px;-webkit-tap-highlight-color:transparent;">${_dRow.btn_remove_row || '✕'}</button>
+        </td>`;
+    container.appendChild(tr);
+    updateTxnRowTotal();
+}
+document.getElementById('txnAddRowBtn').addEventListener('click', addTxnRow);
+
+function refreshTxnRowLocations() {
+    const opts = buildLocationOptionsHtml();
+    document.querySelectorAll('#txnRowsBody .txn-row-loc').forEach(function(sel) {
+        const prev = sel.value;
+        sel.innerHTML = opts;
+        if (prev) sel.value = prev;
+    });
+}
+
+function saveTransaction() {
+    const e = { target: document.getElementById('txnForm') };
+    const itemIdRaw = document.getElementById('txnItem').value;
+    const item   = items.find(i => String(i.id) === String(itemIdRaw));
+    const _d = I18N[currentLang] || I18N['en'];
+    if (!item) { alert(_d.alert_select_item || 'Please select a valid item.'); return; }
+
+    const txnType  = document.getElementById('txnType').value;
+    const txnSaveBtn = document.getElementById('txnSaveBtn');
+    let _txnSavedOk = false;
+    btnLoad(txnSaveBtn);
+    setTimeout(() => {
+    try {
+
+    // Manuring round capture (available for both In and Out paths)
+    let manuringRoundId   = null;
+    let manuringRoundName = null;
+    if (item.category === 'Fertilizer') {
+        const roundId = document.getElementById('txnManuringRound').value;
+        if (roundId) {
+            const round = manuringRounds.find(r => String(r.id) === String(roundId));
+            if (round) {
+                manuringRoundId   = round.id;
+                manuringRoundName = round.name;
+            }
+        }
+    }
+
+    /* ============ NEW: MULTI-ROW PATH FOR OUT TRANSACTIONS ============ */
+    if (txnType === 'Out') {
+        const rows = Array.from(document.querySelectorAll('#txnRowsBody .txn-row-card'));
+        if (rows.length === 0) {
+            alert(_d.alert_add_row || 'Please add at least one Application Breakdown row.');
+            return;
+        }
+
+        // Maintenance round capture (optional, for all Out transactions)
+        let maintRoundId   = null;
+        let maintRoundName = null;
+        const maintRoundRaw = document.getElementById('txnMaintRound').value;
+        if (maintRoundRaw) {
+            const maintRound = fieldMaintRounds.find(r => String(r.id) === String(maintRoundRaw));
+            if (maintRound) {
+                maintRoundId   = maintRound.id;
+                maintRoundName = maintRound.name;
+            }
+        }
+
+        // Validate every row first (don't half-write the DB)
+        const parsedRows = [];
+        for (const row of rows) {
+            const rawQty  = parseFloat(row.querySelector('.txn-row-qty').value) || 0;
+            const unitEl  = row.querySelector('.txn-row-unit');
+            const unitVal = unitEl ? unitEl.value : 'base';
+            const loc     = row.querySelector('.txn-row-loc').value;
+            if (rawQty <= 0) { alert(_d.alert_row_qty || 'Each row must have a Quantity greater than 0.'); return; }
+            if (item.category === 'Fertilizer' && loc === 'None/Storage') {
+                alert(_d.alert_row_block || 'Each row must have a target Block selected (not Storage) for fertilizer Out.');
+                return;
+            }
+            // Convert to base unit
+            const baseQty   = convertToBase(rawQty, unitVal, item);
+            const inputUnit = unitVal === 'package' ? (item.packageUnit || item.unit) : (item.baseUnit || item.unit);
+            parsedRows.push({ qty: baseQty, inputQty: rawQty, inputUnit, loc });
+        }
+
+        // Persist one transaction per row
+        const baseDate    = document.getElementById('txnDate').value;
+        const baseRemarks = (document.getElementById('txnRemarks') ? document.getElementById('txnRemarks').value.trim() : '');
+        const baseId      = Date.now();
+        const pictureData = getTxnPictureBase64();
+        const currentUserName = (loadSession() && loadSession().name) || 'Unknown User';
+        parsedRows.forEach((r, idx) => {
+            transactions.push({
+                id: baseId + idx,
+                date: baseDate,
+                itemId: item.id,
+                itemName: item.name,
+                category: item.category,
+                unit: item.baseUnit || item.unit,
+                type: 'Out',
+                qty: r.qty,
+                inputQty: r.inputQty,
+                inputUnit: r.inputUnit,
+                location: r.loc,
+                remarks: baseRemarks,
+                manuringRoundId: manuringRoundId,
+                manuringRoundName: manuringRoundName,
+                maintRoundId: maintRoundId,
+                maintRoundName: maintRoundName,
+                picture: pictureData,
+                user: currentUserName
+            });
+        });
+        save(STORAGE_KEYS.transactions, transactions);
+        document.getElementById('txnForm').reset();
+        _setTxnDateToday();
+        document.getElementById('txnRowsBody').innerHTML = '';
+        document.getElementById('txnManuringWrap').classList.add('hidden');
+        document.getElementById('txnMaintWrap').classList.add('hidden');
+        document.getElementById('txnMultiWrap').classList.add('hidden');
+        document.getElementById('txnQtyWrap').classList.remove('hidden');
+        document.getElementById('txnLocationWrap').classList.remove('hidden');
+        document.getElementById('txnQty').required = true;
+        document.getElementById('txnLocation').required = true;
+        clearTxnPicture();
+        _txnSavedOk = true;
+        showTxnSuccessBanner(`✅ ${parsedRows.length} ${_d.alert_txn_saved_multi || 'record(s) saved.'}`);
+        refreshAll();
+        return;
+    }
+
+    /* ============ EXISTING SINGLE-ROW PATH FOR IN / ADJ ============ */
+    const location  = document.getElementById('txnLocation').value;
+    const rawQty    = parseFloat(document.getElementById('txnQty').value) || 0;
+    const qtyUnitSel= document.getElementById('txnQtyUnit').value;
+    const baseQty   = convertToBase(rawQty, qtyUnitSel, item);
+    const enteredUnit = qtyUnitSel === 'package' ? (item.packageUnit || item.unit) : (item.baseUnit || item.unit);
+    const pictureData = getTxnPictureBase64();
+
+    const newTxn = {
+        id: Date.now(),
+        date: document.getElementById('txnDate').value,
+        itemId: item.id,
+        itemName: item.name,
+        category: item.category,
+        unit: item.baseUnit || item.unit,
+        type: txnType,
+        qty: baseQty,
+        inputQty: rawQty,
+        inputUnit: enteredUnit,
+        location: location,
+        remarks: (document.getElementById('txnRemarks') ? document.getElementById('txnRemarks').value.trim() : ''),
+        manuringRoundId: manuringRoundId,
+        manuringRoundName: manuringRoundName,
+        picture: pictureData,
+        user: (loadSession() && loadSession().name) || 'Unknown User'
+    };
+    transactions.push(newTxn);
+    save(STORAGE_KEYS.transactions, transactions);
+    document.getElementById('txnForm').reset();
+    _setTxnDateToday();
+    document.getElementById('txnManuringWrap').classList.add('hidden');
+    document.getElementById('txnMaintWrap').classList.add('hidden');
+    clearTxnPicture();
+    _txnSavedOk = true;
+    showTxnSuccessBanner(`✅ ${_d.alert_txn_saved || 'Transaction recorded successfully.'}`);
+    refreshAll();
+
+    } finally {
+        _txnSavedOk ? btnSuccess(txnSaveBtn) : btnDone(txnSaveBtn);
+    }
+    }, 300);
+}
+
+/* -----------------------------------------------------------------
+   TRANSACTION FORM - dynamic Manuring Round visibility
+   Show round picker only when Fertilizer + Out is selected.
+   Filter rounds to those defined for the selected fertilizer.
+   ----------------------------------------------------------------- */
+function updateManuringVisibility() {
+    const itemIdRaw = document.getElementById('txnItem').value;
+    const txnType = document.getElementById('txnType').value;
+    const item    = items.find(i => String(i.id) === String(itemIdRaw));
+    const wrap    = document.getElementById('txnManuringWrap');
+    const sel     = document.getElementById('txnManuringRound');
+
+    const d = I18N[currentLang] || I18N['en'];
+    if (item && item.category === 'Fertilizer' && (txnType === 'Out' || txnType === 'In')) {
+        wrap.classList.remove('hidden');
+        // Populate dropdown filtered to this fertilizer
+        const matchingRounds = manuringRounds.filter(r => String(r.fertilizerItemId) === String(item.id) && r.active !== false);
+        if (matchingRounds.length === 0) {
+            sel.innerHTML = `<option value="">${d.txn_no_rounds_defined}</option>`;
+        } else {
+            sel.innerHTML = `<option value="">${d.select_round}</option>` +
+                matchingRounds.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+        }
+        // Update hint text based on direction
+        const hintEl = wrap.querySelector('p');
+        if (hintEl) {
+            if (txnType === 'In') {
+                hintEl.removeAttribute('data-i18n');
+                hintEl.innerHTML = d.txn_round_in_hint || '📦 Optional — link this receipt to a Manuring Round so it appears correctly in the Fertilizer Application Record.';
+            } else {
+                hintEl.setAttribute('data-i18n', 'txn_round_hint');
+                hintEl.innerHTML = d.txn_round_hint || '🌱 Required when issuing fertilizer for field application. Make sure the <b>Location</b> above is set to the target block (not Storage). Define rounds in the <b>Manuring Program</b> page.';
+            }
+        }
+    } else {
+        wrap.classList.add('hidden');
+        sel.value = '';
+    }
+
+    // Show Maintenance Round picker ONLY for Chemical Out transactions
+    const maintWrap = document.getElementById('txnMaintWrap');
+    const maintSel  = document.getElementById('txnMaintRound');
+    if (txnType === 'Out' && item && item.category === 'Chemical') {
+        maintWrap.classList.remove('hidden');
+        // Preserve current selection while repopulating
+        const prevMaintVal = maintSel.value;
+        maintSel.innerHTML = `<option value="">${d.select_maint_round}</option>` +
+            fieldMaintRounds.filter(r => r.active !== false).map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+        if (prevMaintVal) maintSel.value = prevMaintVal;
+    } else {
+        maintWrap.classList.add('hidden');
+        maintSel.value = '';
+    }
+
+    /* Toggle multi-row breakdown vs single Qty/Location depending on Out vs In/Adj */
+    const multiWrap   = document.getElementById('txnMultiWrap');
+    const qtyWrap     = document.getElementById('txnQtyWrap');
+    const locWrap     = document.getElementById('txnLocationWrap');
+    const qtyInput    = document.getElementById('txnQty');
+    const locSelect   = document.getElementById('txnLocation');
+    const totalEl = document.getElementById('txnRowsTotal');
+    if (txnType === 'Out') {
+        multiWrap.classList.remove('hidden');
+        qtyWrap.classList.add('hidden');
+        locWrap.classList.add('hidden');
+        qtyInput.required = false;
+        locSelect.required = false;
+        if (totalEl) totalEl.style.display = 'flex';
+        // seed first row if empty
+        if (document.getElementById('txnRowsBody').children.length === 0) {
+            addTxnRow();
+        }
+        updateTxnRowTotal();
+    } else {
+        multiWrap.classList.add('hidden');
+        qtyWrap.classList.remove('hidden');
+        locWrap.classList.remove('hidden');
+        qtyInput.required = true;
+        locSelect.required = true;
+        if (totalEl) totalEl.style.display = 'none';
+    }
+}
+document.getElementById('txnItem').addEventListener('change', updateManuringVisibility);
+document.getElementById('txnItem').addEventListener('change', updateTxnItemBalance);
+document.getElementById('txnType').addEventListener('change', updateManuringVisibility);
+
+/* -----------------------------------------------------------------
+   MANURING PROGRAM - create rounds + render history
+   ----------------------------------------------------------------- */
+// Track which round (if any) is being edited
+let editingRoundId = null;
+
+function startEditRound(id) {
+    const r = manuringRounds.find(x => String(x.id) === String(id));
+    if (!r) return;
+    document.getElementById('mrName').value          = r.name;
+    document.getElementById('mrFertilizer').value    = String(r.fertilizerItemId);
+    document.getElementById('mrKgPerPalm').value     = r.kgPerPalm || 0;
+    document.getElementById('mrNotes').value         = r.notes || '';
+    document.getElementById('mrTargetPeriod').value  = r.targetPeriod || '';
+    // Restore checked blocks
+    renderMrBlocksGrid(r.blocks || []);
+    editingRoundId = id;
+    document.getElementById('mrSubmitBtn').textContent = 'Update Round';
+    const mrTitle = document.getElementById('mrFormTitle');
+    if (mrTitle) mrTitle.textContent = 'Edit Manuring Round';
+    showAddManuringPanel(true);
+}
+
+function showAddManuringPanel(isEdit) {
+    document.getElementById('mrListPanel').classList.add('hidden');
+    document.getElementById('mrFormPanel').classList.remove('hidden');
+    const title = document.getElementById('mrFormTitle');
+    if (title && !isEdit) title.textContent = 'Add Manuring Round';
+    const btn = document.getElementById('mrSubmitBtn');
+    if (btn && !isEdit) btn.textContent = 'Save Round';
+}
+function showManuringListPanel() {
+    document.getElementById('mrFormPanel').classList.add('hidden');
+    document.getElementById('mrListPanel').classList.remove('hidden');
+}
+
+function cancelEditRound() {
+    editingRoundId = null;
+    document.getElementById('mrName').value          = '';
+    document.getElementById('mrFertilizer').value    = '';
+    document.getElementById('mrKgPerPalm').value     = '';
+    document.getElementById('mrNotes').value         = '';
+    document.getElementById('mrTargetPeriod').value  = '';
+    document.querySelectorAll('.mr-block-cb').forEach(cb => cb.checked = false);
+    document.getElementById('mrSubmitBtn').textContent = 'Save Round';
+    showManuringListPanel();
+}
+{ const _mrCancelBtn = document.getElementById('mrCancelBtn'); if (_mrCancelBtn) _mrCancelBtn.addEventListener('click', cancelEditRound); }
+
+// Save / update round — called directly by the button onclick
+function saveManuringRound() {
+
+    const roundName  = document.getElementById('mrName').value.trim();
+    const kgPerPalm  = document.getElementById('mrKgPerPalm').value;
+    const notes      = document.getElementById('mrNotes').value.trim();
+    const fertIdRaw  = document.getElementById('mrFertilizer').value;
+    const targetPeriod = document.getElementById('mrTargetPeriod').value;
+    const blocks     = [...document.querySelectorAll('.mr-block-cb:checked')].map(cb => cb.value);
+
+    // ── Validation ──────────────────────────────────────────────────
+    if (!roundName) {
+        alert('Please enter a Round Name.'); return;
+    }
+    if (!fertIdRaw) {
+        const hasFerts = items.filter(i => i.category === 'Fertilizer').length > 0;
+        alert(hasFerts
+            ? 'Please select a Fertilizer.'
+            : 'No Fertilizer items found. Please add one in Item File first.');
+        return;
+    }
+
+    if (blocks.length === 0 && locations.length > 0) {
+        if (!confirm('No blocks selected. Budget will use all registered blocks. Continue?')) return;
+    }
+
+    const fert = items.find(i => String(i.id) === String(fertIdRaw));
+    if (!fert) {
+        alert('Selected fertilizer not found. Please re-select.'); return;
+    }
+
+    const mrSubmitBtn = document.getElementById('mrSubmitBtn');
+    btnLoadThen(mrSubmitBtn, () => {
+
+    // ── Build round object ───────────────────────────────────────────
+    const formRound = {
+        name:             roundName,
+        fertilizerItemId: fert.id,
+        fertilizerName:   fert.name,
+        unit:             fert.unit,
+        kgPerUnit:        parseFloat(fert.qtyPerUnit) || 0,
+        kgPerPalm:        parseFloat(kgPerPalm) || 0,
+        blocks:           blocks,
+        notes:            notes,
+        targetPeriod:     targetPeriod
+    };
+
+    // ── Create or update ─────────────────────────────────────────────
+    if (editingRoundId) {
+        const idx = manuringRounds.findIndex(x => String(x.id) === String(editingRoundId));
+        if (idx < 0) { editingRoundId = null; btnDone(mrSubmitBtn); return; }
+        const oldName = manuringRounds[idx].name;
+        manuringRounds[idx] = { id: manuringRounds[idx].id, active: manuringRounds[idx].active !== false, ...formRound };
+        if (oldName !== formRound.name) {
+            transactions.forEach(t => {
+                if (String(t.manuringRoundId) === String(editingRoundId))
+                    t.manuringRoundName = formRound.name;
+            });
+            save(STORAGE_KEYS.transactions, transactions);
+        }
+        btnDone(mrSubmitBtn);
+        cancelEditRound();
+    } else {
+        manuringRounds.push({ id: Date.now(), active: true, ...formRound });
+        document.getElementById('mrName').value       = '';
+        document.getElementById('mrKgPerPalm').value  = '';
+        document.getElementById('mrNotes').value      = '';
+        document.getElementById('mrFertilizer').value = '';
+        document.getElementById('mrTargetPeriod').value = '';
+        document.querySelectorAll('.mr-block-cb').forEach(cb => cb.checked = false);
+    }
+
+    save(STORAGE_KEYS.manuringRounds, manuringRounds);
+    renderManuringRounds();
+    renderRoundProgress();
+    btnDone(mrSubmitBtn);
+    showManuringListPanel();
+    });
+}
+
+// Total palms across every registered block (used for budget calc when no blocks specified)
+function getTotalPalms() {
+    return locations.reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
+}
+
+// Palms for a specific set of block names
+function getPalmsForBlocks(blockNames) {
+    if (!blockNames || blockNames.length === 0) return getTotalPalms();
+    return locations
+        .filter(l => blockNames.includes(l.name))
+        .reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
+}
+
+// Returns kg per unit for a round, sourced from the round's stored kgPerUnit
+// (set when saving) or by looking up the fertilizer item's qtyPerUnit live.
+// Falls back to 1 to avoid division by zero.
+function getKgPerUnit(round) {
+    if (round.kgPerUnit && parseFloat(round.kgPerUnit) > 0) return parseFloat(round.kgPerUnit);
+    const item = items.find(i => String(i.id) === String(round.fertilizerItemId));
+    return (item && parseFloat(item.qtyPerUnit) > 0) ? parseFloat(item.qtyPerUnit) : 1;
+}
+
+// Returns the package unit label for a round's fertilizer (e.g. "bags", "MT").
+// Falls back to "bags" when the item has no packageUnit set.
+function getRoundPkgUnit(round) {
+    const item = items.find(i => String(i.id) === String(round.fertilizerItemId));
+    return (item && item.packageUnit) ? item.packageUnit : 'bags';
+}
+
+// Budgeted Fertilizer Needed = (Selected Blocks' Palms × kg/palm) ÷ kg per unit
+// kg per unit comes from the fertilizer item's Qty/Unit field in Item File
+function calcRoundBudget(round) {
+    const kg       = parseFloat(round.kgPerPalm) || 0;
+    const kgPerUnit = getKgPerUnit(round);
+    const palms    = round.blocks && round.blocks.length > 0
+        ? getPalmsForBlocks(round.blocks)
+        : getTotalPalms();
+    return (palms * kg) / kgPerUnit;
+}
+
+// Render the block checkboxes inside the manuring form
+function renderMrBlocksGrid(checkedBlocks) {
+    const grid = document.getElementById('mrBlocksGrid');
+    if (!grid) return;
+    if (estateBlocks.length === 0) {
+        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estate Info first.</p>';
+        return;
+    }
+    grid.innerHTML = estateBlocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `
+        <label class="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <input type="checkbox" class="mr-block-cb accent-green-700 w-4 h-4"
+                value="${lbl}"
+                ${checkedBlocks && checkedBlocks.includes(lbl) ? 'checked' : ''} />
+            <span>${lbl}</span>
+            <span class="text-xs text-gray-400">(${r.palm_count || 0} palms)</span>
+        </label>`;
+    }).join('');
+}
+
+// Select / deselect all block checkboxes in the manuring form
+function mrSelectAllBlocks(check) {
+    document.querySelectorAll('.mr-block-cb').forEach(cb => cb.checked = check);
+}
+
+// Total qty applied for a round across ALL blocks (used by % Applied)
+function calcRoundTotalApplied(roundId) {
+    return transactions
+        .filter(t => String(t.manuringRoundId) === String(roundId) && t.type === 'Out')
+        .reduce((s, t) => s + (parseFloat(t.qty) || 0), 0);
+}
+
+// Toggle the transaction sub-row for a round
+function toggleRoundTxns(roundId) {
+    const row = document.getElementById(`txn-sub-${roundId}`);
+    const btn = document.getElementById(`txn-toggle-${roundId}`);
+    if (!row) return;
+    const hidden = row.style.display === 'none' || row.style.display === '';
+    row.style.display = hidden ? 'table-row' : 'none';
+    if (btn) btn.textContent = hidden ? '▲ Hide' : '▼ Show';
+}
+
+// Render the rounds master table with collapsible transaction sub-rows
+function renderManuringRounds() {
+    const body = document.getElementById('manuringRoundsBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (manuringRounds.length === 0) {
+        body.innerHTML = '<tr><td colspan="8" class="px-3 py-4 text-center text-gray-500">No manuring rounds defined yet.</td></tr>';
+        return;
+    }
+
+    const sortedManuringRounds = manuringRounds.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+    sortedManuringRounds.forEach(r => {
+        const budget         = calcRoundBudget(r);
+        const selectedBlocks = r.blocks && r.blocks.length > 0 ? r.blocks : ['All blocks'];
+        const blocksHtml     = selectedBlocks.map(b =>
+            `<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${b}</span>`
+        ).join('');
+        const palmsUsed = r.blocks && r.blocks.length > 0
+            ? getPalmsForBlocks(r.blocks).toLocaleString()
+            : getTotalPalms().toLocaleString();
+        const pkgUnit = getRoundPkgUnit(r);
+        const kgLabel = `<span class="text-xs text-gray-400">(${r.kgPerPalm || 0} kg/palm × ${palmsUsed} palms ÷ ${getKgPerUnit(r)} kg/${pkgUnit})</span>`;
+        const isActive = r.active !== false; // default true if field absent
+
+        const mainRow = document.createElement('tr');
+        mainRow.className = `border-b border-green-200 hover:bg-green-50${isActive ? '' : ' opacity-60'}`;
+        mainRow.innerHTML = `
+            <td class="px-3 py-2 font-semibold">🌱 ${r.name}</td>
+            <td class="px-3 py-2">${r.fertilizerName || '-'}</td>
+            <td class="px-3 py-2 text-xs text-gray-500">${r.targetPeriod || '—'}</td>
+            <td class="px-3 py-2 text-center">
+                <input type="checkbox" ${isActive ? 'checked' : ''}
+                    style="width:16px;height:16px;accent-color:#16a34a;cursor:pointer;"
+                    onchange="toggleRoundActive('${r.id}', this.checked)"
+                    title="${isActive ? 'Active — appears in Record Stock dropdown' : 'Inactive — hidden from Record Stock dropdown'}">
+            </td>
+            <td class="px-3 py-2">${blocksHtml}</td>
+            <td class="px-3 py-2 text-right">
+                <b>${Math.round(budget)}</b> ${pkgUnit}<br/>${kgLabel}
+            </td>
+            <td class="px-3 py-2 text-gray-600 italic text-sm">${r.notes || '-'}</td>
+            <td class="px-3 py-2 space-x-2 whitespace-nowrap">
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded"
+                    onclick="startEditRound('${r.id}')">✏️ Edit</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteRound('${r.id}')">🗑 Delete</button>
+            </td>`;
+        body.appendChild(mainRow);
+    });
+}
+
+function deleteRound(id) {
+    const r = manuringRounds.find(x => String(x.id) === String(id));
+    if (!r) return;
+    const linked = transactions.filter(t => String(t.manuringRoundId) === String(id)).length;
+    const msg = linked > 0
+        ? `Delete round "${r.name}"?\n${linked} transaction(s) reference this round - they will keep the round name as text but lose the link.`
+        : `Delete round "${r.name}"?`;
+    if (!confirm(msg)) return;
+    manuringRounds = manuringRounds.filter(x => String(x.id) !== String(id));
+    save(STORAGE_KEYS.manuringRounds, manuringRounds);
+    refreshAll();
+}
+
+function toggleRoundActive(id, isActive) {
+    const idx = manuringRounds.findIndex(x => String(x.id) === String(id));
+    if (idx < 0) return;
+    manuringRounds[idx].active = isActive;
+    save(STORAGE_KEYS.manuringRounds, manuringRounds);
+    renderManuringRounds();
+    // Refresh any open Record Stock dropdown so the change takes effect immediately
+    updateManuringVisibility();
+}
+
+// Render the application history (fertilizer Out transactions linked to a round)
+function renderManuringHistory() {
+    const body = document.getElementById('manuringHistoryBody');
+    if (!body) return; // element removed — exit silently
+    const history = transactions
+        .filter(t => t.category === 'Fertilizer' && t.type === 'Out' && t.manuringRoundName)
+        .sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+    if (history.length === 0) {
+        body.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-gray-500">No manuring applications recorded yet.</td></tr>';
+        return;
+    }
+    history.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2">${t.date}</td>
+            <td class="px-3 py-2 font-semibold">${t.manuringRoundName}</td>
+            <td class="px-3 py-2">${t.location}</td>
+            <td class="px-3 py-2">${t.itemName}</td>
+            <td class="px-3 py-2 font-bold">${t.qty} ${t.unit}</td>`;
+        body.appendChild(tr);
+    });
+}
+
+// Round Progress Summary - one row per round with overall % Applied
+// Budgeted bags for a single block within a round
+function calcBlockBudget(round, blockName) {
+    const kg       = parseFloat(round.kgPerPalm) || 0;
+    const kgPerUnit = getKgPerUnit(round);
+    const loc      = locations.find(l => l.name === blockName);
+    const palms    = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+    return (palms * kg) / kgPerUnit;
+}
+
+// Qty applied for a specific round + block combination
+function calcBlockApplied(roundId, blockName) {
+    return transactions
+        .filter(t =>
+            String(t.manuringRoundId) === String(roundId) &&
+            t.type === 'Out' &&
+            t.location === blockName
+        )
+        .reduce((s, t) => s + (parseFloat(t.qty) || 0), 0);
+}
+
+function renderRoundProgress() {
+    // ── Overall round summary ──────────────────────────────────────
+    const body = document.getElementById('roundProgressBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (manuringRounds.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">No manuring rounds defined yet.</td></tr>';
+    } else {
+        // Sort: main rounds (P1, P2…) first, then INFILLING, then other
+        const sorted = [...manuringRounds].sort((a, b) => compareRoundNames(a.name, b.name));
+        sorted.forEach(r => {
+            const totalApplied = calcRoundTotalApplied(r.id);
+            const budget       = calcRoundBudget(r);
+            const kgPerUnit    = getKgPerUnit(r);
+            const pkgUnit      = getRoundPkgUnit(r);
+            const appliedBags  = kgPerUnit > 0 ? totalApplied / kgPerUnit : totalApplied;
+            let pctCell        = '<span class="text-gray-400">N/A</span>';
+            if (budget > 0) {
+                const pct    = (appliedBags / budget) * 100;
+                const colour = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
+                const barCol = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
+                const barW   = Math.min(100, pct).toFixed(1);
+                pctCell      = `<div style="display:flex;align-items:center;gap:8px;min-width:120px;">
+                    <div style="flex:1;background:#e5e7eb;border-radius:99px;height:8px;overflow:hidden;">
+                        <div style="width:${barW}%;background:${barCol};height:100%;border-radius:99px;"></div>
+                    </div>
+                    <span class="${colour} font-bold" style="white-space:nowrap;">${Math.round(pct)}%</span>
+                </div>`;
+            }
+            const tr = document.createElement('tr');
+            tr.className = 'border-b border-green-100 hover:bg-green-50';
+            tr.innerHTML = `
+                <td class="px-3 py-2 font-semibold">🌱 ${r.name}</td>
+                <td class="px-3 py-2">${r.fertilizerName}</td>
+                <td class="px-3 py-2 text-right">${Math.round(appliedBags)} ${pkgUnit}</td>
+                <td class="px-3 py-2 text-right">${Math.round(budget)} ${pkgUnit}</td>
+                <td class="px-3 py-2 text-right">${pctCell}</td>`;
+            body.appendChild(tr);
+        });
+    }
+
+    // ── Per-block breakdown ────────────────────────────────────────
+    const blockBody = document.getElementById('roundProgressBlockBody');
+    blockBody.innerHTML = '';
+
+    // Collect all round+block combinations
+    const blockRows = [];
+    manuringRounds.forEach(r => {
+        // Use the blocks defined on the round; fall back to all locations
+        const roundBlocks = r.blocks && r.blocks.length > 0
+            ? r.blocks
+            : locations.map(l => l.name);
+
+        roundBlocks.forEach(blockName => {
+            const applied  = calcBlockApplied(r.id, blockName);
+            const budget   = calcBlockBudget(r, blockName);
+            blockRows.push({ r, blockName, applied, budget });
+        });
+    });
+
+    // Sort: main rounds first (P1, P2…), then INFILLING, then other; then by blockName
+    blockRows.sort((a, b) => {
+        const rCmp = compareRoundNames(a.r.name, b.r.name);
+        if (rCmp !== 0) return rCmp;
+        return a.blockName.localeCompare(b.blockName);
+    });
+
+    if (blockRows.length === 0) {
+        blockBody.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-gray-500">No block data available yet.</td></tr>';
+        return;
+    }
+
+    blockRows.forEach(({ r, blockName, applied, budget }) => {
+        // Convert applied from base unit (kg) to package unit
+        const kgPerUnit   = getKgPerUnit(r);
+        const pkgUnit     = getRoundPkgUnit(r);
+        const appliedBags = kgPerUnit > 0 ? applied / kgPerUnit : applied;
+        let pctCell = '<span class="text-gray-400">N/A</span>';
+        if (budget > 0) {
+            const pct    = (appliedBags / budget) * 100;
+            const colour = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
+
+            // Progress bar
+            const barW   = Math.min(100, pct).toFixed(1);
+            const barCol = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
+            pctCell = `
+                <div style="display:flex;align-items:center;gap:8px;min-width:120px;">
+                    <div style="flex:1;background:#e5e7eb;border-radius:99px;height:8px;overflow:hidden;">
+                        <div style="width:${barW}%;background:${barCol};height:100%;border-radius:99px;"></div>
+                    </div>
+                    <span class="${colour} font-bold" style="white-space:nowrap;">${Math.round(pct)}%</span>
+                </div>`;
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2 font-semibold">🌱 ${r.name}</td>
+            <td class="px-3 py-2">${r.fertilizerName || '-'}</td>
+            <td class="px-3 py-2">
+                <span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">${blockName}</span>
+            </td>
+            <td class="px-3 py-2 text-right font-semibold">${Math.round(appliedBags)} ${pkgUnit}</td>
+            <td class="px-3 py-2 text-right">${Math.round(budget)} ${pkgUnit}</td>
+            <td class="px-3 py-2">${pctCell}</td>`;
+        blockBody.appendChild(tr);
+    });
+
+    populateRpFilters();
+}
+
+/* -----------------------------------------------------------------
+   ROUND NAME SORT — main rounds (P1, P2…) first, then INFILLING,
+   then anything else; numeric within each group.
+   ----------------------------------------------------------------- */
+function compareRoundNames(a, b) {
+    function key(name) {
+        var n = (name || '').toUpperCase();
+        var group = n.indexOf('INFILLING') !== -1 ? 1 : 0;
+        var m = n.match(/\bP(\d+)\b/);
+        return [group, m ? parseInt(m[1], 10) : 9999];
+    }
+    var ka = key(a), kb = key(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    return (a || '').localeCompare(b || '', undefined, { numeric: true, sensitivity: 'base' });
+}
+
+/* -----------------------------------------------------------------
+   DROPDOWN POPULATORS - run whenever master data changes
+   ----------------------------------------------------------------- */
+function rebuildCategoryDropdowns() {
+    // Derive unique categories from items, preserving preferred order for the 3 known ones
+    const KNOWN_ORDER = ['Fertilizer', 'Chemical', 'Oil Palm Seedling'];
+    const all = [...new Set(items.map(i => i.category).filter(Boolean))];
+    const known   = KNOWN_ORDER.filter(c => all.includes(c));
+    const custom  = all.filter(c => !KNOWN_ORDER.includes(c) && c !== 'Tools').sort((a, b) => a.localeCompare(b));
+    const ordered = [...known, ...custom];
+
+    const txnSel    = document.getElementById('txnCategory');
+    const filterSel = document.getElementById('filterCategory');
+    const d = I18N[currentLang] || I18N['en'];
+
+    if (txnSel) {
+        const prev = txnSel.value;
+        txnSel.innerHTML = `<option value="">${d.select_category || '-- Select Category --'}</option>` +
+            ordered.map(c => `<option value="${c}">${c}</option>`).join('');
+        if (prev && ordered.includes(prev)) txnSel.value = prev;
+    }
+    if (filterSel) {
+        const prev = filterSel.value;
+        filterSel.innerHTML = `<option value="">${d.opt_all || 'All'}</option>` +
+            ordered.map(c => `<option value="${c}">${c}</option>`).join('');
+        if (prev && ordered.includes(prev)) filterSel.value = prev;
+    }
+}
+
+function populateItemDropdowns() {
+    // Rebuild category dropdowns from current items list
+    rebuildCategoryDropdowns();
+    // Transaction page: rebuild item list preserving current category selection
+    filterTxnItemsByCategory();
+
+    // Stock summary filter dropdown — populate via shared filter function
+    filterSummaryItemsByCategory();
+
+    // Stock ledger filter dropdowns — preserve current selections on refresh
+    refreshLedgerItemDropdown(false);
+
+    // Manuring program: only Fertilizer items — preserve current selection
+    // (The Manuring Program form moved to the Budget module: skip when it is not on this page.)
+    const mrSel       = document.getElementById('mrFertilizer');
+    if (!mrSel) return;
+    const mrPrevVal   = mrSel.value;
+    const fertilizers = items.filter(i => i.category === 'Fertilizer');
+    mrSel.innerHTML   = '<option value="">-- Select Fertilizer --</option>' +
+        fertilizers.map(i => `<option value="${String(i.id)}">${i.name} (${i.unit})</option>`).join('');
+    // Restore previously selected value if it still exists
+    if (mrPrevVal) mrSel.value = mrPrevVal;
+}
+
+/**
+ * Filters the Item dropdown on the Stock Transaction form
+ * based on the selected Category. If no category is selected,
+ * all items are shown.
+ */
+function filterTxnItemsByCategory() {
+    const selectedCat = document.getElementById('txnCategory').value;
+    const txnSel      = document.getElementById('txnItem');
+    const prevVal     = txnSel.value; // preserve current selection
+
+    // Filter items — show all if no category chosen; always exclude Tools
+    const nonTools = items.filter(i => i.category !== 'Tools');
+    const filtered = selectedCat
+        ? nonTools.filter(i => i.category === selectedCat)
+        : nonTools;
+
+    const d = I18N[currentLang] || I18N['en'];
+    txnSel.innerHTML = `<option value="">${d.select_item}</option>` +
+        filtered.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+
+    // Restore previous selection if it still exists in the filtered list
+    if (prevVal && filtered.some(i => String(i.id) === String(prevVal))) {
+        txnSel.value = prevVal;
+    }
+    // Re-evaluate conditional UI (manuring round picker, etc.)
+    updateManuringVisibility();
+}
+
+function populateLocationDropdowns() {
+    const sel = document.getElementById('txnLocation');
+    if (!sel) return;
+    const d = I18N[currentLang] || I18N['en'];
+    sel.innerHTML = buildLocationOptionsHtml();
+}
+
+/* -----------------------------------------------------------------
+   LIVE STOCK CALCULATION
+   On Hand = sum(In) - sum(Out) + sum(Adj as signed value)
+   For simplicity: In and Adj add to stock, Out subtracts.
+   ----------------------------------------------------------------- */
+function calcOnHand(itemId) {
+    return transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .reduce((total, t) => {
+            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
+            if (t.type === 'Out')                    return total - t.qty;
+            return total;
+        }, 0);
+}
+
+function calcOnHandFiltered(itemId, from, to) {
+    return transactions
+        .filter(t => {
+            if (String(t.itemId) !== String(itemId)) return false;
+            if (from && (t.date || '') < from) return false;
+            if (to   && (t.date || '') > to)   return false;
+            return true;
+        })
+        .reduce((total, t) => {
+            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
+            if (t.type === 'Out')                    return total - t.qty;
+            return total;
+        }, 0);
+}
+
+function renderLiveStock() {
+    const body = document.getElementById('liveStockBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (items.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">No items defined yet.</td></tr>';
+        return;
+    }
+
+    // Sort items by category order: Fertilizer → Chemical → Oil Palm Seedling
+    const CATEGORY_ORDER = { 'Fertilizer': 1, 'Chemical': 2, 'Oil Palm Seedling': 3 };
+    const sorted = [...items].sort((a, b) => {
+        const orderA = CATEGORY_ORDER[a.category] || 99;
+        const orderB = CATEGORY_ORDER[b.category] || 99;
+        if (orderA !== orderB) return orderA - orderB;
+        return a.name.localeCompare(b.name); // alphabetical within each category
+    });
+
+    sorted.forEach(it => {
+        const onHandBase = calcOnHand(it.id);
+        const factor     = parseFloat(it.qtyPerUnit) || 0;
+        const pkgUnit    = it.packageUnit || '';
+        // Display in package unit if defined, otherwise base unit
+        const displayQty  = (pkgUnit && factor > 0)
+            ? parseFloat((onHandBase / factor).toFixed(2))
+            : parseFloat(onHandBase.toFixed(2));
+        const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
+        const secondaryHtml = (pkgUnit && factor > 0)
+            ? ` <span class="text-gray-400 text-xs font-normal">(${onHandBase.toFixed(2)} ${it.baseUnit || it.unit})</span>`
+            : '';
+
+        // Status logic: Low Stock alert ONLY for Chemicals at/below threshold
+        // Compare in base unit against threshold
+        let statusHtml = '';
+        if (it.category === 'Chemical') {
+            if (onHandBase <= it.threshold) {
+                statusHtml = '<span class="text-red-600 font-bold">⚠️ Low Stock</span>';
+            } else {
+                statusHtml = '<span class="text-green-700 font-semibold">✅ OK</span>';
+            }
+        } else {
+            statusHtml = '<span class="text-gray-500">➖ N/A</span>';
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2">${it.name}</td>
+            <td class="px-3 py-2">${it.category}</td>
+            <td class="px-3 py-2 font-bold">${displayQty}${secondaryHtml}</td>
+            <td class="px-3 py-2">${displayUnit}</td>
+            <td class="px-3 py-2">${statusHtml}</td>`;
+        body.appendChild(tr);
+    });
+}
+
+/* -----------------------------------------------------------------
+   STOCK SUMMARY (AUDIT TRAIL) - filtering + render + export
+   ----------------------------------------------------------------- */
+let currentFilteredTxns = []; // tracks what's visible for the export button
+
+function getFilteredTransactions() {
+    const cat   = document.getElementById('filterCategory').value;
+    const itm   = document.getElementById('filterItem').value;
+    const typ   = document.getElementById('filterType').value;
+    const from  = document.getElementById('filterFrom').value;
+    const to    = document.getElementById('filterTo').value;
+
+    return transactions.filter(t => {
+        if (t.category === 'Tools')    return false;
+        if (cat && t.category !== cat) return false;
+        if (itm && t.itemName !== itm) return false;
+        if (typ && t.type !== typ)     return false;
+        if (from && t.date < from)     return false;
+        if (to   && t.date > to)       return false;
+        return true;
+    }).sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+}
+
+// Running balance for an item up to and including the given transaction
+function calcBalanceUpTo(itemId, refTxn) {
+    return transactions
+        .filter(t => String(t.itemId) === String(itemId) &&
+                    (t.date < refTxn.date || (t.date === refTxn.date && t.id <= refTxn.id)))
+        .reduce((total, t) => {
+            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
+            if (t.type === 'Out')                    return total - t.qty;
+            return total;
+        }, 0);
+}
+
+function renderSummary() {
+    currentFilteredTxns = getFilteredTransactions();
+    const body = document.getElementById('summaryBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (currentFilteredTxns.length === 0) {
+        body.innerHTML = '<tr><td colspan="10" class="px-3 py-4 text-center text-gray-500">No transactions match the current filters.</td></tr>';
+        return;
+    }
+    currentFilteredTxns.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+
+        // Look up the item to get defaultQtyUnit, baseUnit, packageUnit, qtyPerUnit
+        const item       = items.find(i => String(i.id) === String(t.itemId));
+        const baseUnit   = item ? (item.baseUnit || item.unit || t.unit || '') : (t.unit || '');
+        const pkgUnit    = item ? (item.packageUnit || '') : '';
+        const factor     = item ? (parseFloat(item.qtyPerUnit) || 0) : 0;
+        const defUnit    = (item && pkgUnit && item.defaultQtyUnit === 'package') ? 'package' : 'base';
+        const baseQty    = parseFloat(t.qty) || 0;
+
+        function formatQty(qty) {
+            if (defUnit === 'package' && pkgUnit && factor > 0) {
+                return `${(qty / factor).toFixed(2)} ${pkgUnit}`;
+            }
+            return `${qty} ${baseUnit}`;
+        }
+
+        const qtyIn  = (t.type === 'In'  || t.type === 'Adj') ? formatQty(baseQty) : '';
+        const qtyOut = (t.type === 'Out')                      ? formatQty(baseQty) : '';
+
+        // Round badges
+        let roundHtml = '<span class="text-gray-300 text-xs">—</span>';
+        const badges = [];
+        if (t.manuringRoundName) {
+            badges.push(`<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">🌱 ${t.manuringRoundName}</span>`);
+        }
+        if (t.maintRoundName) {
+            badges.push(`<span class="inline-block bg-orange-100 text-orange-800 text-xs px-2 py-0.5 rounded-full">🔧 ${t.maintRoundName}</span>`);
+        }
+        if (badges.length > 0) roundHtml = badges.join('<br/>');
+
+        const balance = calcBalanceUpTo(t.itemId, t);
+        const balanceDisplay = (() => {
+            if (defUnit === 'package' && pkgUnit && factor > 0) {
+                return `${(parseFloat(balance) / factor).toFixed(2)} ${pkgUnit}`;
+            }
+            return `${parseFloat(balance).toFixed(2)} ${baseUnit}`;
+        })();
+
+        const d = I18N[currentLang] || I18N['en'];
+        const cellCls = 'px-3 py-2 text-center border border-green-100';
+        tr.innerHTML = `
+            <td class="${cellCls}" data-label="${d.col_date}"><span class="sum-date-val">${t.date}</span></td>
+            <td class="${cellCls}" data-label="${d.col_item}">${t.itemName}</td>
+            <td class="${cellCls} text-green-700 font-semibold${!qtyIn ? ' em-empty' : ''}" data-label="${d.sum_lbl_qty_in}">${qtyIn}</td>
+            <td class="${cellCls} text-red-600 font-semibold${!qtyOut ? ' em-empty' : ''}" data-label="${d.sum_lbl_qty_out}">${qtyOut}</td>
+            <td class="${cellCls}" data-label="${d.col_location}">${t.location}</td>
+            <td class="${cellCls}" data-label="${d.col_round}">${roundHtml}</td>
+            <td class="${cellCls} font-bold" data-label="${d.col_balance}">${balanceDisplay}</td>
+            <td class="${cellCls}" data-label="${d.col_user}">${t.user}</td>
+            <td class="${cellCls}">
+                ${t.picture
+                    ? `<img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
+                           style="width:56px;height:56px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid #d1fae5;" />`
+                    : '<span class="text-gray-300 text-xs">—</span>'}
+            </td>
+            <td class="${cellCls}">
+                <div class="flex gap-2 flex-wrap justify-center">
+                    <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded"
+                        onclick="openEditTxnModal(${t.id})">${d.btn_edit}</button>
+                    <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                        onclick="deleteSummaryTransaction(${t.id})">${d.btn_delete}</button>
+                </div>
+            </td>`;
+        body.appendChild(tr);
+    });
+}
+
+// Delete a single transaction from the Stock Summary
+async function deleteSummaryTransaction(id) {
+    const txn = transactions.find(t => String(t.id) === String(id));
+    if (!txn) return;
+    if (!confirm(`Delete this transaction?\n\nItem: ${txn.itemName}\nType: ${txn.type}  |  Qty: ${parseFloat(txn.qty).toFixed(2)}  |  Date: ${txn.date}\n\nThis cannot be undone.`)) return;
+
+    const deletingEstate = activeEstate || txn.estate;
+    const tombstoneKey = `opp_deleted_txn_ids::${deletingEstate}`;
+
+    // Step 1: tombstone — persisted so the deletion survives page refresh even if
+    // the Supabase DELETE hasn't completed yet when the user refreshes.
+    try {
+        const tombstone = JSON.parse(localStorage.getItem(tombstoneKey)) || [];
+        if (!tombstone.includes(String(id))) {
+            tombstone.push(String(id));
+            localStorage.setItem(tombstoneKey, JSON.stringify(tombstone));
+        }
+    } catch(e) {}
+
+    // Step 2: update local state synchronously.
+    // Write to localStorage DIRECTLY (not via save() which has an activeEstate guard).
+    // Update lastKnownIds immediately so any future diff-sync won't try to re-delete.
+    transactions = transactions.filter(t => String(t.id) !== String(id));
+    lastKnownIds.port_transactions = new Set(transactions.map(r => r.id));
+    if (deletingEstate) {
+        try {
+            const estateKey = getEstateKeys(deletingEstate);
+            localStorage.setItem(estateKey.transactions, JSON.stringify(transactions));
+        } catch(e) {}
+    }
+    refreshAll();
+
+    // Step 3: await the Supabase DELETE — same pattern as all other deletes in this codebase.
+    if (typeof supabaseClient !== 'undefined') {
+        try {
+            const { error } = await supabaseClient.from('port_transactions').delete().eq('id', id);
+            if (error) {
+                console.error('[Delete txn] Supabase error:', error);
+                // Keep tombstone so loadFromSupabase will retry on next page load
+            } else {
+                // Confirmed — clean tombstone entry
+                try {
+                    const t2 = JSON.parse(localStorage.getItem(tombstoneKey)) || [];
+                    localStorage.setItem(tombstoneKey, JSON.stringify(
+                        t2.filter(sid => String(sid) !== String(id))
+                    ));
+                } catch(e) {}
+            }
+        } catch(err) {
+            console.error('[Delete txn] Network error:', err);
+        }
+    }
+}
+
+/**
+ * Filters the Item Name dropdown in the Stock Summary filter bar
+ * based on the selected Category. If no category is selected,
+ * all items are shown. Resets the item selection on category change.
+ */
+function filterSummaryItemsByCategory() {
+    const selectedCat = document.getElementById('filterCategory').value;
+    const filterSel   = document.getElementById('filterItem');
+    const prevVal     = filterSel.value;
+
+    const nonTools = items.filter(i => i.category !== 'Tools');
+    const filtered = selectedCat
+        ? nonTools.filter(i => i.category === selectedCat)
+        : nonTools;
+
+    filterSel.innerHTML = '<option value="">All</option>' +
+        filtered.map(i => `<option value="${i.name}">${i.name}</option>`).join('');
+
+    // Restore selection if still valid (silently falls to '' if category changed or item removed)
+    if (prevVal) filterSel.value = prevVal;
+    renderSummary();
+}
+
+// Export currently filtered rows to Excel via SheetJS
+document.getElementById('exportExcelBtn').addEventListener('click', () => {
+    if (currentFilteredTxns.length === 0) {
+        alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
+        return;
+    }
+    const rows = currentFilteredTxns.map(t => ({
+        Date: t.date,
+        Item: t.itemName,
+        Category: t.category,
+        Type: t.type,
+        Quantity: parseFloat(t.qty).toFixed(2),
+        Unit: t.unit,
+        Location: t.location,
+        'Manuring Round': t.manuringRoundName || '',
+        Remarks: t.remarks,
+        User: t.user
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock Summary');
+    const stamp = new Date().toISOString().slice(0,10);
+    XLSX.writeFile(wb, `stock_summary_${stamp}.xlsx`);
+});
+
+/* -----------------------------------------------------------------
+   STOCK LEDGER - monthly movement + running balance per item
+   ----------------------------------------------------------------- */
+let currentFilteredLedgerPivot = { itemList: [], months: [] }; // tracks what's visible for the export button
+
+/**
+ * Re-filters the Item Name dropdown when the Stock Ledger category changes.
+ * @param {boolean} resetSelection - true when called from the category
+ *   onchange handler (clears the item pick); false when called from a
+ *   routine refresh, where the current selection should be preserved.
+ */
+function refreshLedgerItemDropdown(resetSelection) {
+    const selectedCat = document.getElementById('filterLedgerCategory').value;
+    const filterSel    = document.getElementById('filterLedgerItem');
+    const prevVal       = filterSel.value;
+
+    const nonTools = items.filter(i => i.category !== 'Tools');
+    const filtered = selectedCat
+        ? nonTools.filter(i => i.category === selectedCat)
+        : nonTools;
+
+    filterSel.innerHTML = '<option value="">All</option>' +
+        filtered.map(i => `<option value="${i.name}">${i.name}</option>`).join('');
+
+    if (!resetSelection && prevVal && filtered.some(i => i.name === prevVal)) {
+        filterSel.value = prevVal;
+    }
+    renderLedger();
+}
+
+
+function formatLedgerMonth(yearMonth) {
+    const [y, m] = yearMonth.split('-');
+    const names = ['January','February','March','April','May','June',
+                    'July','August','September','October','November','December'];
+    return `${names[parseInt(m, 10) - 1] || m} ${y}`;
+}
+
+/**
+ * Builds one row per item per calendar month that had any stock movement,
+ * with a running balance carried forward across that item's full history.
+ * @param {boolean} applyFilters - when true (default), restricts the result
+ *   to the current Category/Item/Year filter selections. Pass false to get
+ *   every item's complete, unfiltered monthly history — used by the Stock
+ *   Ledger pivot below, which needs the full history to carry balances
+ *   forward correctly even into months it isn't currently displaying.
+ */
+function getLedgerRows(applyFilters) {
+    if (applyFilters === undefined) applyFilters = true;
+    const cat  = applyFilters ? document.getElementById('filterLedgerCategory').value : '';
+    const itm  = applyFilters ? document.getElementById('filterLedgerItem').value     : '';
+    const from = applyFilters ? ((document.getElementById('ledgerFrom') || {}).value || '') : '';
+    const to   = applyFilters ? ((document.getElementById('ledgerTo')   || {}).value || '') : '';
+
+    const groups = {}; // key: "itemId|YYYY-MM"
+    transactions.forEach(t => {
+        if (t.category === 'Tools') return;
+        const month = (t.date || '').slice(0, 7);
+        if (!month) return;
+        const key = `${t.itemId}|${month}`;
+        if (!groups[key]) {
+            groups[key] = { itemId: t.itemId, itemName: t.itemName, category: t.category,
+                             unit: t.unit, month, received: 0, issued: 0 };
+        }
+        if (t.type === 'In' || t.type === 'Adj') groups[key].received += t.qty;
+        else if (t.type === 'Out')               groups[key].issued  += t.qty;
+    });
+
+    const rows = Object.values(groups).sort((a, b) =>
+        String(a.itemId).localeCompare(String(b.itemId)) || a.month.localeCompare(b.month));
+
+    // Running balance, carried forward in chronological order per item
+    const runningBalance = {};
+    rows.forEach(r => {
+        const opening = runningBalance[r.itemId] || 0;
+        r.balance = opening + r.received - r.issued;
+        runningBalance[r.itemId] = r.balance;
+    });
+
+    return rows.filter(r => {
+        if (cat  && r.category !== cat)         return false;
+        if (itm  && r.itemName !== itm)         return false;
+        if (from && r.month < from.slice(0, 7)) return false;
+        if (to   && r.month > to.slice(0, 7))   return false;
+        return true;
+    });
+}
+
+// Right-aligned numeric format with thousands separators, e.g. 12,345.00
+function formatLedgerQty(qty) {
+    return Number(qty).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// Item ordering for the Stock Ledger: Fertilizer, then Chemical, then
+// Oil Palm Seedling (any other/unknown category sorts after all of these).
+const LEDGER_CATEGORY_ORDER = ['Fertilizer', 'Chemical', 'Oil Palm Seedling'];
+function ledgerCategoryRank(cat) {
+    const idx = LEDGER_CATEGORY_ORDER.indexOf(cat);
+    return idx === -1 ? LEDGER_CATEGORY_ORDER.length : idx;
+}
+
+// Builds the inclusive list of 'YYYY-MM' strings from startYM to endYM, so
+// the ledger can show every month in a range — including ones with zero
+// movement — instead of only months that happen to have a transaction.
+function enumerateLedgerMonths(startYM, endYM) {
+    const months = [];
+    let [y, m] = startYM.split('-').map(Number);
+    const [endY, endM] = endYM.split('-').map(Number);
+    while (y < endY || (y === endY && m <= endM)) {
+        months.push(`${y}-${String(m).padStart(2, '0')}`);
+        m++;
+        if (m > 12) { m = 1; y++; }
+    }
+    return months;
+}
+
+/**
+ * Reshapes the per-item-month ledger data into a pivot: one row per item
+ * (kept if it matches the Category/Item filters, ordered Fertilizer →
+ * Chemical → Oil Palm Seedling), one column per month. Months always form a
+ * continuous range — Jan–Dec of the selected Year, or the full span of the
+ * item's history when no Year is selected — so a month with no movement
+ * still gets its own column instead of being skipped. Each item gets a
+ * `series` array aligned to the returned `months`, with the Balance carried
+ * forward into any month that had no movement for that item.
+ */
+function buildLedgerPivot() {
+    const cat  = document.getElementById('filterLedgerCategory').value;
+    const itm  = document.getElementById('filterLedgerItem').value;
+    const from = ((document.getElementById('ledgerFrom') || {}).value || '');
+    const to   = ((document.getElementById('ledgerTo')   || {}).value || '');
+
+    // Full, unfiltered per-item-month history (correct running balance)
+    const allRows = getLedgerRows(false);
+
+    const byItem = {};
+    allRows.forEach(r => {
+        if (!byItem[r.itemId]) {
+            const itemRec = items.find(i => String(i.id) === String(r.itemId));
+            byItem[r.itemId] = { itemId: r.itemId, itemName: r.itemName, category: r.category,
+                                  unit: r.unit,
+                                  packageUnit: itemRec ? (itemRec.packageUnit || '') : '',
+                                  qtyPerUnit:  itemRec ? (parseFloat(itemRec.qtyPerUnit) || 0) : 0,
+                                  monthsMap: {}, sortedMonths: [] };
+        }
+        byItem[r.itemId].monthsMap[r.month] = { received: r.received, issued: r.issued, balance: r.balance };
+        byItem[r.itemId].sortedMonths.push(r.month); // already chronological from getLedgerRows
+    });
+
+    let itemList = Object.values(byItem).filter(it => {
+        if (cat && it.category !== cat) return false;
+        if (itm && it.itemName !== itm) return false;
+        return true;
+    }).sort((a, b) =>
+        ledgerCategoryRank(a.category) - ledgerCategoryRank(b.category) ||
+        String(a.itemName).localeCompare(String(b.itemName)));
+
+    // Month columns: a continuous range, not just months with movement.
+    let months;
+    if (from || to) {
+        const allMonths = allRows.length > 0 ? allRows.map(r => r.month) : [];
+        const startYM = from ? from.slice(0, 7) : (allMonths.length ? allMonths.reduce((a, b) => a < b ? a : b) : '');
+        const endYM   = to   ? to.slice(0, 7)   : (allMonths.length ? allMonths.reduce((a, b) => a > b ? a : b) : '');
+        months = (startYM && endYM) ? enumerateLedgerMonths(startYM, endYM) : [];
+    } else if (allRows.length > 0) {
+        const allMonths = allRows.map(r => r.month);
+        months = enumerateLedgerMonths(allMonths.reduce((a, b) => a < b ? a : b),
+                                        allMonths.reduce((a, b) => a > b ? a : b));
+    } else {
+        months = [];
+    }
+
+    // Build each item's per-month series aligned to `months`, carrying the
+    // balance forward through any month with no movement.
+    itemList.forEach(it => {
+        let lastBalance = 0, idx = 0;
+        it.series = months.map(m => {
+            while (idx < it.sortedMonths.length && it.sortedMonths[idx] <= m) {
+                lastBalance = it.monthsMap[it.sortedMonths[idx]].balance;
+                idx++;
+            }
+            const known = it.monthsMap[m];
+            return known
+                ? { received: known.received, issued: known.issued, balance: known.balance }
+                : { received: 0, issued: 0, balance: lastBalance };
+        });
+    });
+
+    return { itemList, months };
+}
+
+// Formats a quantity for display in package unit only (when defined).
+function formatLedgerDualQty(baseQty, it) {
+    if (it.packageUnit && it.qtyPerUnit > 0) {
+        const pkgQty = baseQty / it.qtyPerUnit;
+        return `${formatLedgerQty(pkgQty)} ${it.packageUnit}`;
+    }
+    return `${formatLedgerQty(baseQty)} ${it.unit}`;
+}
+
+// Plain-text equivalent of formatLedgerDualQty for the Excel export (no HTML).
+function formatLedgerDualQtyPlain(baseQty, it) {
+    if (it.packageUnit && it.qtyPerUnit > 0) {
+        const pkgQty = baseQty / it.qtyPerUnit;
+        return `${pkgQty.toFixed(2)} ${it.packageUnit}`;
+    }
+    return `${baseQty.toFixed(2)} ${it.unit}`;
+}
+
+function renderLedger() {
+    const pivot = buildLedgerPivot();
+    currentFilteredLedgerPivot = pivot;
+    const { itemList, months } = pivot;
+
+    const headRow = document.getElementById('ledgerHeadRow');
+    const body    = document.getElementById('ledgerBody');
+    if (!headRow || !body) return;
+
+    const d = I18N[currentLang] || I18N['en'];
+
+    headRow.innerHTML =
+        `<th class="px-3 py-2 text-left ledger-col-item">${d.col_item}</th>` +
+        `<th class="px-3 py-2 text-left ledger-col-detail">${d.col_detail}</th>` +
+        months.map(m => `<th class="px-3 py-2 text-right">${formatLedgerMonth(m)}</th>`).join('');
+
+    body.innerHTML = '';
+    if (itemList.length === 0 || months.length === 0) {
+        body.innerHTML = `<tr><td colspan="${2 + months.length}" class="px-3 py-4 text-center text-gray-500">No stock movement recorded for the selected filters.</td></tr>`;
+        return;
+    }
+
+    const DETAIL_ROWS = [
+        { key: 'received', label: d.col_qty_in,  rowClass: 'ledger-row-in' },
+        { key: 'issued',   label: d.col_qty_out, rowClass: 'ledger-row-out' },
+        { key: 'balance',  label: d.col_balance, rowClass: 'ledger-row-balance' },
+    ];
+
+    itemList.forEach((it, itemIdx) => {
+        const altClass = itemIdx % 2 === 1 ? 'ledger-group-alt' : '';
+        DETAIL_ROWS.forEach((detail, rowIdx) => {
+            const tr = document.createElement('tr');
+            const isLastRow = rowIdx === DETAIL_ROWS.length - 1;
+            tr.className = [altClass, detail.rowClass, isLastRow ? 'ledger-closing-row' : '']
+                .filter(Boolean).join(' ');
+
+            const itemCellHtml = rowIdx === 0
+                ? `<td class="px-3 py-2 ledger-item-cell" rowspan="${DETAIL_ROWS.length}">${it.itemName}</td>`
+                : '';
+
+            const valueCellsHtml = it.series.map(s =>
+                `<td class="px-3 py-2 text-right ledger-num">${formatLedgerDualQty(s[detail.key], it)}</td>`
+            ).join('');
+
+            tr.innerHTML = `
+                ${itemCellHtml}
+                <td class="px-3 py-2 ledger-detail-cell">${detail.label}</td>
+                ${valueCellsHtml}`;
+            body.appendChild(tr);
+        });
+    });
+}
+
+
+// Export the currently filtered ledger pivot to Excel via SheetJS, mirroring
+// the on-screen Item / Detail / Month layout.
+document.getElementById('exportLedgerBtn').addEventListener('click', () => {
+    const { itemList, months } = currentFilteredLedgerPivot;
+    if (itemList.length === 0 || months.length === 0) {
+        alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
+        return;
+    }
+    const detailLabels = [
+        { key: 'received', label: 'Quantity In' },
+        { key: 'issued',   label: 'Quantity Out' },
+        { key: 'balance',  label: 'Balance' },
+    ];
+    const rows = [];
+    itemList.forEach(it => {
+        detailLabels.forEach(detail => {
+            const row = { Item: it.itemName, Category: it.category, Detail: detail.label };
+            months.forEach((m, i) => {
+                row[formatLedgerMonth(m)] = formatLedgerDualQtyPlain(it.series[i][detail.key], it);
+            });
+            rows.push(row);
+        });
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock Ledger');
+    const stamp = new Date().toISOString().slice(0,10);
+    XLSX.writeFile(wb, `stock_ledger_${stamp}.xlsx`);
+});
+
+/* -----------------------------------------------------------------
+   DASHBOARD RENDER
+   ----------------------------------------------------------------- */
+function renderDashboard() {
+    // Total item types
+    const dashTotalItems = document.getElementById('dashTotalItems');
+    if (!dashTotalItems) return;
+    dashTotalItems.textContent = items.length;
+
+    // Low stock alerts (Chemicals only)
+    const lowStockCount = items.filter(it =>
+        it.category === 'Chemical' && calcOnHand(it.id) <= it.threshold
+    ).length;
+    const dashLowStock = document.getElementById('dashLowStock');
+    if (dashLowStock) dashLowStock.textContent = lowStockCount;
+
+    // Monthly usage (sum of "Out" qty within current month)
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm   = String(now.getMonth() + 1).padStart(2, '0');
+    const monthPrefix = `${yyyy}-${mm}`;
+    const monthlyUsage = transactions
+        .filter(t => t.type === 'Out' && t.date && t.date.startsWith(monthPrefix))
+        .reduce((sum, t) => sum + t.qty, 0);
+    document.getElementById('dashMonthlyUsage').textContent = monthlyUsage;
+
+    // Recent 5 transactions
+    const body = document.getElementById('dashRecentBody');
+    body.innerHTML = '';
+    const recent = [...transactions]
+        .sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id)
+        .slice(0, 5);
+    if (recent.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">No transactions yet.</td></tr>';
+        return;
+    }
+    recent.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        const typeColour = t.type === 'In'  ? 'text-green-700'
+                        : t.type === 'Out' ? 'text-red-600'
+                        : 'text-yellow-700';
+        tr.innerHTML = `
+            <td class="px-3 py-2">${t.date}</td>
+            <td class="px-3 py-2">${t.itemName}</td>
+            <td class="px-3 py-2 font-semibold ${typeColour}">${t.type}</td>
+            <td class="px-3 py-2">${parseFloat(t.qty).toFixed(2)} ${t.unit}</td>
+            <td class="px-3 py-2">${t.location}</td>`;
+        body.appendChild(tr);
+    });
+
+    renderManuringPctChart();
+    renderMaintPctTracker();
+    renderChemUsageTracker();
+    renderRainfallChart();
+    renderSeedlingPlantingChart();
+}
+
+
+/* =================================================================
+   MANURING PROGRAM - PROGRESS TRACKER (per-round monthly cards)
+   ================================================================= */
+let manuringPctChartInstance = null;
+const manuringMonthInstances = {};
+
+function renderManuringPctChart() {
+    var yearLbl  = document.getElementById('manuringPctChartYear');
+    var empty    = document.getElementById('manuringPctChartEmpty');
+    var cardBox  = document.getElementById('manuringPctCards');
+    if (!empty || !cardBox) return;
+
+    var asAt         = getDashAsAt();
+    var currentYear  = String(new Date().getFullYear());
+    var selectedYear = asAt ? asAt.slice(0,4) : currentYear;
+    var fromMonth    = selectedYear + '-01';
+    var toMonth      = asAt ? asAt.slice(0,7) : (selectedYear + '-12');
+    if (yearLbl) yearLbl.textContent = I18N[currentLang]['dash_lbl_tracking_year'] + selectedYear;
+
+    var rounds = manuringRounds.filter(function(r){
+        var tp = r.targetPeriod || r.targetperiod || '';
+        var tpInRange = tp && tp >= fromMonth && tp <= toMonth;
+        var hasTxns   = transactions.some(function(t){
+            return String(t.manuringRoundId)===String(r.id)&&t.type==='Out'&&t.date&&
+                   t.date.slice(0,7) >= fromMonth && t.date.slice(0,7) <= toMonth;
+        });
+        return tpInRange || hasTxns;
+    });
+
+    if (manuringPctChartInstance){ manuringPctChartInstance.destroy(); manuringPctChartInstance=null; }
+    Object.keys(manuringMonthInstances).forEach(function(k){
+        if (manuringMonthInstances[k]){ manuringMonthInstances[k].destroy(); delete manuringMonthInstances[k]; }
+    });
+
+    if (rounds.length === 0) {
+        empty.classList.remove('hidden');
+        cardBox.innerHTML = '';
+        return;
+    }
+    empty.classList.add('hidden');
+
+    var MN    = I18N[currentLang]['months_short'];
+    var MFull = I18N[currentLang]['months_full'];
+
+    var roundData = rounds.map(function(r){
+        var tp          = r.targetPeriod || r.targetperiod || '';
+        var tpMIdx      = tp ? parseInt(tp.split('-')[1],10)-1 : -1;
+        var tpLabel     = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
+        var budget      = calcRoundBudget(r);
+        var kgPerUnit   = getKgPerUnit(r);
+        var pkgUnit     = getRoundPkgUnit(r);
+        var filteredTxns = transactions.filter(function(t){
+            return String(t.manuringRoundId)===String(r.id)&&t.type==='Out'&&t.date&&
+                   t.date.slice(0,7) >= fromMonth && t.date.slice(0,7) <= toMonth;
+        });
+        var appliedKg   = filteredTxns.reduce(function(s,t){ return s+(parseFloat(t.qty)||0); }, 0);
+        var appliedBags = kgPerUnit>0 ? appliedKg/kgPerUnit : appliedKg;
+        var pct         = budget>0 ? Math.round((appliedBags/budget)*100) : null;
+        var monthlyBags = new Array(12).fill(0);
+        filteredTxns.forEach(function(t){
+            var mi = parseInt(t.date.split('-')[1],10)-1;
+            if (mi>=0&&mi<12){
+                var bags=(parseFloat(t.qty)||0)/(kgPerUnit>0?kgPerUnit:1);
+                monthlyBags[mi]+=bags;
+            }
+        });
+        monthlyBags = monthlyBags.map(function(v){ return parseFloat(v.toFixed(2)); });
+        return { id:r.id, name:r.name, tp:tp, tpLabel:tpLabel, tpMIdx:tpMIdx,
+                 budget:Math.round(budget), applied:Math.round(appliedBags),
+                 budgetRaw:budget, appliedRaw:appliedBags,
+                 pct:pct, fertilizer:r.fertilizerName||'--', monthlyBags:monthlyBags, pkgUnit:pkgUnit };
+    });
+
+    // Sort by target month ascending; within the same month sort by round name (P1, P2…)
+    // Rounds with no target period go last.
+    roundData.sort(function(a, b) {
+        if (!a.tp && !b.tp) return compareRoundNames(a.name, b.name);
+        if (!a.tp) return 1;
+        if (!b.tp) return -1;
+        if (a.tp !== b.tp) return a.tp < b.tp ? -1 : 1;
+        return compareRoundNames(a.name, b.name);
+    });
+
+    cardBox.innerHTML = '';
+
+    roundData.forEach(function(d){
+        var pctVal   = d.pct;
+        var barW     = pctVal!==null ? Math.min(100,pctVal) : 0;
+        var barColor = pctVal===null ? '#CBD5E1' : pctVal>=100 ? '#22C55E' : pctVal>=50 ? '#F59E0B' : '#EF4444';
+        var badge    = pctVal===null
+            ? '<span style="font-size:10px;color:#94A3B8;font-weight:600;">'+I18N[currentLang]['dash_no_target_set']+'</span>'
+            : '<span style="font-size:15px;font-weight:800;color:'+barColor+';">'+pctVal+'%</span>';
+
+        var card = document.createElement('div');
+        card.style.cssText='flex:1;min-width:240px;max-width:340px;background:#FAFAFA;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;';
+
+        var hdr='<div style="background:#F1F5F9;padding:12px 14px 10px;border-bottom:1px solid #E2E8F0;">'
+            +'<div style="font-size:12px;font-weight:700;color:#1E293B;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+d.name+'">'+d.name+'</div>'
+            +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
+                +'<div style="font-size:10px;color:#64748B;">'+I18N[currentLang]['dash_lbl_target']+'<b style="color:#0F172A;">'+d.tpLabel+'</b> &nbsp; '+d.fertilizer+'</div>'
+                +badge
+            +'</div>'
+            +'<div style="display:flex;align-items:center;gap:8px;">'
+                +'<div style="flex:1;height:5px;background:#E2E8F0;border-radius:99px;overflow:hidden;">'
+                    +'<div style="width:'+barW+'%;height:100%;background:'+barColor+';border-radius:99px;"></div>'
+                +'</div>'
+                +'<span style="font-size:10px;color:#64748B;white-space:nowrap;">'+d.applied+' / '+d.budget+' '+d.pkgUnit+'</span>'
+            +'</div>'
+            +'</div>';
+
+        var canvasId='manuringMonth_'+d.id;
+        var body='<div style="padding:10px 12px 12px;">'
+            +'<div style="font-size:9.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">'+I18N[currentLang]['dash_lbl_cumulative_progress']+selectedYear+')</div>'
+            +'<canvas id="'+canvasId+'" height="90"></canvas>'
+            +'</div>';
+
+        card.innerHTML=hdr+body;
+        cardBox.appendChild(card);
+
+        (function(rData){
+            requestAnimationFrame(function(){
+                var mc=document.getElementById('manuringMonth_'+rData.id);
+                if (!mc) return;
+
+                /* Cumulative % per month — stops after 100% reached */
+                var cumBags=0, cumPct=new Array(12).fill(null), done=false;
+                for(var mi=0;mi<12;mi++){
+                    cumBags+=rData.monthlyBags[mi];
+                    if(done){ cumPct[mi]=null; }
+                    else if(cumBags>0){
+                        var pv=rData.budgetRaw>0?parseFloat(((cumBags/rData.budgetRaw)*100).toFixed(1)):0;
+                        cumPct[mi]=pv;
+                        if(pv>=100) done=true;
+                    }
+                }
+
+                /* Bar only for months with actual bags applied */
+                var chartData=cumPct.map(function(v,i){
+                    return (v!==null && rData.monthlyBags[i]>0)?v:0;
+                });
+
+                var barColors=MN.map(function(_,i){
+                    var v=cumPct[i];
+                    if(!rData.monthlyBags[i]||rData.monthlyBags[i]<=0) return 'rgba(203,213,225,.35)';
+                    if(v>=100) return '#22C55E';                              // completed → green
+                    if(i===rData.tpMIdx) return '#1B5E20';                   // target month → dark green
+                    return v>=50?'#388E3C':'#A5D6A7';                         // ≥50% medium green, <50% light green
+                });
+                var borderColors=MN.map(function(_,i){
+                    var v=cumPct[i];
+                    if(!rData.monthlyBags[i]||rData.monthlyBags[i]<=0) return 'transparent';
+                    if(v>=100) return '#16A34A';
+                    return i===rData.tpMIdx?'#1B5E20':'#2E7D32';
+                });
+
+                if(manuringMonthInstances[rData.id]){manuringMonthInstances[rData.id].destroy();}
+                manuringMonthInstances[rData.id]=new Chart(mc,{
+                    type:'bar',
+                    data:{labels:MN,datasets:[{data:chartData,backgroundColor:barColors,borderColor:borderColors,borderWidth:1.5,borderRadius:3}]},
+                    options:{
+                        responsive:true,maintainAspectRatio:true,
+                        layout:{padding:{top:16}},
+                        plugins:{
+                            legend:{display:false},
+                            tooltip:{callbacks:{
+                                title:function(it){return MFull[it[0].dataIndex]+' '+selectedYear;},
+                                label:function(ctx){
+                                    var i=ctx.dataIndex;
+                                    var bags=rData.monthlyBags[i];
+                                    var cv=cumPct[i];
+                                    if(!bags||bags<=0) return I18N[currentLang]['dash_lbl_no_data'];
+                                    var lines=[I18N[currentLang]['dash_lbl_applied']+Math.round(bags)+' '+rData.pkgUnit];
+                                    if(cv!=null) lines.push(I18N[currentLang]['dash_lbl_cumulative']+cv+'%');
+                                    if(i===rData.tpMIdx) lines.push(I18N[currentLang]['dash_lbl_target_month']);
+                                    return lines;
+                                }
+                            }}
+                        },
+                        scales:{
+                            x:{grid:{display:false},ticks:{font:{size:8},maxRotation:0,autoSkip:false}},
+                            y:{beginAtZero:true,max:100,
+                               ticks:{font:{size:8},callback:function(v){return v+'%';},maxTicksLimit:5},
+                               grid:{color:'rgba(241,245,249,.8)'},
+                               title:{display:true,text:'%',font:{size:7},color:'#94A3B8'}}
+                        }
+                    },
+                    plugins:[{
+                        id:'monthLabel',
+                        afterDatasetsDraw:function(chart){
+                            var ctx=chart.ctx,meta=chart.getDatasetMeta(0);
+                            ctx.save();
+                            meta.data.forEach(function(bar,i){
+                                var bags=rData.monthlyBags[i];
+                                var cv=cumPct[i];
+                                if(!bags||bags<=0) return;
+                                var y0=chart.scales.y.getPixelForValue(0);
+                                var barH=y0-bar.y;
+                                var isTarget=i===rData.tpMIdx;
+                                /* Bags applied INSIDE bar — white, centred */
+                                if(barH>14){
+                                    ctx.font='bold 8px Inter,sans-serif';
+                                    ctx.fillStyle='#ffffff';
+                                    ctx.textAlign='center';
+                                    ctx.textBaseline='middle';
+                                    ctx.fillText(Math.round(bags),bar.x,bar.y+barH/2);
+                                }
+                                /* Cumulative % ABOVE bar */
+                                if(cv!=null){
+                                    ctx.font='bold 8px Inter,sans-serif';
+                                    ctx.fillStyle=isTarget?'#1B5E20':'#2E7D32';
+                                    ctx.textAlign='center';
+                                    ctx.textBaseline='bottom';
+                                    ctx.fillText(Math.round(cv)+'%',bar.x,bar.y-1);
+                                }
+                            });
+                            ctx.restore();
+                        }
+                    }]
+                });
+            });
+        })(d);
+    });
+}
+
+/* =================================================================
+   MAINTENANCE PROGRAM – PROGRESS TRACKER (per-round monthly cards)
+   Monthly mini chart shows CUMULATIVE % progress by month
+   ================================================================= */
+let maintPctTrackerInstances = {};
+
+function renderMaintPctTracker() {
+    var yearLbl  = document.getElementById('maintPctTrackerYear');
+    var empty    = document.getElementById('maintPctTrackerEmpty');
+    var cardBox  = document.getElementById('maintPctTrackerCards');
+    if (!empty || !cardBox) return;
+
+    var asAt         = getDashAsAt();
+    var currentYear  = String(new Date().getFullYear());
+    var selectedYear = asAt ? asAt.slice(0,4) : currentYear;
+    var fromMonth    = selectedYear + '-01';
+    var toMonth      = asAt ? asAt.slice(0,7) : (selectedYear + '-12');
+    if (yearLbl) yearLbl.textContent = I18N[currentLang]['dash_lbl_tracking_year'] + selectedYear;
+
+    var rounds = fieldMaintRounds.filter(function(r){
+        var tp = r.targetPeriod || r.targetperiod || '';
+        var tpInRange = tp && tp >= fromMonth && tp <= toMonth;
+        var hasClaim  = maintClaims.some(function(c){
+            return String(c.roundId)===String(r.id)&&c.month&&
+                   c.month >= fromMonth && c.month <= toMonth;
+        });
+        return tpInRange || hasClaim;
+    });
+
+    Object.keys(maintPctTrackerInstances).forEach(function(k){
+        if (maintPctTrackerInstances[k]){ maintPctTrackerInstances[k].destroy(); delete maintPctTrackerInstances[k]; }
+    });
+
+    if (rounds.length === 0) {
+        empty.classList.remove('hidden');
+        cardBox.innerHTML = '';
+        return;
+    }
+    empty.classList.add('hidden');
+
+    var MN    = I18N[currentLang]['months_short'];
+    var MFull = I18N[currentLang]['months_full'];
+
+    var roundData = rounds.map(function(r){
+        var tp      = r.targetPeriod || r.targetperiod || '';
+        var tpMIdx  = tp ? parseInt(tp.split('-')[1],10)-1 : -1;
+        var tpLabel = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
+
+        var roundBlocks = r.blocks && r.blocks.length>0 ? r.blocks : locations.map(function(l){return l.name;});
+        var totalArea   = roundBlocks.reduce(function(s,b){
+            var loc = locations.find(function(l){return l.name===b;});
+            return s + (loc ? parseFloat(loc.area)||0 : 0);
+        }, 0);
+
+        var totalClaimed = maintClaims
+            .filter(function(c){return String(c.roundId)===String(r.id);})
+            .reduce(function(s,c){return s+(parseFloat(c.claimedArea)||0);}, 0);
+        var pct = totalArea>0 ? Math.round((totalClaimed/totalArea)*100) : null;
+
+        /* Monthly claimed (selected year) */
+        var monthlyClaimedArr = new Array(12).fill(0);
+        maintClaims
+            .filter(function(c){
+                return String(c.roundId)===String(r.id)&&c.month&&
+                       c.month >= fromMonth && c.month <= toMonth;
+            })
+            .forEach(function(c){
+                var mi = parseInt(c.month.split('-')[1],10)-1;
+                if (mi>=0&&mi<12) monthlyClaimedArr[mi] += parseFloat(c.claimedArea)||0;
+            });
+
+        /* Cumulative % per month — only show where data exists, stop after 100% reached */
+        var cumulativePct = new Array(12).fill(null);
+        var cumArea = 0;
+        var completed = false;
+        for (var mi=0; mi<12; mi++){
+            cumArea += monthlyClaimedArr[mi];
+            if (completed) {
+                /* After 100% — no bar shown */
+                cumulativePct[mi] = null;
+            } else if (cumArea>0){
+                var pctVal = totalArea>0 ? parseFloat(((cumArea/totalArea)*100).toFixed(1)) : 0;
+                cumulativePct[mi] = pctVal;
+                if (pctVal >= 100) completed = true;
+            }
+        }
+
+        return { id:r.id, name:r.name, tp:tp, tpLabel:tpLabel, tpMIdx:tpMIdx,
+                 maintType:r.maintType||'',
+                 totalArea:parseFloat(totalArea.toFixed(2)), totalClaimed:parseFloat(totalClaimed.toFixed(2)),
+                 pct:pct, monthlyClaimedArr:monthlyClaimedArr, cumulativePct:cumulativePct };
+    });
+
+    // Sort by maintenance type (Spraying → Slashing → Pruning → other), then by target month
+    var MAINT_ORDER = ['spray', 'slash', 'weed', 'prun'];
+    function maintTypeGroup(t) {
+        var n = (t || '').toLowerCase();
+        for (var i = 0; i < MAINT_ORDER.length; i++) { if (n.indexOf(MAINT_ORDER[i]) !== -1) return i; }
+        return MAINT_ORDER.length;
+    }
+    roundData.sort(function(a, b) {
+        var tg = maintTypeGroup(a.maintType) - maintTypeGroup(b.maintType);
+        if (tg !== 0) return tg;
+        if (!a.tp && !b.tp) return (a.name||'').localeCompare(b.name||'');
+        if (!a.tp) return 1;
+        if (!b.tp) return -1;
+        return a.tp < b.tp ? -1 : a.tp > b.tp ? 1 : 0;
+    });
+
+    cardBox.innerHTML = '';
+
+    roundData.forEach(function(d){
+        var pctVal   = d.pct;
+        var barW     = pctVal!==null ? Math.min(100,pctVal) : 0;
+        var barColor = pctVal===null ? '#CBD5E1' : pctVal>=100 ? '#22C55E' : pctVal>=50 ? '#F59E0B' : '#EF4444';
+        var badge    = pctVal===null
+            ? '<span style="font-size:10px;color:#94A3B8;font-weight:600;">'+I18N[currentLang]['dash_no_target_set']+'</span>'
+            : '<span style="font-size:15px;font-weight:800;color:'+barColor+';">'+pctVal+'%</span>';
+
+        var card = document.createElement('div');
+        card.style.cssText = 'flex:1;min-width:240px;max-width:340px;background:#FAFAFA;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;';
+
+        var hdr = '<div style="background:#F1F5F9;padding:12px 14px 10px;border-bottom:1px solid #E2E8F0;">'
+            +'<div style="font-size:12px;font-weight:700;color:#1E293B;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+d.name+'">'+d.name+'</div>'
+            +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
+                +'<div style="font-size:10px;color:#64748B;">&#127919; '+I18N[currentLang]['dash_lbl_target']+'<b style="color:#0F172A;">'+d.tpLabel+'</b></div>'
+                +badge
+            +'</div>'
+            +'<div style="display:flex;align-items:center;gap:8px;">'
+                +'<div style="flex:1;height:5px;background:#E2E8F0;border-radius:99px;overflow:hidden;">'
+                    +'<div style="width:'+barW+'%;height:100%;background:'+barColor+';border-radius:99px;"></div>'
+                +'</div>'
+                +'<span style="font-size:10px;color:#64748B;white-space:nowrap;">'+d.totalClaimed+' / '+d.totalArea+' Ha</span>'
+            +'</div>'
+            +'</div>';
+
+        var canvasId = 'maintTrackerMonth_'+d.id;
+        var body = '<div style="padding:10px 12px 12px;">'
+            +'<div style="font-size:9.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">'+I18N[currentLang]['dash_lbl_cumulative_progress']+selectedYear+')</div>'
+            +'<canvas id="'+canvasId+'" height="90"></canvas>'
+            +'</div>';
+
+        card.innerHTML = hdr + body;
+        cardBox.appendChild(card);
+
+        (function(rData){
+            requestAnimationFrame(function(){
+                var mc = document.getElementById('maintTrackerMonth_'+rData.id);
+                if (!mc) return;
+
+                var barColors = MN.map(function(_,i){
+                    var v = rData.cumulativePct[i];
+                    if (!rData.monthlyClaimedArr[i]||rData.monthlyClaimedArr[i]<=0) return 'rgba(203,213,225,.35)';
+                    if (v===null) return 'rgba(203,213,225,.35)';
+                    if (v>=100) return '#22C55E';                             // completed → green
+                    if (i===rData.tpMIdx) return '#0E7490';                  // target month → deep cyan
+                    return v>=50?'#22D3EE':'#A5F3FC';                         // ≥50% cyan, <50% light cyan
+                });
+                var borderColors = MN.map(function(_,i){
+                    var v = rData.cumulativePct[i];
+                    if (!rData.monthlyClaimedArr[i]||rData.monthlyClaimedArr[i]<=0) return 'transparent';
+                    if (v>=100) return '#16A34A';
+                    return i===rData.tpMIdx?'#155E75':'#0891B2';
+                });
+                var chartData = rData.cumulativePct.map(function(v,i){
+                    // No bar if nothing was claimed this month
+                    return (v!==null && rData.monthlyClaimedArr[i]>0) ? v : 0;
+                });
+
+                if (maintPctTrackerInstances[rData.id]){ maintPctTrackerInstances[rData.id].destroy(); }
+                maintPctTrackerInstances[rData.id] = new Chart(mc, {
+                    type: 'bar',
+                    data: { labels: MN, datasets: [{
+                        data:            chartData,
+                        backgroundColor: barColors,
+                        borderColor:     borderColors,
+                        borderWidth:     1.5,
+                        borderRadius:    3
+                    }]},
+                    options: {
+                        responsive: true, maintainAspectRatio: true,
+                        layout: { padding: { top: 18 } },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: {
+                                title: function(it){ return MFull[it[0].dataIndex]+' '+selectedYear; },
+                                label: function(ctx){
+                                    var v = rData.cumulativePct[ctx.dataIndex];
+                                    if (v===null||v===0) return I18N[currentLang]['dash_lbl_no_data'];
+                                    var lines = [I18N[currentLang]['dash_lbl_cumulative']+v+'%'];
+                                    var mo = rData.monthlyClaimedArr[ctx.dataIndex];
+                                    if (mo>0) lines.push(I18N[currentLang]['dash_lbl_this_month']+mo.toFixed(2)+I18N[currentLang]['dash_lbl_ha']);
+                                    if (ctx.dataIndex===rData.tpMIdx) lines.push(I18N[currentLang]['dash_lbl_target_month']);
+                                    return lines;
+                                }
+                            }}
+                        },
+                        scales: {
+                            x: { grid:{display:false}, ticks:{font:{size:8},maxRotation:0} },
+                            y: { beginAtZero:true, max:100,
+                                 ticks:{font:{size:8},callback:function(v){return v+'%';},maxTicksLimit:5},
+                                 grid:{color:'rgba(241,245,249,.8)'},
+                                 title:{display:true,text:'%',font:{size:7},color:'#94A3B8'} }
+                        }
+                    },
+                    plugins: [{
+                        id: 'maintMonthLabel',
+                        afterDatasetsDraw: function(chart){
+                            var ctx  = chart.ctx;
+                            var meta = chart.getDatasetMeta(0);
+                            ctx.save();
+                            meta.data.forEach(function(bar,i){
+                                var v  = rData.cumulativePct[i];
+                                var ha = rData.monthlyClaimedArr[i];
+                                if (!ha || ha<=0) return;       // skip months with no claim
+                                var y0       = chart.scales.y.getPixelForValue(0);
+                                var barH     = y0 - bar.y;
+                                var isTarget = i===rData.tpMIdx;
+                                /* Ha INSIDE bar — rotated 90° so text is vertical, fully visible */
+                                if (barH>10){
+                                    ctx.save();
+                                    ctx.translate(bar.x, bar.y + barH/2);
+                                    ctx.rotate(-Math.PI/2);
+                                    ctx.font='bold 7px Inter,sans-serif';
+                                    ctx.fillStyle='#ffffff';
+                                    ctx.textAlign='center';
+                                    ctx.textBaseline='middle';
+                                    ctx.fillText(ha.toFixed(1)+' Ha', 0, 0);
+                                    ctx.restore();
+                                }
+                                /* Cumulative % ABOVE bar */
+                                ctx.font='bold 8px Inter,sans-serif';
+                                ctx.fillStyle = isTarget?'#155E75':'#0E7490';
+                                ctx.textAlign='center';
+                                ctx.textBaseline='bottom';
+                                ctx.fillText(Math.round(v)+'%', bar.x, bar.y-1);
+                            });
+                            ctx.restore();
+                        }
+                    }]
+                });
+            });
+        })(d);
+    });
+}
+
+
+
+/* =================================================================
+   CHEMICAL USAGE TRACKER — Dashboard card
+   Usage/Ha vs max dosage per ingredient per maintenance round
+   ================================================================= */
+function renderChemUsageTracker() {
+    var yearLbl = document.getElementById('chemUsageTrackerYear');
+    var empty   = document.getElementById('chemUsageTrackerEmpty');
+    var cardBox = document.getElementById('chemUsageTrackerCards');
+    if (!empty || !cardBox) return;
+
+    /* Destroy old chart instances */
+    if (!window._chemTrackerInstances) window._chemTrackerInstances = {};
+    Object.keys(window._chemTrackerInstances).forEach(function(k){
+        if (window._chemTrackerInstances[k]){ window._chemTrackerInstances[k].destroy(); delete window._chemTrackerInstances[k]; }
+    });
+
+    if (chemIngredients.length === 0 || maintClaims.length === 0) {
+        empty.classList.remove('hidden');
+        cardBox.innerHTML = '';
+        return;
+    }
+
+    /* Derive date range from dashboard As at Date filter */
+    var asAt         = getDashAsAt();
+    var currentYear  = String(new Date().getFullYear());
+    var selectedYear = asAt ? asAt.slice(0,4) : currentYear;
+    var fromMonth    = selectedYear + '-01';
+    var toMonth      = asAt ? asAt.slice(0,7) : (selectedYear + '-12');
+    if (yearLbl) yearLbl.textContent = I18N[currentLang]['dash_lbl_tracking_year'] + selectedYear;
+
+    /* Aggregate claims by roundId — filter by the claim's actual worked month (c.month),
+       not the round's planned targetPeriod. A round planned for Sep but worked/claimed in
+       Aug must still appear when the "as at" date is 31 Aug. Fall back to targetPeriod only
+       if the claim carries no month field. */
+    var roundMap = {};
+    maintClaims.forEach(function(c) {
+        var round      = fieldMaintRounds.find(function(r){ return String(r.id) === String(c.roundId); });
+        var tp         = round ? (round.targetPeriod || round.targetperiod || '') : '';
+        var filterMonth = c.month || tp; // actual worked month preferred
+        if (!filterMonth || filterMonth < fromMonth || filterMonth > toMonth) return;
+
+        var key = String(c.roundId);
+        if (!roundMap[key]) roundMap[key] = { roundId:c.roundId, roundName:c.roundName, totalClaimed:0, targetPeriod:tp || filterMonth };
+        roundMap[key].totalClaimed += parseFloat(c.claimedArea) || 0;
+    });
+    /* Sort rounds by their linked Target Period, ascending */
+    var rounds = Object.values(roundMap).sort(function(a, b){
+        return (a.targetPeriod || '').localeCompare(b.targetPeriod || '');
+    });
+
+    /* For each ingredient NAME (may span multiple linked chemical items), compute usage/Ha per round */
+    var ciCards = [];
+    var ciGroups = groupChemIngredientsByName();
+    ciGroups.forEach(function(group) {
+        var roundBars = [];
+        rounds.forEach(function(rm) {
+            // Sum quantities across every chemical item sharing this ingredient name
+            var totalQty = 0;
+            group.items.forEach(function(ciRow) {
+                var ciItem = items.find(function(i){ return String(i.id) === String(ciRow.itemId); });
+                var rawQty = transactions.filter(function(t) {
+                    return t.type === 'Out' &&
+                           String(t.itemId) === String(ciRow.itemId) &&
+                           t.maintRoundId &&
+                           t.date && t.date <= asAt &&   // only up to the "as at" date
+                           fieldMaintRounds.some(function(r) {
+                               return String(r.id) === String(t.maintRoundId) &&
+                                      String(r.id) === String(rm.roundId);
+                           });
+                }).reduce(function(s,t){ return s + (parseFloat(t.qty)||0); }, 0);
+                if (rawQty <= 0) return;
+                // Convert from THIS item's own stock unit into the group's
+                // reporting unit before adding to the combined total.
+                totalQty += convertChemQtyToCiUnit(rawQty, ciItem && (ciItem.baseUnit || ciItem.unit), { unit: group.unit, density: ciRow.density });
+            });
+            if (totalQty <= 0) return;
+            var usagePerHa = rm.totalClaimed > 0 ? totalQty / rm.totalClaimed : 0;
+            roundBars.push({ roundName:rm.roundName, usagePerHa:usagePerHa });
+        });
+        if (roundBars.length > 0) {
+            ciCards.push({ ci:group, roundBars:roundBars, maxDosage:parseFloat(group.maxDosage)||0 });
+        }
+    });
+
+    if (ciCards.length === 0) {
+        empty.classList.remove('hidden');
+        cardBox.innerHTML = '';
+        return;
+    }
+    empty.classList.add('hidden');
+    cardBox.innerHTML = '';
+
+    ciCards.forEach(function(card, cardIdx) {
+        var ci         = card.ci;
+        var maxDosage  = card.maxDosage;
+        var roundBars  = card.roundBars;
+
+        /* Bar colours: green OK, amber ≥80% of max, red exceeded */
+        var barColors = roundBars.map(function(rb) {
+            if (maxDosage <= 0) return '#3B82F6';
+            var ratio = rb.usagePerHa / maxDosage;
+            if (ratio > 1)   return '#EF4444';
+            if (ratio >= 0.8) return '#F59E0B';
+            return '#22C55E';
+        });
+
+        /* Chart max Y: whichever is bigger — max usage or max dosage — with 20% headroom */
+        var maxUsage = Math.max.apply(null, roundBars.map(function(rb){ return rb.usagePerHa; }));
+        var yMax     = maxDosage > 0
+            ? parseFloat((Math.max(maxUsage, maxDosage) * 1.25).toFixed(2))
+            : parseFloat((maxUsage * 1.3).toFixed(2));
+
+        /* Card element — fixed size, matching the Manuring/Maintenance
+         * trackers, so every ingredient card lines up the same regardless
+         * of how many rounds it has or how long its round names are. */
+        var el = document.createElement('div');
+        el.style.cssText = 'flex:1;min-width:300px;max-width:380px;background:#fff;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;';
+
+        /* Header */
+        var statusAll = roundBars.every(function(rb){ return maxDosage<=0 || rb.usagePerHa<=maxDosage; });
+        var anyOver   = roundBars.some(function(rb){  return maxDosage>0  && rb.usagePerHa>maxDosage; });
+        var hdrBg     = anyOver ? 'linear-gradient(135deg,#7F1D1D,#DC2626)' : 'linear-gradient(135deg,#1E3A5F,#1D4ED8)';
+        var linkedItemNames = ci.items ? ci.items.map(function(r){ return r.itemName; }).filter(Boolean) : (ci.itemName ? [ci.itemName] : []);
+        var subLabel  = linkedItemNames.length ? '&#128167; '+linkedItemNames.join(', ') : '';
+        var maxLabel  = maxDosage > 0 ? I18N[currentLang]['dash_lbl_max_dosage']+maxDosage.toFixed(2)+' '+ci.unit+'/Ha' : I18N[currentLang]['dash_no_dosage_limit'];
+        var statusPill= anyOver
+            ? '<span style="font-size:9px;font-weight:700;background:rgba(255,255,255,.2);color:#FEE2E2;padding:2px 8px;border-radius:99px;">'+I18N[currentLang]['dash_lbl_exceeded']+'</span>'
+            : maxDosage > 0
+                ? '<span style="font-size:9px;font-weight:700;background:rgba(255,255,255,.2);color:#D1FAE5;padding:2px 8px;border-radius:99px;">'+I18N[currentLang]['dash_lbl_within_limit']+'</span>'
+                : '';
+
+        var hdr = '<div style="background:'+hdrBg+';padding:12px 14px 10px;flex-shrink:0;">'
+            +'<div style="display:flex;justify-content:space-between;align-items:flex-start;">'
+                +'<div style="min-width:0;">'
+                    +'<div style="font-size:12.5px;font-weight:700;color:#fff;margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+ci.name+'</div>'
+                    +'<div style="font-size:10px;color:rgba(255,255,255,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+linkedItemNames.join(', ').replace(/"/g, '&quot;')+'">'+subLabel+'</div>'
+                +'</div>'
+                +statusPill
+            +'</div>'
+            +'<div style="font-size:9.5px;color:rgba(255,255,255,.65);margin-top:6px;">'+maxLabel+'</div>'
+            +'</div>';
+
+        /* Canvas — fixed-height scroll area so cards with many rounds
+         * stay the same overall card size as cards with few rounds; the
+         * chart itself grows tall enough inside that area for every bar
+         * to render at a comfortable height, with a scrollbar if needed. */
+        var FIXED_CHART_AREA_HEIGHT = 150;
+        var idealChartHeight = Math.max(roundBars.length * 28, 70);
+        var canvasId = 'chemTracker_'+cardIdx+'_'+ci.name.replace(/[^a-zA-Z0-9]/g, '_');
+        var body = '<div style="padding:12px 14px 14px;flex:1;overflow-y:auto;max-height:'+FIXED_CHART_AREA_HEIGHT+'px;">'
+            +'<canvas id="'+canvasId+'" height="'+idealChartHeight+'"></canvas>'
+            +'</div>';
+
+        el.innerHTML = hdr + body;
+        cardBox.appendChild(el);
+
+        /* Draw chart after DOM insertion */
+        (function(cdata, cid, barCols, ymax, md){
+            requestAnimationFrame(function(){
+                var mc = document.getElementById(cid);
+                if (!mc) return;
+
+                /* Plugin: red dashed vertical max dosage line */
+                var maxDosageLine = {
+                    id: 'maxDosageLine',
+                    afterDraw: function(chart) {
+                        if (md <= 0) return;
+                        var ctx   = chart.ctx;
+                        var xAxis = chart.scales.x;
+                        var yAxis = chart.scales.y;
+                        var xPos  = xAxis.getPixelForValue(md);
+                        if (xPos < xAxis.left || xPos > xAxis.right) return;
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.setLineDash([5, 4]);
+                        ctx.strokeStyle = '#EF4444';
+                        ctx.lineWidth   = 1.8;
+                        ctx.moveTo(xPos, yAxis.top);
+                        ctx.lineTo(xPos, yAxis.bottom);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.fillStyle    = '#EF4444';
+                        ctx.font         = 'bold 9px Inter,sans-serif';
+                        ctx.textAlign    = 'left';
+                        ctx.textBaseline = 'top';
+                        ctx.fillText(I18N[currentLang]['dash_lbl_max_chart'], xPos+3, yAxis.top+2);
+                        ctx.restore();
+                    }
+                };
+
+                /* Plugin: value labels on bars */
+                var barLabels = {
+                    id: 'barLabels',
+                    afterDatasetsDraw: function(chart) {
+                        var ctx  = chart.ctx;
+                        var meta = chart.getDatasetMeta(0);
+                        ctx.save();
+                        meta.data.forEach(function(bar, i) {
+                            var val = cdata[i].usagePerHa;
+                            if (val <= 0) return;
+                            ctx.font         = 'bold 9px Inter,sans-serif';
+                            ctx.fillStyle    = barCols[i] === '#EF4444' ? '#DC2626' : barCols[i] === '#F59E0B' ? '#B45309' : '#166534';
+                            ctx.textAlign    = 'left';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText(val.toFixed(2), bar.x + 4, bar.y);
+                        });
+                        ctx.restore();
+                    }
+                };
+
+                if (window._chemTrackerInstances[cid]){ window._chemTrackerInstances[cid].destroy(); }
+                window._chemTrackerInstances[cid] = new Chart(mc, {
+                    type: 'bar',
+                    plugins: [maxDosageLine, barLabels],
+                    data: {
+                        labels: cdata.map(function(rb){ return rb.roundName; }),
+                        datasets: [{
+                            data:            cdata.map(function(rb){ return rb.usagePerHa; }),
+                            backgroundColor: barCols,
+                            borderColor:     barCols,
+                            borderWidth:     1,
+                            borderRadius:    4,
+                            barPercentage:   0.6
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',          // horizontal bars
+                        responsive:          true,
+                        maintainAspectRatio: false,
+                        layout: { padding: { right: 50 } },   // room for value labels
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    title: function(it){ return it[0].label; },
+                                    label: function(ctx){
+                                        var val = ctx.parsed.x;
+                                        var lines = [I18N[currentLang]['dash_lbl_usage']+val.toFixed(2)+' '+ci.unit+'/Ha'];
+                                        if (md>0) lines.push(I18N[currentLang]['dash_lbl_max_short']+md.toFixed(2)+' '+ci.unit+'/Ha');
+                                        return lines;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                beginAtZero: true,
+                                max: ymax,
+                                grid: { color:'#F1F5F9' },
+                                ticks: { font:{size:9}, callback:function(v){ return v.toFixed(1); } }
+                            },
+                            y: {
+                                grid: { display:false },
+                                ticks: {
+                                    font:{size:9},
+                                    autoSkip: false,
+                                    crossAlign: 'far'
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        })(roundBars, canvasId, barColors, yMax, maxDosage);
+    });
+}
+
+/* -----------------------------------------------------------------
+   RAINFALL COMPARISON CHART — Dashboard card
+   Grouped bar chart: current year vs last year by month
+   ----------------------------------------------------------------- */
+let rainfallChartInstance = null;
+
+function renderRainfallChart() {
+    var yearsLbl = document.getElementById('rainfallChartYears');
+    var empty    = document.getElementById('rainfallChartEmpty');
+    var wrap     = document.getElementById('rainfallChartWrap');
+    var canvas   = document.getElementById('rainfallChartCanvas');
+    if (!empty || !wrap || !canvas) return;
+
+    if (rainfallChartInstance) { rainfallChartInstance.destroy(); rainfallChartInstance = null; }
+
+    var d = I18N[currentLang] || I18N['en'];
+    var monthsShort = d.months_short || ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    var now        = new Date();
+    var curYear    = now.getFullYear();
+    var lastYear   = curYear - 1;
+
+    var curData  = new Array(12).fill(0);
+    var lastData = new Array(12).fill(0);
+    var hasCurData = false, hasLastData = false;
+
+    rainfallTxns.forEach(function(t) {
+        if (!t.date || t.mm == null) return;
+        var yr  = parseInt(t.date.slice(0, 4), 10);
+        var mo  = parseInt(t.date.slice(5, 7), 10) - 1; // 0-based
+        var mm  = parseFloat(t.mm) || 0;
+        if (yr === curYear)  { curData[mo]  += mm; hasCurData  = true; }
+        if (yr === lastYear) { lastData[mo] += mm; hasLastData = true; }
+    });
+
+    if (!hasCurData && !hasLastData) {
+        empty.classList.remove('hidden');
+        wrap.style.display = 'none';
+        if (yearsLbl) yearsLbl.textContent = '';
+        return;
+    }
+    empty.classList.add('hidden');
+    wrap.style.display = '';
+
+    if (yearsLbl) yearsLbl.textContent = lastYear + ' vs ' + curYear;
+
+    var barValueLabels = {
+        id: 'rainfallBarLabels',
+        afterDatasetsDraw: function(chart) {
+            var ctx = chart.ctx;
+            chart.data.datasets.forEach(function(dataset, di) {
+                var meta = chart.getDatasetMeta(di);
+                ctx.save();
+                ctx.font = 'bold 8.5px Inter,sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                ctx.fillStyle = di === 0 ? '#475569' : '#0369A1';
+                meta.data.forEach(function(bar, i) {
+                    var val = dataset.data[i];
+                    if (!val || val <= 0) return;
+                    ctx.fillText(val % 1 === 0 ? val : val.toFixed(1), bar.x, bar.y - 2);
+                });
+                ctx.restore();
+            });
+        }
+    };
+
+    rainfallChartInstance = new Chart(canvas, {
+        type: 'bar',
+        plugins: [barValueLabels],
+        data: {
+            labels: monthsShort,
+            datasets: [
+                {
+                    label: String(lastYear),
+                    data: lastData,
+                    backgroundColor: 'rgba(148,163,184,0.75)',
+                    borderColor:     'rgba(100,116,139,0.9)',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                },
+                {
+                    label: String(curYear),
+                    data: curData,
+                    backgroundColor: 'rgba(56,189,248,0.8)',
+                    borderColor:     'rgba(2,132,199,0.9)',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { top: 16 } },
+            plugins: {
+                legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 14, padding: 10 } },
+                tooltip: {
+                    callbacks: {
+                        label: function(ctx) { return ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + ' mm'; }
+                    }
+                }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                y: {
+                    beginAtZero: true,
+                    ticks: { font: { size: 10 }, callback: function(v){ return v + ' mm'; } },
+                    grid: { color: 'rgba(0,0,0,0.06)' }
+                }
+            }
+        }
+    });
+}
+
+/* -----------------------------------------------------------------
+   DASHBOARD — SEEDLING PLANTING MIXED CHART (bar + line)
+   ----------------------------------------------------------------- */
+var seedlingPlantChartInstance = null;
+
+function renderSeedlingPlantingChart() {
+    var empty  = document.getElementById('seedlingPlantEmpty');
+    var wrap   = document.getElementById('seedlingPlantWrap');
+    var canvas = document.getElementById('seedlingPlantCanvas');
+    var yearSel = document.getElementById('seedlingPlantYear');
+    if (!empty || !wrap || !canvas || !yearSel) return;
+
+    if (seedlingPlantChartInstance) { seedlingPlantChartInstance.destroy(); seedlingPlantChartInstance = null; }
+
+    var d = I18N[currentLang] || I18N['en'];
+    var monthsShort = d.months_short || ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    // Collect all years from Oil Palm Seedling Out transactions
+    var seedlingIds = new Set(items.filter(function(i){ return i.category === 'Oil Palm Seedling'; }).map(function(i){ return String(i.id); }));
+    var plantTxns = transactions.filter(function(t){ return t.type === 'Out' && seedlingIds.has(String(t.itemId)) && t.date; });
+
+    var allYears = Array.from(new Set(plantTxns.map(function(t){ return t.date.slice(0,4); }))).sort();
+    var nowYear  = String(new Date().getFullYear());
+
+    // Populate year selector
+    var prevYear = yearSel.value;
+    yearSel.innerHTML = '';
+    if (allYears.length === 0) allYears = [nowYear];
+    if (!allYears.includes(nowYear)) allYears.push(nowYear);
+    allYears.sort().forEach(function(yr) {
+        var opt = document.createElement('option');
+        opt.value = yr; opt.textContent = yr;
+        if (yr === (prevYear || nowYear)) opt.selected = true;
+        yearSel.appendChild(opt);
+    });
+    var selYear = yearSel.value;
+
+    // Monthly totals for selected year
+    var monthly = new Array(12).fill(0);
+    plantTxns.forEach(function(t){
+        if (t.date.slice(0,4) !== selYear) return;
+        var mo = parseInt(t.date.slice(5,7), 10) - 1;
+        if (mo >= 0 && mo < 12) monthly[mo] += parseFloat(t.qty) || 0;
+    });
+
+    var hasData = monthly.some(function(v){ return v > 0; });
+    if (!hasData) {
+        empty.classList.remove('hidden');
+        wrap.style.display = 'none';
+        return;
+    }
+    empty.classList.add('hidden');
+    wrap.style.display = '';
+
+    // Cumulative
+    var cumulative = [];
+    var runSum = 0;
+    monthly.forEach(function(v){ runSum += v; cumulative.push(runSum || null); });
+
+    // Replace trailing nulls (months with no data yet) so line doesn't extend flat
+    for (var i = 11; i >= 0; i--) {
+        if (monthly[i] > 0) break;
+        cumulative[i] = null;
+    }
+
+    // Data-label plugin for both bar and line
+    var mixedLabelPlugin = {
+        id: 'seedlingPlantLabels',
+        afterDatasetsDraw: function(chart) {
+            var ctx = chart.ctx;
+            chart.data.datasets.forEach(function(dataset, di) {
+                var meta = chart.getDatasetMeta(di);
+                if (meta.hidden) return;
+                ctx.save();
+                ctx.font = 'bold 10px Inter,sans-serif';
+                ctx.textAlign = 'center';
+                if (di === 0) {
+                    // Bar labels — above each bar, gold text
+                    ctx.fillStyle = '#92400E';
+                    ctx.textBaseline = 'bottom';
+                    meta.data.forEach(function(bar, i) {
+                        var val = dataset.data[i];
+                        if (!val || val <= 0) return;
+                        ctx.fillText(Math.round(val), bar.x, bar.y - 3);
+                    });
+                } else {
+                    // Line labels — above each point, blue text
+                    ctx.fillStyle = '#1D4ED8';
+                    ctx.textBaseline = 'bottom';
+                    meta.data.forEach(function(pt, i) {
+                        var val = dataset.data[i];
+                        if (val == null || val <= 0) return;
+                        ctx.fillText(Math.round(val), pt.x, pt.y - 7);
+                    });
+                }
+                ctx.restore();
+            });
+        }
+    };
+
+    var labelMonthly    = d.dash_seedling_monthly    || 'Monthly';
+    var labelCumulative = d.dash_seedling_cumulative || 'Cumulative';
+
+    seedlingPlantChartInstance = new Chart(canvas, {
+        type: 'bar',
+        plugins: [mixedLabelPlugin],
+        data: {
+            labels: monthsShort,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: labelMonthly,
+                    data: monthly,
+                    backgroundColor: 'rgba(234,179,8,0.75)',
+                    borderColor: 'rgba(161,120,0,0.9)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    order: 2,
+                },
+                {
+                    type: 'line',
+                    label: labelCumulative,
+                    data: cumulative,
+                    borderColor: '#2563EB',
+                    backgroundColor: 'rgba(37,99,235,0.08)',
+                    borderWidth: 2.5,
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                    pointBackgroundColor: '#2563EB',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    tension: 0.3,
+                    fill: false,
+                    spanGaps: false,
+                    order: 1,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { top: 24 } },
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { font: { size: 11 }, boxWidth: 14, padding: 14,
+                        generateLabels: function(chart) {
+                            return chart.data.datasets.map(function(ds, i) {
+                                var isLine = ds.type === 'line';
+                                return {
+                                    text: ds.label,
+                                    fillStyle:   isLine ? ds.borderColor : ds.backgroundColor,
+                                    strokeStyle: isLine ? ds.borderColor : ds.borderColor,
+                                    lineWidth:   isLine ? 2.5 : 0,
+                                    hidden: chart.getDatasetMeta(i).hidden,
+                                    datasetIndex: i,
+                                    pointStyle: isLine ? 'circle' : 'rect',
+                                };
+                            });
+                        }
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(ctx) {
+                            if (ctx.parsed.y == null) return null;
+                            return ctx.dataset.label + ': ' + Math.round(ctx.parsed.y);
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                y: {
+                    beginAtZero: true,
+                    ticks: { font: { size: 10 }, stepSize: 1,
+                        callback: function(v){ return Number.isInteger(v) ? v : ''; }
+                    },
+                    grid: { color: 'rgba(0,0,0,0.06)' },
+                    title: { display: true, text: d.dash_seedling_yaxis || 'Seedlings', font: { size: 10 }, color: '#6B7280' }
+                }
+            }
+        }
+    });
+}
+
+/* -----------------------------------------------------------------
+   DASHBOARD PRINT
+   ----------------------------------------------------------------- */
+function printDashboard() {
+    // Give charts a moment to finish rendering before printing
+    setTimeout(function() { window.print(); }, 150);
+}
+
+/* -----------------------------------------------------------------
+   DASHBOARD — EMAIL FUNCTION
+   ----------------------------------------------------------------- */
+function openEmailDashModal() {
+    var modal = document.getElementById('dashEmailModal');
+    modal.style.display = 'flex';
+    document.getElementById('dashEmailMsg').value = '';
+    // Load managers from port_users (hq_user + superadmin roles)
+    var list = document.getElementById('dashEmailRecipientList');
+    list.innerHTML = '<p style="color:#9CA3AF;font-size:13px;">Loading managers…</p>';
+    supabaseClient.from('port_users').select('name,email,role').in('role', ['superadmin','hq_user'])
+        .then(function(res) {
+            var users = (res.data || []);
+            if (users.length === 0) {
+                list.innerHTML = '<p style="color:#9CA3AF;font-size:13px;">No managers found in the system.</p>';
+                return;
+            }
+            list.innerHTML = users.map(function(u) {
+                var roleLabel = u.role === 'superadmin' ? 'Super Admin' : 'HQ User';
+                return '<label style="display:flex;align-items:center;gap:9px;cursor:pointer;padding:4px 2px;">'
+                    + '<input type="checkbox" class="dash-email-chk" value="' + u.email + '" checked '
+                    + 'style="width:15px;height:15px;accent-color:#2563EB;cursor:pointer;">'
+                    + '<span style="font-size:13px;font-weight:600;color:#1F2937;">' + (u.name || u.email) + '</span>'
+                    + '<span style="font-size:11px;color:#6B7280;margin-left:auto;">' + roleLabel + '</span>'
+                    + '</label>';
+            }).join('');
+        }).catch(function() {
+            list.innerHTML = '<p style="color:#EF4444;font-size:13px;">Failed to load managers.</p>';
+        });
+}
+
+function closeEmailDashModal() {
+    document.getElementById('dashEmailModal').style.display = 'none';
+}
+
+function sendDashboardEmail() {
+    var checked = Array.from(document.querySelectorAll('.dash-email-chk:checked')).map(function(c) { return c.value; });
+    if (checked.length === 0) { alert('Please select at least one recipient.'); return; }
+    var msg   = document.getElementById('dashEmailMsg').value.trim();
+    var sess  = loadSession();
+    var estate = (sess && sess.estate) ? sess.estate : 'Plantation';
+    var today = new Date().toLocaleDateString('en-MY', { day:'2-digit', month:'short', year:'numeric' });
+    var appUrl = window.location.href.split('?')[0];
+    var subject = encodeURIComponent('Dashboard Report — ' + estate + ' (' + today + ')');
+    var body = 'Dear Manager,\n\n' + (msg ? msg + '\n\n' : '')
+        + 'Please find the latest Dashboard for ' + estate + ' as at ' + today + '.\n\n'
+        + 'View dashboard: ' + appUrl + '\n\n'
+        + 'This email was sent via the Plantation Stock Management System.';
+    window.location.href = 'mailto:' + checked.join(',') + '?subject=' + subject + '&body=' + encodeURIComponent(body);
+    closeEmailDashModal();
+}
+
+/* -----------------------------------------------------------------
+   DASHBOARD — COMMENTS PANEL
+   ----------------------------------------------------------------- */
+var _dashCommentsOpen = false;
+
+function toggleDashComments() {
+    _dashCommentsOpen = !_dashCommentsOpen;
+    var panel = document.getElementById('dashCommentPanel');
+    var btn   = document.getElementById('dashCommentBtn');
+    panel.style.display = _dashCommentsOpen ? 'block' : 'none';
+    if (btn) {
+        btn.style.background = _dashCommentsOpen
+            ? 'linear-gradient(135deg,#5B21B6,#7C3AED)'
+            : 'linear-gradient(135deg,#7C3AED,#9333EA)';
+    }
+    if (_dashCommentsOpen) loadDashComments();
+}
+
+async function loadDashComments() {
+    var sess   = loadSession();
+    var estate = (sess && sess.estate) ? sess.estate : '';
+    var list   = document.getElementById('dashCommentList');
+    list.innerHTML = '<p style="text-align:center;color:#9CA3AF;font-size:13px;padding:20px 0;">Loading…</p>';
+    try {
+        var res = await supabaseClient.from('port_dashboard_comments')
+            .select('*').eq('estate', estate).order('created_at', { ascending: false });
+        if (res.error) throw res.error;
+        renderDashComments(res.data || []);
+    } catch(e) {
+        list.innerHTML = '<p style="text-align:center;color:#EF4444;font-size:13px;padding:16px 0;">Failed to load comments.</p>';
+    }
+}
+
+function renderDashComments(comments) {
+    var empty = document.getElementById('dashCommentEmpty');
+    var count = document.getElementById('dashCommentCount');
+    var list  = document.getElementById('dashCommentList');
+    if (count) count.textContent = comments.length > 0 ? comments.length : '';
+    if (comments.length === 0) {
+        list.innerHTML = '';
+        if (empty) { empty.style.display = 'block'; list.appendChild(empty); }
+        return;
+    }
+    if (empty) empty.style.display = 'none';
+    var roleBadge = { superadmin: '#7C3AED', hq_user: '#2563EB', estate_user: '#059669' };
+    list.innerHTML = comments.map(function(c) {
+        var dt   = new Date(c.created_at);
+        var dtStr = dt.toLocaleDateString('en-MY', { day:'2-digit', month:'short', year:'numeric' })
+                  + ' ' + dt.toLocaleTimeString('en-MY', { hour:'2-digit', minute:'2-digit' });
+        var color = roleBadge[c.author_role] || '#6B7280';
+        var roleLabel = c.author_role === 'superadmin' ? 'Super Admin'
+                      : c.author_role === 'hq_user'    ? 'HQ User'
+                      : 'Estate User';
+        var sess = loadSession();
+        var canDelete = sess && (sess.role === 'superadmin' || sess.email === c.author_name);
+        return '<div style="background:#F9F5FF;border:1px solid #EDE9FE;border-radius:10px;padding:10px 12px;">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;">'
+            + '<div style="display:flex;align-items:center;gap:6px;min-width:0;">'
+            + '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
+            + '<span style="font-size:12.5px;font-weight:700;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + String(c.author_name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</span>'
+            + '<span style="font-size:10.5px;padding:1px 7px;border-radius:99px;background:' + color + '22;color:' + color + ';font-weight:700;white-space:nowrap;">' + roleLabel + '</span>'
+            + '</div>'
+            + (canDelete ? '<button onclick="deleteDashComment(\'' + Number(c.id) + '\')" style="background:none;border:none;cursor:pointer;color:#9CA3AF;font-size:13px;flex-shrink:0;padding:0 2px;" title="Delete">✕</button>' : '')
+            + '</div>'
+            + '<p style="margin:0 0 5px;font-size:13px;color:#374151;line-height:1.5;white-space:pre-wrap;">' + c.comment.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</p>'
+            + '<p style="margin:0;font-size:10.5px;color:#9CA3AF;">' + dtStr + '</p>'
+            + '</div>';
+    }).join('');
+}
+
+async function submitDashComment() {
+    var input = document.getElementById('dashCommentInput');
+    var text  = input.value.trim();
+    if (!text) { input.focus(); return; }
+    var sess  = loadSession();
+    var row   = {
+        estate:      (sess && sess.estate)     ? sess.estate     : '',
+        company_id:  (sess && sess.company_id) ? sess.company_id : null,
+        author_name: (sess && sess.name)       ? sess.name       : 'Manager',
+        author_role: (sess && sess.role)       ? sess.role       : 'hq_user',
+        comment:     text,
+    };
+    var btn = input.nextElementSibling;
+    if (btn) { btn.disabled = true; btn.textContent = 'Posting…'; }
+    try {
+        var res = await supabaseClient.from('port_dashboard_comments').insert(row);
+        if (res.error) throw res.error;
+        input.value = '';
+        await loadDashComments();
+    } catch(e) {
+        alert('Failed to post comment. Please try again.');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span data-i18n="dash_comment_submit">Post Comment</span>'; setLang(currentLang); }
+    }
+}
+
+async function deleteDashComment(id) {
+    if (!confirm('Delete this comment?')) return;
+    try {
+        var res = await supabaseClient.from('port_dashboard_comments').delete().eq('id', id);
+        if (res.error) throw res.error;
+        await loadDashComments();
+    } catch(e) {
+        alert('Failed to delete comment.');
+    }
+}
+
+/* -----------------------------------------------------------------
+   LIVE STOCK CHART - horizontal bar chart on the Dashboard
+   Uses Chart.js. Re-rendered on every refreshAll().
+   ----------------------------------------------------------------- */
+/* -----------------------------------------------------------------
+   LIVE STOCK CHARTS - one horizontal bar chart per category
+   Uses Chart.js. All three are re-rendered on every refreshAll().
+   ----------------------------------------------------------------- */
+
+// One Chart.js instance per category — destroyed & rebuilt on each refresh
+const stockChartInstances = { Fertilizer: null, Chemical: null, 'Oil Palm Seedling': null };
+
+/**
+ * Build or rebuild one horizontal bar chart for the given category.
+ * @param {string} category  - 'Fertilizer' | 'Chemical' | 'Oil Palm Seedling'
+ * @param {string} canvasId  - id of the <canvas> element
+ * @param {string} wrapId    - id of the wrapping <div>
+ * @param {string} emptyId   - id of the empty-state <p>
+ * @param {string} barColour - default bar hex colour
+ */
+function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, fromDate, toDate, axisLabel) {
+    const canvas   = document.getElementById(canvasId);
+    const wrap     = document.getElementById(wrapId);
+    const emptyMsg = document.getElementById(emptyId);
+
+    const filtered = items
+        .filter(it => it.category === category)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (stockChartInstances[category]) {
+        stockChartInstances[category].destroy();
+        stockChartInstances[category] = null;
+    }
+
+    if (filtered.length === 0) {
+        emptyMsg.classList.remove('hidden');
+        wrap.style.display = 'none';
+        return;
+    }
+    emptyMsg.classList.add('hidden');
+    wrap.style.display = 'block';
+
+    const LOW_STOCK_COLOUR = '#dc2626';
+    const THRESH_COLOUR    = '#f59e0b';
+
+    const labels     = [];
+    const values     = [];
+    const colours    = [];
+    const thresholds = [];
+
+    // Wrap a name into lines of at most `maxW` chars, splitting on word boundaries
+    function wrapName(name, maxW) {
+        if (name.length <= maxW) return name;
+        const words = name.split(/\s+/);
+        const lines = [];
+        let cur = '';
+        words.forEach(w => {
+            if (!cur) { cur = w; }
+            else if ((cur + ' ' + w).length <= maxW) { cur += ' ' + w; }
+            else { lines.push(cur); cur = w; }
+        });
+        if (cur) lines.push(cur);
+        return lines.length > 1 ? lines : name;
+    }
+
+    filtered.forEach(it => {
+        const raw         = (fromDate || toDate) ? calcOnHandFiltered(it.id, fromDate, toDate) : calcOnHand(it.id);
+        const onHandBase  = Math.max(0, raw);
+        const factor      = parseFloat(it.qtyPerUnit) || 0;
+        const pkgUnit     = it.packageUnit || '';
+        const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
+        // Convert to package unit for display; keep base for threshold comparison
+        const onHand      = (pkgUnit && factor > 0)
+            ? parseFloat((onHandBase / factor).toFixed(2))
+            : parseFloat(onHandBase.toFixed(2));
+        // Threshold is stored in base unit — convert for display
+        const threshBase  = category === 'Chemical' ? (it.threshold || 0) : 0;
+        const threshDisp  = (pkgUnit && factor > 0 && threshBase > 0)
+            ? parseFloat((threshBase / factor).toFixed(2))
+            : threshBase;
+        const isLow       = category === 'Chemical' && onHandBase <= threshBase;
+
+        labels.push(wrapName(it.name, 14));
+        values.push(onHand);
+        colours.push(isLow ? LOW_STOCK_COLOUR : barColour);
+        thresholds.push(threshDisp);
+    });
+
+    // Fixed height; width fills the card naturally
+    canvas.style.height = '300px';
+
+    // ── Inline plugin: value labels above each bar ───────────────────
+    const valueLabelPlugin = {
+        id: 'valueLabels_' + canvasId,
+        afterDatasetsDraw(chart) {
+            const ctx = chart.ctx;
+            const meta = chart.getDatasetMeta(0);
+            meta.data.forEach((bar, idx) => {
+                const value = values[idx];
+                if (!value && value !== 0) return;
+                ctx.save();
+                ctx.fillStyle    = '#374151';
+                ctx.font         = 'bold 10px "Segoe UI", sans-serif';
+                ctx.textAlign    = 'center';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(parseFloat(value) % 1 === 0 ? value : parseFloat(value).toFixed(2), bar.x, bar.y - 2);
+                ctx.restore();
+            });
+        }
+    };
+
+    // ── Inline plugin: horizontal threshold line per bar (Chemical) ──
+    const thresholdLinePlugin = {
+        id: 'threshLines_' + canvasId,
+        afterDatasetsDraw(chart) {
+            if (category !== 'Chemical') return;
+            const ctx    = chart.ctx;
+            const yScale = chart.scales.y;
+            const meta   = chart.getDatasetMeta(0);
+            thresholds.forEach((thresh, idx) => {
+                if (!thresh || thresh <= 0) return;
+                const bar    = meta.data[idx];
+                if (!bar) return;
+                const yPos   = yScale.getPixelForValue(thresh);
+                const half   = (bar.width || 20) / 2;
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(bar.x - half, yPos);
+                ctx.lineTo(bar.x + half, yPos);
+                ctx.strokeStyle = THRESH_COLOUR;
+                ctx.lineWidth   = 2;
+                ctx.setLineDash([4, 2]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle    = THRESH_COLOUR;
+                ctx.font         = 'bold 8.5px "Segoe UI", sans-serif';
+                ctx.textAlign    = 'center';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(thresh, bar.x, yPos - 1);
+                ctx.restore();
+            });
+        }
+    };
+
+    const datasets = [
+        {
+            label: currentLang === 'ms' ? 'Stok Semasa' : 'On Hand',
+            data: values,
+            backgroundColor: colours,
+            borderColor: colours,
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 52,
+        }
+    ];
+
+    stockChartInstances[category] = new Chart(canvas, {
+        type: 'bar',
+        data: { labels, datasets },
+        plugins: [valueLabelPlugin, thresholdLinePlugin],
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { top: 18 } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label(ctx) {
+                            const it       = filtered[ctx.dataIndex];
+                            const factor   = parseFloat(it.qtyPerUnit) || 0;
+                            const pkgUnit  = it.packageUnit || '';
+                            const dispUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
+                            const lines = [
+                                (currentLang === 'ms' ? 'Stok Semasa: ' : 'On Hand: ') + parseFloat(ctx.raw).toFixed(2) + ' ' + dispUnit,
+                            ];
+                            if (category === 'Chemical') {
+                                const onHandBase = calcOnHand(it.id);
+                                const threshBase = it.threshold || 0;
+                                const threshDisp = (pkgUnit && factor > 0 && threshBase > 0)
+                                    ? (threshBase / factor).toFixed(2) + ' ' + pkgUnit
+                                    : threshBase + ' ' + (it.baseUnit || it.unit);
+                                const isLow = onHandBase <= threshBase;
+                                lines.push((currentLang === 'ms' ? 'Had Minimum: ' : 'Min Threshold: ') + threshDisp);
+                                lines.push(isLow
+                                    ? (currentLang === 'ms' ? '⚠️ Stok Rendah' : '⚠️ Low Stock')
+                                    : '✅ OK');
+                            }
+                            return lines;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: {
+                        color: '#374151',
+                        font: { size: 10 },
+                        maxRotation: 0,
+                        minRotation: 0,
+                        autoSkip: false,
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(0,0,0,0.06)' },
+                    ticks: { color: '#374151', font: { size: 10 } },
+                    title: {
+                        display: true,
+                        text: axisLabel || (currentLang === 'ms' ? 'Kuantiti' : 'Quantity'),
+                        color: '#64748B',
+                        font: { size: 10, weight: 'bold' }
+                    }
+                }
+            }
+        }
+    });
+}
+
+/** Called when dashboard date filter changes — refreshes charts and all three trackers. */
+function renderDashboardFilters() {
+    renderLiveStockChart();
+    renderManuringPctChart();
+    renderMaintPctTracker();
+    renderChemUsageTracker();
+    renderRainfallChart();
+    renderSeedlingPlantingChart();
+}
+
+/** Open the native date picker for an input by id — works on desktop and iOS. */
+function openDatePicker(id) {
+    var inp = document.getElementById(id);
+    if (!inp) return;
+    try { inp.showPicker(); } catch(e) { inp.focus(); inp.click(); }
+}
+
+function _datePlaceholder() {
+    return currentLang === 'ms' ? 'Pilih tarikh' : 'Select date';
+}
+
+/** Updates the visible date label in the As at Date picker card. */
+function updateDashDateDisplay() {
+    var val = (document.getElementById('dashAsAt') || {}).value || '';
+    var el  = document.getElementById('dashAsAtDisplay');
+    if (!el) return;
+    if (val) {
+        el.textContent = new Date(val + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    } else {
+        var today = new Date();
+        var todayLabel = currentLang === 'ms' ? 'Hari Ini' : 'Today';
+        el.textContent = todayLabel + ' (' + today.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) + ')';
+    }
+}
+
+function clearDashFilter() {
+    var inp = document.getElementById('dashAsAt');
+    if (inp) inp.value = '';
+    updateDashDateDisplay();
+    renderDashboardFilters();
+}
+
+/** Generic: update the visible date label for any card-style date picker by input id. */
+function updateDateDisplay(id) {
+    var val = (document.getElementById(id) || {}).value || '';
+    var el  = document.getElementById(id + 'Display');
+    if (!el) return;
+    el.textContent = val
+        ? new Date(val + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+        : _datePlaceholder();
+}
+
+/** Refresh all card-style date picker display spans after a language switch. */
+function refreshAllDateDisplays() {
+    updateDashDateDisplay();
+    ['filterFrom','filterTo','ledgerFrom','ledgerTo'].forEach(updateDateDisplay);
+}
+
+/** Returns the effective "as at" date for the dashboard — selected date or today. */
+function getDashAsAt() {
+    const sel = (document.getElementById('dashAsAt') || {}).value || '';
+    return sel || new Date().toISOString().slice(0, 10);
+}
+
+/** Re-renders all three category charts. Called from refreshAll(). */
+function renderLiveStockChart() {
+    const asAt   = getDashAsAt();
+    const noteEl = document.getElementById('dashFilterNote');
+    if (noteEl) noteEl.classList.add('hidden');
+    buildCategoryChart('Fertilizer',        'chartFertilizer', 'chartFertilizerWrap', 'chartFertilizerEmpty', '#16a34a', null, asAt, 'Bags');
+    buildCategoryChart('Chemical',          'chartChemical',   'chartChemicalWrap',   'chartChemicalEmpty',   '#2563eb', null, asAt, 'Jar/Can');
+    buildCategoryChart('Oil Palm Seedling', 'chartSeedling',   'chartSeedlingWrap',   'chartSeedlingEmpty',   '#db2777', null, asAt);
+
+    // Populate "As at" date footer on each card
+    const asAtLabel = (currentLang === 'ms' ? 'Stok setakat: ' : 'Balance as at: ')
+        + new Date(asAt + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    ['chartFertilizerAsAt', 'chartChemicalAsAt', 'chartSeedlingAsAt'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = asAtLabel;
+    });
+}
+
+/* -----------------------------------------------------------------
+   MASTER REFRESH - re-renders everything dynamically
+   Called after any create/update/delete or page change.
+   ----------------------------------------------------------------- */
+function refreshAll() {
+    populateItemDropdowns();
+    populateLocationDropdowns();
+    if (typeof refreshTxnRowLocations === 'function') refreshTxnRowLocations();
+    renderItemsTable();
+    renderLocationGrid();
+    renderMrBlocksGrid();
+    renderFmBlocksGrid();
+    renderLiveStock();
+    updateDashDateDisplay();
+    renderLiveStockChart();
+    renderSummary();
+    renderLedger();
+    renderDashboard();
+    renderManuringRounds();
+    renderManuringHistory();
+    renderRoundProgress();
+    renderFieldMaintRounds();
+    renderMaintProgressDropdowns(); // populate mpRound, mpBlock, ciItem
+    renderCiTable();
+    renderMaintProgressTables();    // all 4 progress/usage tables
+    updateManuringVisibility();
+    if (typeof renderFertRecord === 'function') renderFertRecord();
+    if (typeof renderChemRecord === 'function') renderChemRecord();
+    if (typeof renderPlantRecord === 'function') renderPlantRecord();
+    if (typeof renderRainfallTxns === 'function') renderRainfallTxns();
+    if (typeof renderRainfallReport === 'function') renderRainfallReport();
+    if (typeof renderRainfallSummary === 'function') renderRainfallSummary();
+    if (typeof renderToolsTxns === 'function') renderToolsTxns();
+    if (typeof renderToolsStockSummary === 'function') renderToolsStockSummary();
+    if (typeof renderToolsRecord === 'function') renderToolsRecord();
+}
+
+/* -----------------------------------------------------------------
+   UNIT CONVERSION HELPERS
+   All stored qty values are in base unit.
+   convertToBase converts package qty → base qty using item.qtyPerUnit.
+   ----------------------------------------------------------------- */
+
+/**
+ * Convert a quantity from a given unit type to the item's base unit.
+ * @param {number} qty       - quantity entered by user
+ * @param {string} unitType  - 'base' or 'package'
+ * @param {object} item      - item object with qtyPerUnit, baseUnit, packageUnit
+ * @returns {number}         - quantity in base unit
+ */
+function convertToBase(qty, unitType, item) {
+    if (unitType === 'package') {
+        const factor = parseFloat(item.qtyPerUnit) || 1;
+        return qty * factor;
+    }
+    return qty; // already base unit
+}
+
+/**
+ * Convert base unit qty back to package qty for display purposes.
+ */
+function convertFromBase(baseQty, item) {
+    const factor = parseFloat(item.qtyPerUnit) || 1;
+    return factor > 0 ? baseQty / factor : baseQty;
+}
+
+/**
+ * Convert a chemical-usage quantity (recorded in the linked Item's stock
+ * base unit, e.g. "ml" or "g") into the unit the Chemical Ingredient setup
+ * wants to report dosage in (ci.unit, e.g. "litre" or "kg").
+ *
+ * Handles same-family conversions automatically (volume↔volume: ml↔litre,
+ * mass↔mass: g↔kg) using straightforward unit math — these are always
+ * safe and exact. Converting BETWEEN families (mass → volume, e.g. a
+ * chemical stocked in grams but reported in Litre/Ha) is not a pure unit
+ * conversion — it requires the chemical's density (how much a litre of it
+ * weighs), since "grams" and "litres" measure different physical things.
+ * If the ingredient has a density set (ci.density, in kg per Litre), that
+ * figure is used; otherwise the quantity is returned unconverted (no
+ * guessed number) so the result doesn't silently look right when the
+ * units don't actually match.
+ *
+ * @param {number} qty      - quantity recorded on transactions (item's base unit)
+ * @param {string} fromUnit - the linked item's base unit (free text, e.g. "ml", "Litre", "g", "Kg")
+ * @param {object} ci       - the chemical ingredient record (uses ci.unit, ci.density)
+ * @returns {number}        - quantity expressed in ci.unit, when convertible
+ */
+function convertChemQtyToCiUnit(qty, fromUnit, ci) {
+    const toUnit = (ci && ci.unit) || '';
+    const norm = (u) => String(u || '').trim().toLowerCase();
+    const from = norm(fromUnit);
+    const to   = norm(toUnit);
+
+    // Classify a free-text unit string into a known unit, or null if unrecognised
+    function classify(u) {
+        if (['ml', 'milliliter', 'millilitre', 'mls'].includes(u)) return 'ml';
+        if (['l', 'litre', 'liter', 'litres', 'liters'].includes(u)) return 'litre';
+        if (['g', 'gram', 'grams', 'gm'].includes(u)) return 'gram';
+        if (['kg', 'kilogram', 'kilograms'].includes(u)) return 'kg';
+        return null;
+    }
+
+    const fromKind = classify(from);
+    const toKind   = classify(to);
+
+    if (from === to || !fromKind || !toKind) return qty; // same unit, or nothing to convert
+
+    // Same-family conversions — exact, no extra info needed
+    if (fromKind === 'ml'  && toKind === 'litre') return qty / 1000;
+    if (fromKind === 'litre' && toKind === 'ml')  return qty * 1000;
+    if (fromKind === 'gram'  && toKind === 'kg')  return qty / 1000;
+    if (fromKind === 'kg'    && toKind === 'gram') return qty * 1000;
+
+    // Cross-family (mass ↔ volume) — only possible with a known density.
+    // Density is stored on the ingredient as kg per Litre (kg/L), the
+    // same way it would appear on a product safety sheet.
+    const density = parseFloat(ci && ci.density) || 0;
+    if (density > 0) {
+        // Normalise qty to kg (mass) or litre (volume) first
+        let qtyInKg = null, qtyInLitre = null;
+        if (fromKind === 'gram') qtyInKg = qty / 1000;
+        if (fromKind === 'kg')   qtyInKg = qty;
+        if (fromKind === 'ml')   qtyInLitre = qty / 1000;
+        if (fromKind === 'litre') qtyInLitre = qty;
+
+        if (qtyInKg !== null && (toKind === 'litre' || toKind === 'ml')) {
+            const litres = qtyInKg / density;           // L = kg ÷ (kg/L)
+            return toKind === 'litre' ? litres : litres * 1000;
+        }
+        if (qtyInLitre !== null && (toKind === 'kg' || toKind === 'gram')) {
+            const kg = qtyInLitre * density;             // kg = L × (kg/L)
+            return toKind === 'kg' ? kg : kg * 1000;
+        }
+    }
+
+    // No safe conversion available (different families, no density set) —
+    // return the raw quantity rather than guess, so the figure is at least
+    // visibly traceable back to the recorded stock unit.
+    return qty;
+}
+
+/**
+ * Group chemIngredients records by Ingredient Name. The same active
+ * ingredient (e.g. "Glyphosate") can be sold under more than one
+ * commercial chemical item, so each may be registered as a separate
+ * row in Chemical Ingredient Setup, all sharing the same Ingredient
+ * Name. Usage tables and the dashboard tracker should report ONE
+ * combined figure per ingredient name — summing the quantity used
+ * across every linked chemical item — rather than one row per item.
+ *
+ * The earliest-created row for a given name (lowest id) is treated as
+ * authoritative for the reporting Unit, Max Dosage and Density, since
+ * the dosage limit belongs to the active ingredient, not to any one
+ * product. Every linked chemical item's quantities are converted from
+ * its OWN item's stock unit before being summed, so it's safe even if
+ * different products use different stock units (e.g. one in ml, one
+ * already in litre).
+ *
+ * @returns {Array<{name, unit, maxDosage, density, items: Array<ci>}>}
+ */
+function groupChemIngredientsByName() {
+    const groups = {};
+    chemIngredients.forEach(ci => {
+        const key = String(ci.name || '').trim().toLowerCase();
+        if (!key) return;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(ci);
+    });
+    return Object.values(groups).map(rows => {
+        // Earliest-created row (lowest id) defines the group's reporting unit/dosage/density
+        const primary = rows.slice().sort((a, b) => (a.id || 0) - (b.id || 0))[0];
+        return {
+            name:      primary.name,
+            unit:      primary.unit,
+            maxDosage: primary.maxDosage,
+            density:   primary.density,
+            items:     rows, // every linked chemical item record sharing this name
+        };
+    });
+}
+
+/** Update the unit selector options and conversion hint for the single-row Qty field */
+function updateTxnQtyLabel() {
+    const itemId    = document.getElementById('txnItem').value;
+    const item      = items.find(i => String(i.id) === String(itemId));
+    const unitInput = document.getElementById('txnQtyUnit');   // hidden input
+    const unitLabel = document.getElementById('txnQtyUnitLabel'); // static span
+    const hintEl    = document.getElementById('txnQtyUnitHint');
+
+    if (!item) {
+        if (unitInput) unitInput.value = 'base';
+        if (unitLabel) unitLabel.textContent = '—';
+        if (hintEl)    hintEl.textContent = '';
+        return;
+    }
+
+    const baseUnit  = item.baseUnit || item.unit || '';
+    const pkgUnit   = item.packageUnit || '';
+
+    // Determine unit type from item's defaultQtyUnit setting (same for all txn types)
+    const defUnit  = (pkgUnit && item.defaultQtyUnit === 'package') ? 'package' : 'base';
+    const labelTxt = defUnit === 'package' ? pkgUnit : baseUnit;
+
+    if (unitInput) unitInput.value = defUnit;
+    if (unitLabel) unitLabel.textContent = labelTxt;
+    if (hintEl)    hintEl.textContent = pkgUnit ? `(${baseUnit} or ${pkgUnit})` : `(${baseUnit})`;
+
+    updateTxnQtyConversion();
+}
+
+/** Show live conversion hint beneath the Qty input */
+function updateTxnQtyConversion() {
+    const itemId   = document.getElementById('txnItem').value;
+    const item     = items.find(i => String(i.id) === String(itemId));
+    const convEl   = document.getElementById('txnQtyConversion');
+    if (!convEl) return;
+
+    if (!item || !item.packageUnit || !item.qtyPerUnit) {
+        convEl.classList.add('hidden');
+        return;
+    }
+
+    const rawQty   = parseFloat(document.getElementById('txnQty').value) || 0;
+    const unitInput = document.getElementById('txnQtyUnit'); // now a hidden input
+    const unitType  = unitInput ? unitInput.value : 'base';
+
+    if (rawQty <= 0) { convEl.classList.add('hidden'); return; }
+
+    const baseUnit    = item.baseUnit || item.unit;
+    const packageUnit = item.packageUnit;
+    const factor      = parseFloat(item.qtyPerUnit) || 1;
+
+    if (unitType === 'package') {
+        const baseQty = rawQty * factor;
+        convEl.textContent = `= ${baseQty.toFixed(2)} ${baseUnit} (${rawQty} ${packageUnit} × ${factor} ${baseUnit}/${packageUnit})`;
+    } else {
+        const pkgQty = factor > 0 ? rawQty / factor : 0;
+        convEl.textContent = `= ${pkgQty.toFixed(2)} ${packageUnit}`;
+    }
+    convEl.classList.remove('hidden');
+}
+
+/** Show live conversion hint inside the qty cell of a multi-row breakdown row */
+function updateRowConversion(qtyInput) {
+    const row    = qtyInput.closest('.txn-row-card') || qtyInput.closest('tr');
+    if (!row) return;
+    const convEl = row.querySelector('.txn-row-conv');
+    if (!convEl) return;
+
+    const itemId = document.getElementById('txnItem').value;
+    const item   = items.find(i => String(i.id) === String(itemId));
+
+    // No conversion needed if no package unit or no factor defined
+    if (!item || !item.packageUnit || !item.qtyPerUnit) {
+        convEl.textContent = '';
+        convEl.style.display = 'none';
+        return;
+    }
+
+    const rawQty   = parseFloat(qtyInput.value) || 0;
+    if (rawQty <= 0) { convEl.textContent = ''; convEl.style.display = 'none'; return; }
+
+    const unitEl   = row.querySelector('.txn-row-unit');
+    const unitType = unitEl ? unitEl.value : 'base';
+    const factor   = parseFloat(item.qtyPerUnit) || 1;
+    const baseUnit = item.baseUnit || item.unit;
+    const pkgUnit  = item.packageUnit;
+
+    if (unitType === 'package') {
+        // User entered packages → show equivalent in base unit
+        const baseQty = rawQty * factor;
+        convEl.textContent = `= ${baseQty.toFixed(2)} ${baseUnit}`;
+    } else {
+        // User entered base unit → show equivalent in package unit
+        const pkgQty = factor > 0 ? rawQty / factor : 0;
+        convEl.textContent = `= ${pkgQty.toFixed(2)} ${pkgUnit}`;
+    }
+    convEl.style.display = 'block';
+}
+
+/* -----------------------------------------------------------------
+   ITEM / TYPE CHANGE → update qty unit label and reset breakdown rows
+   ----------------------------------------------------------------- */
+document.getElementById('txnItem').addEventListener('change', updateTxnQtyLabel);
+document.getElementById('txnType').addEventListener('change', updateTxnQtyLabel);
+// When item changes, clear existing breakdown rows so new rows pick up the correct default unit
+document.getElementById('txnItem').addEventListener('change', () => {
+    document.getElementById('txnRowsBody').innerHTML = '';
+    // Re-seed one row immediately so the block dropdown reappears for Out Store
+    const _typeSel = document.getElementById('txnType');
+    if (_typeSel && _typeSel.value === 'Out') addTxnRow();
+});
+
+
+function openEditTxnModal(id) {
+    const t = transactions.find(x => x.id === id);
+    if (!t) return;
+
+    document.getElementById('editTxnId').value       = t.id;
+    document.getElementById('editTxnCategory').value = t.category;
+    document.getElementById('editTxnItemName').value = t.itemName;
+    document.getElementById('editTxnDate').value     = t.date;
+    selectEditTxnType(t.type);
+
+    // Look up item to determine defaultQtyUnit
+    const item      = items.find(i => String(i.id) === String(t.itemId));
+    const baseUnit  = item ? (item.baseUnit || item.unit || t.unit || '') : (t.unit || '');
+    const pkgUnit   = item ? (item.packageUnit || '') : '';
+    const factor    = item ? (parseFloat(item.qtyPerUnit) || 0) : 0;
+    const defUnit   = (item && pkgUnit && item.defaultQtyUnit === 'package') ? 'package' : 'base';
+    const unitLabel = defUnit === 'package' ? pkgUnit : baseUnit;
+    const baseQty   = parseFloat(t.qty) || 0;
+
+    // Convert stored base qty to defaultQtyUnit for display
+    const displayQty = (defUnit === 'package' && factor > 0)
+        ? parseFloat((baseQty / factor).toFixed(2))
+        : baseQty;
+
+    document.getElementById('editTxnQty').value          = displayQty;
+    document.getElementById('editTxnQtyUnit').value      = defUnit;
+    document.getElementById('editTxnQtyUnitLabel').textContent = unitLabel || '—';
+
+    // Show conversion hint
+    const convEl = document.getElementById('editTxnQtyConversion');
+    if (convEl && pkgUnit && factor > 0) {
+        if (defUnit === 'package') {
+            convEl.textContent = `= ${baseQty} ${baseUnit}`;
+        } else {
+            const pkgQty = (factor > 0 ? baseQty / factor : 0).toFixed(2);
+            convEl.textContent = `= ${pkgQty} ${pkgUnit}`;
+        }
+        convEl.classList.remove('hidden');
+    } else if (convEl) {
+        convEl.classList.add('hidden');
+    }
+
+    // Populate location dropdown and pre-select current value
+    const locSel = document.getElementById('editTxnLocation');
+    locSel.innerHTML = buildLocationOptionsHtml();
+    locSel.value = t.location;
+
+    // Show manuring round picker only for Fertilizer Out
+    toggleEditManuringWrap(t);
+
+    // Show maintenance round picker for Chemical Out
+    const editMaintWrap = document.getElementById('editTxnMaintWrap');
+    const editMaintSel  = document.getElementById('editTxnMaintRound');
+    if (t.category === 'Chemical' && t.type === 'Out') {
+        const linkedMaintId = t.maintRoundId ? String(t.maintRoundId) : null;
+        editMaintSel.innerHTML = '<option value="">-- Select a Maintenance Round --</option>' +
+            fieldMaintRounds
+                .filter(r => r.active !== false || String(r.id) === linkedMaintId)
+                .map(r => `<option value="${r.id}">${r.name}${r.active === false ? ' (inactive)' : ''}</option>`)
+                .join('');
+        if (linkedMaintId) editMaintSel.value = linkedMaintId;
+        editMaintWrap.classList.remove('hidden');
+    } else {
+        editMaintWrap.classList.add('hidden');
+        editMaintSel.value = '';
+    }
+
+    document.getElementById('editTxnModal').classList.remove('hidden');
+
+    // Populate picture preview
+    const editPreview = document.getElementById('editTxnPicturePreview');
+    const editWrap    = document.getElementById('editTxnPicturePreviewWrap');
+    if (t.picture) {
+        editPreview.src = t.picture;
+        editWrap.style.display = 'flex';
+    } else {
+        editPreview.src = '';
+        editWrap.style.display = 'none';
+    }
+}
+
+function toggleEditManuringWrap(t) {
+    const txnType = document.getElementById('editTxnType').value;
+    const category = document.getElementById('editTxnCategory').value;
+    const wrap    = document.getElementById('editTxnManuringWrap');
+    const sel     = document.getElementById('editTxnManuringRound');
+
+    if (category === 'Fertilizer' && (txnType === 'Out' || txnType === 'In')) {
+        wrap.classList.remove('hidden');
+        const linkedId = t && t.manuringRoundId ? String(t.manuringRoundId) : null;
+        const matchingRounds = manuringRounds.filter(r =>
+            r.fertilizerItemId === (t ? t.itemId : parseInt(document.getElementById('editTxnId').value, 10)) &&
+            (r.active !== false || String(r.id) === linkedId) // always keep already-linked round visible
+        );
+        sel.innerHTML = '<option value="">-- Select a Manuring Round --</option>' +
+            matchingRounds.map(r => `<option value="${r.id}">${r.name}${r.active === false ? ' (inactive)' : ''}</option>`).join('');
+        if (linkedId) sel.value = linkedId;
+    } else {
+        wrap.classList.add('hidden');
+        sel.value = '';
+    }
+}
+
+function closeEditTxnModal() {
+    document.getElementById('editTxnModal').classList.add('hidden');
+    document.getElementById('editTxnForm').reset();
+    clearEditTxnPicture();
+}
+
+function previewEditTxnPicture(input) {
+    if (!input.files || !input.files[0]) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        document.getElementById('editTxnPicturePreview').src = e.target.result;
+        const _w = document.getElementById('editTxnPicturePreviewWrap');
+        if (_w) _w.style.display = 'flex';
+    };
+    reader.readAsDataURL(input.files[0]);
+}
+
+function clearEditTxnPicture() {
+    const inp1 = document.getElementById('editTxnPicture');
+    const inp2 = document.getElementById('editTxnPictureCamera');
+    const inp3 = document.getElementById('editTxnPictureFile');
+    const prev = document.getElementById('editTxnPicturePreview');
+    const wrap = document.getElementById('editTxnPicturePreviewWrap');
+    if (inp1) inp1.value = '';
+    if (inp2) inp2.value = '';
+    if (inp3) inp3.value = '';
+    if (prev) prev.src  = '';
+    if (wrap) wrap.style.display = 'none';
+}
+
+// Re-evaluate manuring wrap when type changes inside the edit modal
+document.getElementById('editTxnType').addEventListener('change', () => toggleEditManuringWrap(null));
+
+function saveEditTransaction() {
+    const id  = parseInt(document.getElementById('editTxnId').value, 10);
+    const idx = transactions.findIndex(x => x.id === id);
+    if (idx < 0) { closeEditTxnModal(); return; }
+
+    const editTxnSaveBtn = document.getElementById('editTxnSaveBtn');
+    btnLoadThen(editTxnSaveBtn, () => {
+
+    const txnType  = document.getElementById('editTxnType').value;
+    const category = document.getElementById('editTxnCategory').value;
+    const t        = transactions[idx];
+
+    let manuringRoundId   = null;
+    let manuringRoundName = null;
+    if (category === 'Fertilizer') {
+        const roundId = parseInt(document.getElementById('editTxnManuringRound').value, 10);
+        if (roundId) {
+            const round = manuringRounds.find(r => r.id === roundId);
+            if (round) { manuringRoundId = round.id; manuringRoundName = round.name; }
+        }
+    }
+
+    let maintRoundId   = t.maintRoundId   || null;
+    let maintRoundName = t.maintRoundName || null;
+    if (category === 'Chemical' && txnType === 'Out') {
+        const maintRaw = document.getElementById('editTxnMaintRound').value;
+        if (maintRaw) {
+            const mr = fieldMaintRounds.find(r => String(r.id) === String(maintRaw));
+            if (mr) { maintRoundId = mr.id; maintRoundName = mr.name; }
+            else    { maintRoundId = null; maintRoundName = null; }
+        } else {
+            maintRoundId = null; maintRoundName = null;
+        }
+    }
+
+    // Read qty and convert back to base unit for storage
+    const rawEditQty  = parseFloat(document.getElementById('editTxnQty').value) || 0;
+    const editQtyUnit = document.getElementById('editTxnQtyUnit').value || 'base';
+    const editItem    = items.find(i => String(i.id) === String(t.itemId));
+    const editFactor  = editItem ? (parseFloat(editItem.qtyPerUnit) || 0) : 0;
+    const finalQty    = (editQtyUnit === 'package' && editFactor > 0)
+        ? rawEditQty * editFactor   // convert package → base
+        : rawEditQty;               // already base
+
+    // Read picture — keep existing if no new one selected
+    const editPrevImg = document.getElementById('editTxnPicturePreview');
+    const newPicture  = (editPrevImg && editPrevImg.src && editPrevImg.src.startsWith('data:'))
+        ? editPrevImg.src
+        : (t.picture || null);
+
+    transactions[idx] = {
+        ...t,
+        date:              document.getElementById('editTxnDate').value,
+        type:              txnType,
+        qty:               finalQty,
+        location:          document.getElementById('editTxnLocation').value,
+        remarks:           t.remarks || '',
+        picture:           newPicture,
+        manuringRoundId,
+        manuringRoundName,
+        maintRoundId,
+        maintRoundName
+    };
+
+    save(STORAGE_KEYS.transactions, transactions);
+    refreshAll();
+    btnSuccess(editTxnSaveBtn, function() {
+        closeEditTxnModal();
+        const _dUpd = I18N[currentLang] || I18N['en'];
+        alert(_dUpd.alert_txn_updated || 'Transaction updated successfully.');
+    });
+    });
+}
+
+// Close modal when clicking the backdrop
+document.getElementById('editTxnModal').addEventListener('click', e => {
+    if (e.target === document.getElementById('editTxnModal')) closeEditTxnModal();
+});
+
+/* -----------------------------------------------------------------
+   LOCATION AREA - import from file (CSV / Excel)
+   Expected columns: Block Name | Area (Ha) | No. of Palm
+   ----------------------------------------------------------------- */
+document.getElementById('locImportInput').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    document.getElementById('locImportFileName').textContent = file.name;
+
+    const ext    = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+
+    reader.onload = ev => {
+        let rows = [];
+        try {
+            const data = ext === 'csv' ? ev.target.result : new Uint8Array(ev.target.result);
+            const wb   = XLSX.read(data, { type: ext === 'csv' ? 'string' : 'array' });
+            const ws   = wb.Sheets[wb.SheetNames[0]];
+            rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        } catch (err) {
+            alert('Failed to parse file: ' + err.message);
+            e.target.value = '';
+            return;
+        }
+
+        if (rows.length === 0) { alert('No data rows found in the file.'); e.target.value = ''; return; }
+
+        // Flexible column matching - strips non-alpha chars and lowercases
+        const norm = s => String(s).toLowerCase().replace(/[^a-z]/g, '');
+        const findVal = (row, ...keys) => {
+            const match = Object.keys(row).find(k => keys.some(key => norm(k) === norm(key)));
+            return match !== undefined ? row[match] : undefined;
+        };
+
+        let added = 0, skipped = 0;
+        const errors = [];
+        rows.forEach((row, idx) => {
+            const name     = String(findVal(row, 'Block Name', 'BlockName', 'Name') || '').trim();
+            const area     = parseFloat(findVal(row, 'Area (Ha)', 'Area Ha', 'Area', 'Ha') || 0) || 0;
+            const numPalms = parseInt(findVal(row, 'No. of Palm', 'No of Palm', 'NumPalms', 'Palms', 'Palm') || 0, 10) || 0;
+
+            if (!name) { errors.push(`Row ${idx + 2}: Block Name is missing.`); return; }
+            if (locations.some(l => l.name.toLowerCase() === name.toLowerCase())) { skipped++; return; }
+
+            locations.push({ id: Date.now() + idx, name, area, numPalms });
+            added++;
+        });
+
+        save(STORAGE_KEYS.locations, locations);
+        refreshAll();
+
+        const summary = `Import complete.\nAdded: ${added}  |  Skipped (duplicate): ${skipped}` +
+            (errors.length ? `\n\nIssues:\n${errors.join('\n')}` : '');
+        alert(summary);
+        e.target.value = '';
+        document.getElementById('locImportFileName').textContent = 'No file selected';
+    };
+
+    ext === 'csv' ? reader.readAsText(file) : reader.readAsArrayBuffer(file);
+});
+
+// Download a blank CSV template for location import
+document.getElementById('locDownloadTemplateBtn').addEventListener('click', () => {
+    const ws = XLSX.utils.aoa_to_sheet([
+        ['Block Name', 'Area (Ha)', 'No. of Palm'],
+        ['Block A1', 25.5, 3500],
+        ['Block B2', 18.0, 2400]
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Locations');
+    XLSX.writeFile(wb, 'location_import_template.xlsx');
+});
+
+/* -----------------------------------------------------------------
+   INITIALISATION
+   ----------------------------------------------------------------- */
+document.addEventListener('DOMContentLoaded', () => {
+    // App boot is now handled entirely by the auth layer (bootApp / resumeSession).
+    // This block is intentionally left empty to avoid double-initialisation.
+});
+
+/* =================================================================
+   INTERNATIONALISATION (i18n)
+   Supported languages: English (en) | Bahasa Melayu (ms)
+   Every element with data-i18n="key" gets its textContent replaced.
+   ================================================================= */
+const I18N = {
+    en: {
+        /* Sidebar */
+        app_subtitle:        'Plantation Stock Management System',
+        nav_dashboard:       '📊 Dashboard',
+        nav_items:           '📦 Item File',
+        nav_transactions:    '🔄 Record Stock',
+        nav_summary:         '📑 Stock Transactions',
+        nav_ledger:          '📒 Stock Summary',
+        nav_locations:       '📍 Location Area',
+        nav_manuring:        '🌱 Manuring Program',
+        nav_roundprogress:   '📈 Fertilizer Issuance',
+        sb_lbl_dashboard:    'Dashboard',
+        sb_lbl_items:        'Item File',
+        sb_lbl_transactions: 'Record Stock',
+        sb_lbl_summary:      'Stock Transactions',
+        sb_lbl_ledger:       'Stock Summary',
+        tab_record_stock:    'Record Stock',
+        tab_stock_transactions: 'Stock Transactions',
+        tab_stock_summary:   'Stock Summary',
+        sb_lbl_locations:    'Location Area',
+        sb_lbl_manuring:     'Manuring Program',
+        sb_lbl_roundprogress:'Fertilizer Issuance',
+        tab_fertilizer_issuance:  'Fertilizer Issuance',
+        tab_maintenance_progress: 'Maintenance Progress',
+        tab_chemical_usage:       'Chemical Usage',
+        tab_fert_issuance_rec:    'Fertilizer Issuance Record',
+        tab_chem_issuance_rec:    'Chemical Issuance Record',
+        tab_planting_rec:         'Field Planting Record',
+        sb_lbl_fieldmaint:   'Maintenance Program',
+        sb_lbl_maintprogress:'Maintenance Progress',
+        sb_lbl_chemusage:    'Chemical Usage',
+        sb_lbl_useradmin:    'User Management',
+        sb_lbl_settings:     'Settings',
+        nav_livestock:       'Live Stock Listing',
+        lang_label:          'Language / Bahasa',
+        logged_in_as:        'Logged in as:',
+        /* Dashboard */
+        dash_total_items:    'Total Item Types',
+        dash_low_stock:      'Low Stock Alerts (Chemicals)',
+        dash_monthly_usage:  'Monthly Usage (Out)',
+        dash_recent_txn:     'Recent Transactions',
+        /* Shared column headers */
+        col_date:            'Date',
+        col_item:            'Item',
+        col_item_name:       'Item Name',
+        col_category:        'Category',
+        col_type:            'Type',
+        col_qty:             'Quantity',
+        col_qty_in:          'Quantity In',
+        col_qty_out:         'Quantity Out',
+        col_on_hand:         'On Hand',
+        col_unit:            'Unit',
+        col_status:          'Status',
+        col_location:        'Location',
+        col_ref:             'Ref / DO No.',
+        col_remarks:         'Remarks',
+        col_balance:         'Balance',
+        col_user:            'User',
+        col_action:          'Action',
+        col_min_threshold:   'Min Threshold',
+        col_round:           'Round',
+        col_detail:          'Detail',
+        ledger_lbl_year:     'Year',
+        sum_lbl_qty_in:      'Qty In',
+        sum_lbl_qty_out:     'Qty Out',
+        btn_view:            '🖼 View',
+        btn_edit:            '✏️ Edit',
+        btn_delete:          '🗑 Delete',
+        col_block:           'Block',
+        col_budgeted:        'Budgeted Fertilizer Needed',
+        col_total_applied:   'Total Applied',
+        col_pct_applied:     '% Applied',
+        col_qty_applied:     'Qty Applied',
+        /* Item File */
+        items_add_title:     'Add New Item',
+        items_lbl_name:      'Item Name',
+        items_lbl_threshold: 'Minimum Threshold',
+        items_threshold_hint:'⚠️ Min Threshold only applies to <b>Chemicals</b>. Fertilizers & Seedlings ignore this value.',
+        items_existing_title:'Existing Items',
+        btn_save_item:       'Save Item',
+        /* Categories / options */
+        lbl_balance:         'Available stock:',
+        select_category:     '-- Select Category --',
+        select_item:         '-- Select Item --',
+        select_type:         '-- Select Type --',
+        select_round:        '-- Select a Manuring Round --',
+        txn_no_rounds_defined: '⚠️ No rounds defined for this fertilizer - add one in Manuring Program',
+        select_fertilizer:   '-- Select Fertilizer --',
+        opt_all:             'All',
+        opt_none_storage:    'None/Storage',
+        cat_fertilizer:      'Fertilizer',
+        cat_chemical:        'Chemical',
+        cat_seedling:        'Oil Palm Seedling',
+        /* Estate Hub */
+        hub_welcome_lbl:     'Welcome',
+        hub_dashboard:       'Dashboard',
+        hub_dash_sub:        'Overview &amp; stock charts',
+        home_title:              'Plantation Stock Management System',
+        home_subtitle:           'Select a module to get started',
+        top_home_btn:            'Home',
+        home_card_dashboard:     'Dashboard',
+        home_card_stock_records: 'Stock Records',
+        home_card_field_ops:     'Field Operations',
+        home_card_reports:       'Reports',
+        home_card_rainfall:      'Rainfall',
+        home_card_settings:      'Settings',
+        home_card_user_mgmt:     'User Management',
+        hub_record_stock:    'Record Stock',
+        hub_add_rainfall:    'Add Rainfall Transaction',
+        hub_ops_line1:       'Oil Palm',
+        hub_ops_line2:       'Seedling',
+        hub_summary:         'Stock Transactions',
+        hub_view_report:     'View Report',
+        /* Mobile bottom nav */
+        mrec_tab_fert:       '📋 Fertilizer',
+        mrec_tab_chem:       '⚗️ Chemical',
+        mrec_tab_plant:      '🌱 Planting',
+        view_only_banner:    '&#128065; You have <b>View Only</b> access to this section. Editing is disabled.',
+        /* Stock Transaction */
+        txn_form_title:      'Record Stock Movement',
+        txn_lbl_type:        'Transaction Type',
+        txn_lbl_round:       'Manuring Round',
+        txn_breakdown_label: 'Application Breakdown (per Block)',
+        txn_col_location_block: 'Location (Block)',
+        txn_breakdown_hint:  '📝 Add a row for each block where stock was applied. Each row creates a separate transaction record sharing the same Item, Date, Ref, and Round.',
+        txn_round_hint:      '🌱 Required when issuing fertilizer for field application. Make sure the <b>Location</b> above is set to the target block (not Storage). Define rounds in the <b>Manuring Program</b> page.',
+        txn_round_in_hint:   '📦 Optional — link this receipt to a Manuring Round so it appears correctly in the Fertilizer Issuance Record.',
+        txn_lbl_maint_round: '🔧 Maintenance Round',
+        select_none_na:      '-- None / Not Applicable --',
+        select_maint_round:  '-- Select a Maintenance Round --',
+        txn_maint_round_hint:'🔧 Link this Out transaction to a Maintenance Round if applicable. Define rounds in the <b>Maintenance Program</b> page.',
+        txn_lbl_picture:     'Supporting Picture',
+        txn_picture_hint:    '(Optional — photo of delivery note, DO, or site)',
+        photo_tap_hint:      'Tap to select a photo',
+        hub_anak_sawit:          'Oil Palm Seedling',
+        hub_peralatan:           'Tools',
+        mobile_lbl_baki_stok:    'Balance Stock',
+        mobile_lbl_transaksi:    'Transactions',
+        mobile_lbl_rekod:        'Record',
+        mobile_rf_header_short:  'Rainfall',
+        hub_hujan_sub:           'Record & rainfall report',
+        mobile_rf_header:        '🌧️ Rainfall',
+        mobile_rf_card_rekod:    'Rainfall Record',
+        mobile_rf_card_transaksi:'Rainfall List',
+        mobile_rf_card_bulanan:  'Monthly Rainfall Record',
+        mobile_rf_form_add:      'Add Rainfall Record',
+        mobile_rf_form_edit:     'Edit Rainfall Record',
+        mobile_no_items:         'No items.',
+        mobile_no_transaksi:     'No transactions.',
+        mobile_baki_setakat:     'Stock balance as at',
+        mobile_rekod_anak_sawit: 'Field Planting Record',
+        mobile_rekod_peralatan:  'Tools Record',
+        mobile_jumlah_masuk:     'Total In',
+        mobile_jumlah_keluar:    'Total Out',
+        mobile_rf_alert_no_date: 'Please select a date.',
+        mobile_rf_alert_invalid_mm: 'Please enter a valid rainfall amount.',
+        mobile_edit_txn_title:   '✏️ Edit Transaction',
+        mobile_cannot_undo:      'This action cannot be undone.',
+        mobile_rf_duplicate:     'A rainfall record for {date} already exists. Please edit the existing record.',
+        txn_lbl_issuance_by_block: 'Issuance by Block',
+        txn_btn_add_block:   '+ Add Block',
+        lbl_quantity:        'Quantity',
+        btn_remove_row:      '✕ Remove',
+        opt_all_years:       'All Years',
+        btn_upload_photo:    '🖼️ Upload Photo',
+        btn_take_photo:      '📷 Take Photo',
+        btn_remove:          '✖ Remove',
+        txn_type_in:         'In',
+        txn_type_out:        'Out',
+        txn_type_adj:        'Adj',
+        btn_save_txn:        'Save Transaction',
+        btn_add_row:         '+ Add Row',
+        alert_select_item:        'Please select a valid item.',
+        alert_add_row:            'Please add at least one Application Breakdown row.',
+        alert_row_qty:            'Each row must have a Quantity greater than 0.',
+        alert_row_block:          'Each row must have a target Block selected (not Storage) for fertilizer Out.',
+        alert_txn_saved:          'Transaction recorded successfully.',
+        alert_txn_updated:        'Transaction updated successfully.',
+        alert_txn_saved_multi:    'transaction row(s) recorded successfully.',
+        alert_no_data_export:     'No data to export.',
+        alert_delete_txn:         'Delete this transaction?',
+        alert_select_estate:      'Please select an Estate before saving data.',
+        alert_no_permission:      'You do not have permission to access this section.',
+        avatar_my_profile:        'My Profile',
+        avatar_change_pw:         'Change Password',
+        avatar_log_out:           'Log Out',
+        /* Dashboard - Progress Trackers */
+        dash_bal_fertilizer:         '🌿 Balance Fertilizer',
+        dash_bal_fertilizer_sub:     'Current on-hand stock by item',
+        dash_bal_chemicals:          '⚗️ Balance Chemicals',
+        dash_bal_chemicals_sub:      'Current on-hand stock by item',
+        dash_bal_seedlings:          '🌱 Balance Oil Palm Seedlings',
+        dash_bal_seedlings_sub:      'Current on-hand stock by item',
+        dash_as_at_label:            'As at Date',
+        dash_filter_note:            'Showing stock balance as at selected date',
+        dash_manuring_tracker_title: '🌾 Fertilizer Issuance by Round',
+        dash_maint_tracker_title:    '🔧 Maintenance Progress',
+        dash_chem_tracker_title:     '⚗️ Chemical Usage Tracker',
+        dash_chem_tracker_subtitle:  'Usage per Ha vs Max Dosage — by Maintenance Round',
+        dash_lbl_year:                'Year:',
+        dash_lbl_tracking_year:       'Tracking Year: ',
+        months_short: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+        months_full:  ['January','February','March','April','May','June','July','August','September','October','November','December'],
+        dash_no_manuring_rounds:      'No manuring rounds found. Add rounds in the Manuring Program section.',
+        dash_no_maint_rounds:         'No maintenance rounds found. Add rounds in the Maintenance Program section.',
+        dash_no_chem_usage:           'No chemical usage data yet. Link chemical transactions to maintenance rounds.',
+        dash_rainfall_chart_title:    '🌧️ Rainfall Comparison',
+        dash_rainfall_chart_subtitle: 'Monthly rainfall (mm) — last year vs current year',
+        dash_no_rainfall_data:        'No rainfall data recorded yet.',
+        dash_no_target_set:           'No target set',
+        dash_lbl_target:              'Target: ',
+        dash_lbl_cumulative_progress: 'Cumulative Progress by Month (',
+        dash_lbl_no_data:             '  No data',
+        dash_lbl_applied:             '  Applied  : ',
+        dash_lbl_bags:                ' bags',
+        dash_lbl_cumulative:          '  Cumulative: ',
+        dash_lbl_target_month:        '  ★ Target Month',
+        dash_lbl_this_month:          '  This month: ',
+        dash_lbl_ha:                  ' Ha',
+        dash_lbl_max_dosage:          'Max dosage: ',
+        dash_no_dosage_limit:         'No dosage limit',
+        dash_lbl_exceeded:            '⚠ Exceeded',
+        dash_lbl_within_limit:        '✓ Within Limit',
+        dash_lbl_usage:               '  Usage: ',
+        dash_lbl_max_short:           '  Max  : ',
+        dash_lbl_max_chart:           'Max',
+        /* Stock Transactions */
+        nav_summary:         '📑 Stock Transactions',
+        summary_filters:     'Filters',
+        filter_date_from:    'Date From',
+        filter_date_to:      'Date To',
+        btn_search:          'Search',
+        btn_apply_filters:   'Apply Filters',
+        btn_clear:           'Clear',
+        btn_export:          '⬇️ Export to Excel',
+        btn_print_pdf:       '🖨️ Print / PDF',
+        /* Location Area */
+        loc_add_title:       'Register New Block',
+        loc_lbl_name:        'Block Name',
+        loc_lbl_area:        'Area (Ha)',
+        loc_lbl_palms:       'No. of Palm',
+        btn_save_loc:        'Save Location',
+        btn_cancel_edit:     'Cancel Edit',
+        loc_import_title:    'Import Locations from File',
+        loc_import_hint:     'Upload a <b>CSV</b> or <b>Excel (.xlsx)</b> file with columns: <code class="bg-green-100 px-1 rounded">Block Name</code>, <code class="bg-green-100 px-1 rounded">Area (Ha)</code>, <code class="bg-green-100 px-1 rounded">No. of Palm</code>. Duplicate block names will be skipped.',
+        btn_choose_file:     '📂 Choose File',
+        no_file_selected:    'No file selected',
+        btn_download_template: '⬇️ Download Template',
+        loc_registered_title:'Registered Blocks',
+        loc_total_area:      'Total Area:',
+        loc_total_palms:     'Total No. of Palm:',
+        /* Manuring Program */
+        manuring_subtitle:   'Define manuring rounds (e.g. <i>Round 1 - 2 kg MOP per palm</i>). When fertilizer stock is issued (Out), the user must link it to a round + block.',
+        manuring_add_title:  'Add Manuring Round',
+        manuring_lbl_round_name: 'Round Name',
+        manuring_lbl_fertilizer: 'Fertilizer',
+        manuring_lbl_kg_palm:'kg per Palm',
+        manuring_kg_hint:    'Used to calculate Budgeted Fertilizer Needed: <b>(Selected Blocks\' Palms × kg/palm) ÷ Qty/Unit of the fertilizer</b>. Set the fertilizer\'s Qty/Unit in Item File.',
+        manuring_lbl_notes:  'Notes',
+        btn_save_round:      'Save Round',
+        manuring_defined_title: 'Defined Manuring Rounds',
+        manuring_history_title: 'Manuring Application History',
+        manuring_history_hint:  'Auto-generated from fertilizer "Out" transactions linked to a round.',
+        /* Manuring Progress */
+        progress_subtitle:   'Track fertilizer application progress across fertilizer issuance rounds and blocks. Compare actual quantities applied against the budgeted fertilizer requirement.',
+        /* Edit Modal */
+        modal_edit_title:    '✏️ Edit Transaction',
+        btn_save_changes:    'Save Changes',
+        btn_cancel:          'Cancel',
+        btn_save:            'Save',
+        btn_close:           'Close',
+        profile_lbl_userid:  'User ID',
+        profile_lbl_role:    'Role',
+        cp_lbl_current:      'Current Password',
+        cp_lbl_new:          'New Password',
+        cp_lbl_confirm:      'Confirm New Password',
+        cp_ph_current:       'Enter current password',
+        cp_ph_new:           'Min 6 characters',
+        cp_ph_confirm:       'Re-enter new password',
+        /* Dashboard Chart */
+        dash_chart_title:    'Stock Level Chart',
+        chart_legend_low:    '⚠️ Low Stock',
+        chart_empty:         'No stock data to display yet.',
+        loading_data:        'Loading data…',
+        chart_ok:            'OK',
+        chart_sub_fertilizer:'On Hand quantity for all fertilizer items',
+        chart_sub_chemical:  'On Hand quantity for all chemical items — red bars indicate low stock',
+        chart_sub_seedling:  'On Hand quantity for oil palm seedling',
+
+        /* Maintenance Program (fieldmaint) */
+        nav_fieldmaint:      '🔧 Maintenance Program',
+        nav_maintprogress:   '📊 Maintenance Progress',
+        nav_useradmin:       '👤 User Management',
+        nav_chemusage:       '⚗️ Chemical Usage',
+        page_chemusage:      '⚗️ Chemical Usage',
+        page_chemusage_sub:  'View chemical usage per hectare by round and block. Manage active ingredient definitions and maximum dosage rates.',
+        page_fieldmaint:     '🔧 Maintenance Program',
+        page_maintprogress:  '📊 Maintenance Progress',
+        page_useradmin:      '👤 User Management',
+        page_fieldmaint_sub: 'Define maintenance rounds for field activities. Each round specifies the blocks involved and relevant notes.',
+        page_maintprogress_sub: 'Track field maintenance progress by round and block. Record claimed maintenance area and monitor completion against planned block coverage.',
+        fm_form_title:       'Add Maintenance Round',
+        fm_defined_title:    'Defined Maintenance Rounds',
+        fm_col_round_name:   'Round Name',
+        fm_col_blocks:       'Blocks Involved',
+        fm_col_notes:        'Notes',
+        fm_col_created:      'Date Created',
+        fm_col_transactions: 'Transactions',
+        fm_lbl_round_name:   'Round Name',
+        fm_lbl_maint_type:   'Type of Maintenance',
+        fm_lbl_blocks:       'Blocks Involved',
+        fm_lbl_notes:        'Notes',
+        fm_btn_save:         'Save Round',
+        btn_select_all:      '✔ Select All',
+        btn_clear_all:       '✖ Clear All',
+        lbl_target_period:   'Target Period',
+        /* Manuring Progress (roundprogress) */
+        rp_title_a:          'a) Fertilizer Issuance by Round',
+        rp_title_b:          'b) Fertilizer Issuance by Block',
+        rp_col_fertilizer:   'Fertilizer',
+        rp_col_total_applied:'Total Applied',
+        rp_col_budgeted:     'Budgeted',
+        rp_col_pct_applied:  '% Applied',
+        rp_col_applied_bags: 'Applied (bags)',
+        rp_col_budgeted_bags:'Budgeted (bags)',
+        /* Maintenance Progress & Chemical (maintprogress) */
+        mp_title_a:          'a) Maintenance Progress by Round',
+        mp_title_b:          'b) Maintenance Progress by Block',
+        mp_title_c:          'a) Chemical Usage per HA by Round',
+        mp_title_d:          'b) Chemical Usage per HA by Block',
+        mp_form_title:       '➕ Add Maintenance Claim',
+        mp_lbl_round:        'Maintenance Round',
+        mp_lbl_block:        'Block',
+        mp_lbl_area:         'Claimed Maintenance Area (Ha)',
+        mp_lbl_month:        'Month of Claim',
+        mp_lbl_maint_type:   'Type of Maintenance',
+        mp_btn_save:         'Save Claim',
+        mp_col_total_area:   'Total Block Area (Ha)',
+        mp_col_claimed:      'Total Claimed (Ha)',
+        mp_col_claimed_area: 'Claimed Area (Ha)',
+        mp_col_block_area:   'Block Area (Ha)',
+        mp_col_pct:          '% Progress',
+        mp_col_total_qty:    'Total Qty Used',
+        mp_col_usage_ha:     'Usage / Ha',
+        col_date_month:      'Month',
+        /* Chemical Ingredient Setup */
+        ci_form_title:       '🧪 Chemical Ingredient Setup',
+        ci_lbl_name:         'Active Ingredient',
+        ci_lbl_item:         'Linked Chemical Item',
+        ci_lbl_unit:         'Unit',
+        ci_lbl_dosage:       'Max Dosage Rate (optional)',
+        ci_lbl_density:      'Density (kg per Litre) (optional — only needed to convert g/kg ⇄ Litre/ml)',
+        ci_density_hint:     'Stock recorded in grams/kg can only be shown as Litre/Ha if you enter the chemical\'s density here (check the product label or safety data sheet). Leave blank if the stock unit and dosage unit are already the same type (e.g. both volume, or both weight).',
+        ci_btn_save:         'Save Ingredient',
+        ci_col_chemical:     'Chemical Name',
+        ci_col_max_dosage:   'Max Dosage / Ha',
+        /* Fertilizer Application Record (fertrecord) */
+        sb_lbl_fertrecord:        'Fertilizer Issuance Record',
+        nav_fertrecord:           '📋 Fertilizer Issuance Record',
+        page_fertrecord:          '📋 Fertilizer Issuance Record',
+        page_fertrecord_sub:      'Daily fertilizer transactions by block and manuring round — track quantity in, quantity out, and running balance per fertilizer.',
+        fr_lbl_round:             'Manuring Round',
+        fr_lbl_from:              'Date From',
+        fr_lbl_to:                'Date To',
+        fr_select_round:          '-- Select a Round --',
+        fr_col_qty_in:            'Quantity In',
+        fr_col_qty_out:           'Quantity Out',
+        fr_col_total_out:         'Total Quantity Out',
+        fr_row_applied:           'Total Applied',
+        fr_row_budgeted:          'Budgeted Fertilizer Needed',
+        fr_row_pct:               '% Applied',
+        fr_lbl_kgperpalm:         'kg Per Palm',
+        fr_status_completed:      'Completed',
+        fr_select_round_prompt:   'Please select a Manuring Round above to view the fertilizer application report.',
+        fr_bring_forward:         'Bring Forward',
+        fr_no_data:               'No fertilizer records found for the selected filters.',
+        /* Chemical Application Record (chemrecord) */
+        sb_lbl_chemrecord:        'Chemical Issuance Record',
+        nav_chemrecord:           '⚗️ Chemical Issuance Record',
+        page_chemrecord:          '⚗️ Chemical Issuance Record',
+        page_chemrecord_sub:      'Daily chemical transactions by block — track quantity in, quantity out, and running balance per chemical item.',
+        cr_lbl_item:              'Chemical Item',
+        cr_select_item:           '-- Select a Chemical Item --',
+        cr_select_item_prompt:    'Please select a Chemical Item above to view the application record.',
+        /* Field Planting Record (plantrecord) */
+        sb_lbl_plantrecord:       'Field Planting Record',
+        nav_plantrecord:          '🌱 Field Planting Record',
+        page_plantrecord:         '🌱 Field Planting Record',
+        page_plantrecord_sub:     'Daily seedling transactions by block — track quantity in, quantity out, and running balance per seedling item.',
+        /* FFB Production Record (ffbrecord) */
+        sb_lbl_ffbrecord:         'FFB Production',
+        tab_ffb_record:           'FFB Production',
+        page_ffbrecord:           '🌴 FFB Production Record',
+        page_ffbrecord_sub:       'Record monthly FFB production, number of harvesters and FFB grading. Figures saved here link directly to the Management Report charts.',
+        ffb_lbl_year:             'Year',
+        ffb_tbl_title:            'Monthly FFB Data',
+        ffb_col_ffb_mt:           'FFB (MT)',
+        ffb_col_harvesters:       'Harvesters',
+        ffb_col_grading:          'Grading (%)',
+        ffb_col_yield:            'Yield / Ha (MT)',
+        pr_lbl_item:              'Seedling Item',
+        pr_select_item:           '-- Select a Seedling Item --',
+        pr_select_item_prompt:    'Please select a Seedling Item above to view the planting record.',
+        pr_col_penerimaan:        'Quantity In',
+        pr_col_pengeluaran:       'Quantity Out',
+        pr_col_jumlah:            'Total Quantity Out',
+        pr_no_data:               'No planting records found for the selected filters.',
+        /* Rainfall */
+        sb_section_rainfall:      'Rainfall',
+        sb_lbl_rainfall:          'Rainfall Transactions',
+        sb_lbl_rainfallreport:    'Monthly Rainfall Record',
+        tab_rainfall_txns:        'Rainfall Transactions',
+        tab_rainfall_report:      'Monthly Rainfall Record',
+        tab_rainfall_summary:     'Yearly Rainfall Record',
+        nav_rainfall:             '🌧️ Rainfall Transactions',
+        page_rainfallsummary:     '📊 Yearly Rainfall Record',
+        page_rainfallsummary_sub: 'Annual monthly totals with year-on-year variance.',
+        rf_sum_title:             'Yearly Rainfall Record',
+        rf_sum_col_year:          'Year',
+        rf_sum_col_desc:          'Description',
+        rf_sum_col_total:         'Total',
+        rf_sum_desc:              'Rainfall (mm)',
+        rf_sum_variance:          'Variance of Rainfall (mm)',
+        page_rainfall:            '🌧️ Rainfall Transactions',
+        page_rainfallreport:      '📊 Monthly Rainfall Record',
+        page_rainfallreport_sub:  'Monthly rainfall summary by day for the selected year.',
+        rf_rpt_year_lbl:          'Year',
+        rf_rpt_title:             'MONTHLY RAINFALL (MM) FOR',
+        rf_rpt_total:             'TOTAL',
+        rf_rpt_total_row:         'TOTAL',
+        page_rainfall_sub:        'Record daily rainfall readings with date, amount (mm), and an optional photo.',
+        rf_add_title:             'Add Rainfall Transaction',
+        rf_edit_title:            'Edit Rainfall Transaction',
+        rf_lbl_date:              'Date',
+        rf_lbl_mm:                'Rainfall (mm)',
+        rf_lbl_photo:             'Photo (optional)',
+        rf_btn_upload:            'Upload Photo',
+        rf_btn_camera:            'Take Photo',
+        rf_btn_add:               'Add Rainfall Transaction',
+        rf_btn_clear_photo:       'Clear Photo',
+        rf_btn_save:              'Save Transaction',
+        rf_table_title:           'Rainfall Transactions',
+        rf_col_date:              'Date',
+        rf_col_mm:                'Rainfall (mm)',
+        rf_col_photo:             'Photo',
+        rf_col_action:            'Action',
+        rf_no_data:               'No rainfall records yet.',
+        rf_saved_ok:              'Rainfall transaction saved!',
+
+        /* Tools module */
+        sb_section_tools:         'Tools',
+        sb_lbl_tools:             'Tools / Peralatan',
+        sb_lbl_toolsrecord:       'Tools Record',
+        home_card_tools:          'Tools',
+        mobile_preview_back:      'Back to Website',
+        sb_section_mgmtreport:    'Management Report',
+        sb_lbl_mgmtreport:        'Management Report',
+        home_card_mgmtreport:     'Management Report',
+        page_mgmtreport:          '📊 Management Report',
+        page_mgmtreport_sub:      'Estate performance evaluation, month by month.',
+        mgmtreport_print:         'Print / PDF',
+        mgmtreport_month:         'Report month',
+        mgmtreport_back:          'Plantation Operation',
+        gw_company_nomatch:       'No estate here matches Intranet company "{c}". Choose the estate above, or set the exact estate name in Intranet Admin, Master Manage, Connector.',
+        gw_company_ambiguous:     'Intranet company "{c}" could match several estates ({e}). Choose the estate above, or set the exact estate name in Intranet Admin, Master Manage, Connector.',
+        mgmtreport_input:         'Input figures',
+        mgmtreport_input_title:   'Monthly figures',
+        mgmtreport_f_ffb:         'Hasil FFB (MT)',
+        mgmtreport_f_grading:     'Grading Buah (%)',
+        mgmtreport_f_harvesters:  'Jumlah Penombak (orang)',
+        mgmtreport_f_notes:       'Notes',
+        mgmtreport_cancel:        'Cancel',
+        mgmtreport_save:          'Save',
+        mgmtreport_pending:       'Pending input',
+        mgmtreport_month_required:'Choose the month first.',
+        mgmtreport_bad_number:    'Please check the numbers.',
+        mgmtreport_save_failed:   'Could not save. Has the port_mgmt_monthly table been created?',
+        mgmtreport_pick_estate:   'Choose an estate at the top of the page first.',
+        mgmtreport_sample:        'Figures on this sheet are typed in from the printed report. Use "Input figures" to key in the real monthly figures.',
+        mgmtreport_nodata:        'No figures for this estate and month yet. Use "Input figures" to key in the monthly figures.',
+        page_tools:               '🔧 Tools Transactions',
+        page_tools_sub:           'Record tools issued and received at the store.',
+        page_toolsrecord:         '📋 Tools Record',
+        page_toolsrecord_sub:     'View tools issuance records grouped by worker.',
+        page_tools_rec_heading:   '📋 Tools Record',
+        page_tools_rec_sub:       'View tools issuance records grouped by worker.',
+        tab_tools_txn:            '📋 Tools Transactions',
+        tab_tools_rec:            '📊 Tools Record',
+        tools_stock_balance:      'Current Stock Balance',
+        tools_txn_title:          'Tools Transactions',
+        tools_btn_add:            '+ Add Transaction',
+        tools_type_in:            'In Store',
+        tools_type_out:           'Out Store',
+        tools_no_txn:             'No tools transactions yet.',
+        tools_form_add_title:     'Add Tools Transaction',
+        tools_form_edit_title:    'Edit Tools Transaction',
+        tools_saved_ok:           'Tools transaction saved!',
+        toolsrecord_title:        'Issuance by Worker',
+        tools_no_record:          'No tools records yet.',
+        opt_all_workers:          'All Workers',
+        cat_tools:                'Tools',
+        col_worker:               'Worker',
+        tools_lbl_items:          'Tools Type',
+        tools_lbl_items_hint:     'Please tick the tools to be taken',
+        toolsrecord_col_worker:   'Worker Name',
+        toolsrecord_table_title:  'TOOLS RECORD',
+        /* Dashboard — Seedling Planting Chart */
+        dash_seedling_plant_title:  '🌱 Field Planting',
+        dash_seedling_plant_sub:    'Monthly planting vs cumulative — Oil Palm Seedling Out transactions',
+        dash_seedling_plant_empty:  'No seedling planting records yet.',
+        dash_seedling_monthly:      'Monthly',
+        dash_seedling_cumulative:   'Cumulative',
+        dash_seedling_yaxis:        'Seedlings',
+        /* Dashboard — Email & Comments */
+        dash_email_btn:           'Email',
+        dash_comment_btn:         'Comments',
+        dash_email_modal_title:   'Email Dashboard',
+        dash_email_to_label:      'Send To (Managers)',
+        dash_email_msg_label:     'Message (optional)',
+        dash_email_note:          'This will open your email app with the dashboard link pre-filled.',
+        dash_email_cancel:        'Cancel',
+        dash_email_send:          'Send Email',
+        dash_comment_title:       'Comments',
+        dash_comment_empty:       'No comments yet.',
+        dash_comment_submit:      'Post Comment',
+        dash_comment_placeholder: 'Write a comment…',
+    },
+
+    ms: {
+        /* Sidebar */
+        app_subtitle:        'Sistem Pengurusan Stok Ladang',
+        nav_dashboard:       '📊 Papan Hitam',
+        nav_items:           '📦 Fail Item',
+        nav_transactions:    '🔄 Rekod Stok',
+        nav_summary:         '📑 Transaksi Stok',
+        nav_ledger:          '📒 Ringkasan Stok',
+        nav_locations:       '📍 Kawasan Lokasi',
+        nav_manuring:        '🌱 Program Pembajaan',
+        nav_roundprogress:   '📈 Pengeluaran Baja',
+        sb_lbl_dashboard:    'Papan Pemuka',
+        sb_lbl_items:        'Fail Item',
+        sb_lbl_transactions: 'Rekod Stok',
+        sb_lbl_summary:      'Transaksi Stok',
+        sb_lbl_ledger:       'Ringkasan Stok',
+        tab_record_stock:    'Rekod Stok',
+        tab_stock_transactions: 'Transaksi Stok',
+        tab_stock_summary:   'Ringkasan Stok',
+        sb_lbl_locations:    'Kawasan Lokasi',
+        sb_lbl_manuring:     'Program Pembajaan',
+        sb_lbl_roundprogress:'Pengeluaran Baja',
+        tab_fertilizer_issuance:  'Pengeluaran Baja',
+        tab_maintenance_progress: 'Kemajuan Penyelenggaraan',
+        tab_chemical_usage:       'Penggunaan Racun',
+        tab_fert_issuance_rec:    'Rekod Pengeluaran Baja',
+        tab_chem_issuance_rec:    'Rekod Pengeluaran Racun',
+        tab_planting_rec:         'Rekod Penanaman Bibit',
+        sb_lbl_fieldmaint:   'Program Penyelenggaraan',
+        sb_lbl_maintprogress:'Kemajuan Penyelenggaraan',
+        sb_lbl_chemusage:    'Penggunaan Racun',
+        sb_lbl_useradmin:    'Pengurusan Pengguna',
+        sb_lbl_settings:     'Tetapan',
+        nav_livestock:       'Senarai Stok Semasa',
+        lang_label:          'Bahasa / Language',
+        logged_in_as:        'Log masuk sebagai:',
+        /* Dashboard */
+        dash_total_items:    'Jumlah Jenis Item',
+        dash_low_stock:      'Amaran Stok Rendah (Racun)',
+        dash_monthly_usage:  'Penggunaan Bulanan (Keluar)',
+        dash_recent_txn:     'Transaksi Terkini',
+        /* Shared column headers */
+        col_date:            'Tarikh',
+        col_item:            'Item',
+        col_item_name:       'Nama Item',
+        col_category:        'Kategori',
+        col_type:            'Jenis',
+        col_qty:             'Kuantiti',
+        col_qty_in:          'Kuantiti Masuk',
+        col_qty_out:         'Kuantiti Keluar',
+        col_on_hand:         'Stok Semasa',
+        col_unit:            'Unit',
+        col_status:          'Status',
+        col_location:        'Lokasi',
+        col_ref:             'Ref / No. DO',
+        col_remarks:         'Catatan',
+        col_balance:         'Baki',
+        col_user:            'Pengguna',
+        col_action:          'Tindakan',
+        col_min_threshold:   'Had Minimum',
+        col_round:           'Pusingan',
+        col_detail:          'Butiran',
+        ledger_lbl_year:     'Tahun',
+        sum_lbl_qty_in:      'Jum Masuk',
+        sum_lbl_qty_out:     'Jum Keluar',
+        btn_view:            '🖼 Lihat',
+        btn_edit:            '✏️ Sunting',
+        btn_delete:          '🗑 Padam',
+        col_block:           'Blok',
+        col_budgeted:        'Keperluan Baja (Bajet)',
+        col_total_applied:   'Jumlah Digunakan',
+        col_pct_applied:     '% Digunakan',
+        col_qty_applied:     'Kuantiti Digunakan',
+        /* Item File */
+        items_add_title:     'Tambah Item Baru',
+        items_lbl_name:      'Nama Item',
+        items_lbl_threshold: 'Had Minimum',
+        items_threshold_hint:'⚠️ Had Minimum hanya terpakai untuk <b>Racun</b>. Baja & Anak Pokok mengabaikan nilai ini.',
+        items_existing_title:'Item Sedia Ada',
+        btn_save_item:       'Simpan Item',
+        /* Categories / options */
+        lbl_balance:         'Baki tersedia:',
+        select_category:     '-- Pilih Kategori --',
+        select_item:         '-- Pilih Item --',
+        select_type:         '-- Pilih Jenis --',
+        select_round:        '-- Pilih Pusingan Pembajaan --',
+        txn_no_rounds_defined: '⚠️ Tiada pusingan ditakrifkan untuk baja ini - tambah dalam Program Pembajaan',
+        select_fertilizer:   '-- Pilih Baja --',
+        opt_all:             'Semua',
+        opt_none_storage:    'Tiada/Stor',
+        cat_fertilizer:      'Baja',
+        cat_chemical:        'Racun',
+        cat_seedling:        'Anak Pokok Sawit',
+        /* Estate Hub */
+        hub_welcome_lbl:     'Selamat Datang',
+        hub_dashboard:       'Papan Hitam',
+        hub_dash_sub:        'Gambaran &amp; carta stok',
+        home_title:              'Sistem Pengurusan Stok Ladang',
+        home_subtitle:           'Pilih modul untuk memulakan',
+        top_home_btn:            'Laman Utama',
+        home_card_dashboard:     'Papan Hitam',
+        home_card_stock_records: 'Rekod Stok',
+        home_card_field_ops:     'Operasi Ladang',
+        home_card_reports:       'Laporan',
+        home_card_rainfall:      'Hujan',
+        home_card_settings:      'Tetapan',
+        home_card_user_mgmt:     'Pengurusan Pengguna',
+        hub_record_stock:    'Rekod Stok',
+        hub_add_rainfall:    'Tambah Transaksi Hujan',
+        hub_ops_line1:       'Anak Pokok',
+        hub_ops_line2:       'Sawit',
+        hub_summary:         'Transaksi Stok',
+        hub_view_report:     'Lihat Laporan',
+        /* Mobile bottom nav */
+        mrec_tab_fert:       '📋 Baja',
+        mrec_tab_chem:       '⚗️ Racun',
+        mrec_tab_plant:      '🌱 Bibit Sawit',
+        view_only_banner:    '&#128065; Anda mempunyai akses <b>Lihat Sahaja</b> untuk bahagian ini. Penyuntingan dinyahaktifkan.',
+        /* Stock Transaction */
+        txn_form_title:      'Rekod Pergerakan Stok',
+        txn_lbl_type:        'Jenis Transaksi',
+        txn_lbl_round:       'Pusingan Pembajaan',
+        txn_breakdown_label: 'Pecahan Penggunaan (mengikut Blok)',
+        txn_col_location_block: 'Lokasi (Blok)',
+        txn_breakdown_hint:  '📝 Tambah baris untuk setiap blok yang menerima stok. Setiap baris mencipta rekod transaksi berasingan dengan Item, Tarikh, Ref, dan Pusingan yang sama.',
+        txn_round_hint:      '🌱 Diperlukan semasa mengeluarkan baja untuk kerja lapangan. Pastikan <b>Lokasi</b> di atas ditetapkan kepada blok sasaran (bukan Stor). Tentukan pusingan di halaman <b>Program Pembajaan</b>.',
+        txn_round_in_hint:   '📦 Pilihan — kaitkan resit ini dengan Pusingan Pembajaan supaya ia muncul dengan betul dalam Rekod Penaburan Baja.',
+        txn_lbl_maint_round: '🔧 Pusingan Penyelenggaraan',
+        select_none_na:      '-- Tiada / Tidak Berkenaan --',
+        select_maint_round:  '-- Pilih Pusingan Penyelenggaraan --',
+        txn_maint_round_hint:'🔧 Kaitkan transaksi Keluar ini dengan Pusingan Penyelenggaraan jika berkenaan. Tentukan pusingan di halaman <b>Program Penyelenggaraan</b>.',
+        txn_lbl_picture:     'Gambar Sokongan',
+        txn_picture_hint:    '(Pilihan — gambar nota penghantaran, DO, atau tapak)',
+        photo_tap_hint:      'Ketik untuk pilih gambar',
+        hub_anak_sawit:          'Anak Sawit',
+        hub_peralatan:           'Peralatan',
+        mobile_lbl_baki_stok:    'Baki Stok',
+        mobile_lbl_transaksi:    'Transaksi',
+        mobile_lbl_rekod:        'Rekod',
+        mobile_rf_header_short:  'Hujan',
+        hub_hujan_sub:           'Rekod & laporan hujan',
+        mobile_rf_header:        '🌧️ Hujan',
+        mobile_rf_card_rekod:    'Rekod Hujan',
+        mobile_rf_card_transaksi:'Transaksi Hujan',
+        mobile_rf_card_bulanan:  'Rekod Hujan Bulanan',
+        mobile_rf_form_add:      'Tambah Rekod Hujan',
+        mobile_rf_form_edit:     'Edit Rekod Hujan',
+        mobile_no_items:         'Tiada item.',
+        mobile_no_transaksi:     'Tiada transaksi.',
+        mobile_baki_setakat:     'Baki stok setakat',
+        mobile_rekod_anak_sawit: 'Rekod Penanaman Lapangan',
+        mobile_rekod_peralatan:  'Rekod Peralatan',
+        mobile_jumlah_masuk:     'Jumlah Masuk',
+        mobile_jumlah_keluar:    'Jumlah Keluar',
+        mobile_rf_alert_no_date: 'Sila pilih tarikh.',
+        mobile_rf_alert_invalid_mm: 'Sila masukkan jumlah hujan yang sah.',
+        mobile_edit_txn_title:   '✏️ Edit Transaksi',
+        mobile_cannot_undo:      'Tindakan ini tidak boleh dibatalkan.',
+        mobile_rf_duplicate:     'Rekod hujan untuk {date} sudah wujud. Sila edit rekod yang sedia ada.',
+        txn_lbl_issuance_by_block: 'Pengeluaran Mengikut Blok',
+        txn_btn_add_block:   '+ Tambah Blok',
+        lbl_quantity:        'Kuantiti',
+        btn_remove_row:      '✕ Buang',
+        opt_all_years:       'Semua Tahun',
+        btn_upload_photo:    '🖼️ Muat Naik Gambar',
+        btn_take_photo:      '📷 Ambil Gambar',
+        btn_remove:          '✖ Buang',
+        txn_type_in:         'Masuk',
+        txn_type_out:        'Keluar',
+        txn_type_adj:        'Pelarasan',
+        btn_save_txn:        'Simpan Transaksi',
+        btn_add_row:         '+ Tambah Baris',
+        alert_select_item:        'Sila pilih item yang sah.',
+        alert_add_row:            'Sila tambah sekurang-kurangnya satu baris Pecahan Penggunaan.',
+        alert_row_qty:            'Setiap baris mesti mempunyai Kuantiti lebih daripada 0.',
+        alert_row_block:          'Setiap baris mesti mempunyai Blok yang dipilih (bukan Stor) untuk baja Keluar.',
+        alert_txn_saved:          'Transaksi berjaya direkodkan.',
+        alert_txn_updated:        'Transaksi berjaya dikemaskini.',
+        alert_txn_saved_multi:    'baris transaksi berjaya direkodkan.',
+        alert_no_data_export:     'Tiada data untuk dieksport.',
+        alert_delete_txn:         'Padam transaksi ini?',
+        alert_select_estate:      'Sila pilih Estet sebelum menyimpan data.',
+        alert_no_permission:      'Anda tidak mempunyai kebenaran untuk mengakses bahagian ini.',
+        avatar_my_profile:        'Profil Saya',
+        avatar_change_pw:         'Tukar Kata Laluan',
+        avatar_log_out:           'Log Keluar',
+        /* Dashboard - Progress Trackers */
+        dash_bal_fertilizer:         '🌿 Baki Baja',
+        dash_bal_fertilizer_sub:     'Stok semasa mengikut item',
+        dash_bal_chemicals:          '⚗️ Baki Racun',
+        dash_bal_chemicals_sub:      'Stok semasa mengikut item',
+        dash_bal_seedlings:          '🌱 Baki Bibit Sawit',
+        dash_bal_seedlings_sub:      'Stok semasa mengikut item',
+        dash_as_at_label:            'Tarikh Sehingga',
+        dash_filter_note:            'Menunjukkan baki stok sehingga tarikh yang dipilih',
+        dash_manuring_tracker_title: '🌾 Pengeluaran Baja Ikut Pusingan',
+        dash_maint_tracker_title:    '🔧 Kemajuan Penyelenggaraan',
+        dash_chem_tracker_title:     '⚗️ Penjejak Penggunaan Racun',
+        dash_chem_tracker_subtitle:  'Penggunaan per Ha vs Dos Maksimum — mengikut Pusingan Penyelenggaraan',
+        dash_lbl_year:                'Tahun:',
+        dash_lbl_tracking_year:       'Tahun Penjejakan: ',
+        months_short: ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'],
+        months_full:  ['Januari','Februari','Mac','April','Mei','Jun','Julai','Ogos','September','Oktober','November','Disember'],
+        dash_no_manuring_rounds:      'Tiada pusingan pembajaan dijumpai. Tambah pusingan dalam bahagian Program Pembajaan.',
+        dash_no_maint_rounds:         'Tiada pusingan penyelenggaraan dijumpai. Tambah pusingan dalam bahagian Program Penyelenggaraan.',
+        dash_no_chem_usage:           'Tiada data penggunaan kimia lagi. Kaitkan transaksi kimia dengan pusingan penyelenggaraan.',
+        dash_rainfall_chart_title:    '🌧️ Perbandingan Hujan',
+        dash_rainfall_chart_subtitle: 'Hujan bulanan (mm) — tahun lepas vs tahun semasa',
+        dash_no_rainfall_data:        'Tiada data hujan direkodkan lagi.',
+        dash_no_target_set:           'Tiada sasaran ditetapkan',
+        dash_lbl_target:              'Sasaran: ',
+        dash_lbl_cumulative_progress: 'Kemajuan Kumulatif mengikut Bulan (',
+        dash_lbl_no_data:             '  Tiada data',
+        dash_lbl_applied:             '  Digunakan : ',
+        dash_lbl_bags:                ' beg',
+        dash_lbl_cumulative:          '  Kumulatif: ',
+        dash_lbl_target_month:        '  ★ Bulan Sasaran',
+        dash_lbl_this_month:          '  Bulan ini: ',
+        dash_lbl_ha:                  ' Ha',
+        dash_lbl_max_dosage:          'Dos maksimum: ',
+        dash_no_dosage_limit:         'Tiada had dos',
+        dash_lbl_exceeded:            '⚠ Melebihi Had',
+        dash_lbl_within_limit:        '✓ Dalam Had',
+        dash_lbl_usage:               '  Penggunaan: ',
+        dash_lbl_max_short:           '  Maks  : ',
+        dash_lbl_max_chart:           'Maks',
+        /* Stock Transactions */
+        summary_filters:     'Penapis',
+        filter_date_from:    'Tarikh Dari',
+        filter_date_to:      'Tarikh Hingga',
+        btn_search:          'Cari',
+        btn_apply_filters:   'Guna Penapis',
+        btn_clear:           'Kosongkan',
+        btn_export:          '⬇️ Eksport ke Excel',
+        btn_print_pdf:       '🖨️ Cetak / PDF',
+        /* Location Area */
+        loc_add_title:       'Daftar Blok Baru',
+        loc_lbl_name:        'Nama Blok',
+        loc_lbl_area:        'Keluasan (Ha)',
+        loc_lbl_palms:       'Bilangan Pokok Sawit',
+        btn_save_loc:        'Simpan Lokasi',
+        btn_cancel_edit:     'Batal Edit',
+        btn_select_all:      '✔ Pilih Semua',
+        btn_clear_all:       '✖ Kosongkan Semua',
+        lbl_target_period:   'Tempoh Sasaran',
+        loc_import_title:    'Import Lokasi dari Fail',
+        loc_import_hint:     'Muat naik fail <b>CSV</b> atau <b>Excel (.xlsx)</b> dengan lajur: <code class="bg-green-100 px-1 rounded">Block Name</code>, <code class="bg-green-100 px-1 rounded">Area (Ha)</code>, <code class="bg-green-100 px-1 rounded">No. of Palm</code>. Nama blok yang sama akan dilangkau.',
+        btn_choose_file:     '📂 Pilih Fail',
+        no_file_selected:    'Tiada fail dipilih',
+        btn_download_template: '⬇️ Muat Turun Templat',
+        loc_registered_title:'Blok Berdaftar',
+        loc_total_area:      'Jumlah Keluasan:',
+        loc_total_palms:     'Jumlah Bilangan Pokok:',
+        /* Manuring Program */
+        manuring_subtitle:   'Tentukan pusingan pembajaan (cth. <i>Pusingan 1 - 2 kg MOP setiap pokok</i>). Apabila stok baja dikeluarkan (Keluar), pengguna mesti menghubungkannya kepada pusingan + blok.',
+        manuring_add_title:  'Tambah Pusingan Pembajaan',
+        manuring_lbl_round_name: 'Nama Pusingan',
+        manuring_lbl_fertilizer: 'Baja',
+        manuring_lbl_kg_palm:'kg setiap Pokok',
+        manuring_kg_hint:    'Digunakan untuk mengira Keperluan Baja (Bajet): <b>(Bilangan Pokok × kg/pokok) ÷ Kuantiti/Unit baja</b>. Tetapkan Kuantiti/Unit baja dalam Fail Item.',
+        manuring_lbl_notes:  'Nota',
+        btn_save_round:      'Simpan Pusingan',
+        manuring_defined_title: 'Pusingan Pembajaan Ditetapkan',
+        manuring_history_title: 'Sejarah Penggunaan Baja',
+        manuring_history_hint:  'Jana automatik daripada transaksi "Keluar" baja yang dikaitkan dengan pusingan.',
+        /* Manuring Progress */
+        progress_subtitle:   'Jejak kemajuan penggunaan baja merentas pusingan pembajaan dan blok. Bandingkan kuantiti sebenar yang digunakan berbanding keperluan baja yang dibajetkan.',
+        /* Edit Modal */
+        modal_edit_title:    '✏️ Edit Transaksi',
+        btn_save_changes:    'Simpan Perubahan',
+        btn_cancel:          'Batal',
+        btn_save:            'Simpan',
+        btn_close:           'Tutup',
+        profile_lbl_userid:  'ID Pengguna',
+        profile_lbl_role:    'Peranan',
+        cp_lbl_current:      'Kata Laluan Semasa',
+        cp_lbl_new:          'Kata Laluan Baru',
+        cp_lbl_confirm:      'Sahkan Kata Laluan Baru',
+        cp_ph_current:       'Masukkan kata laluan semasa',
+        cp_ph_new:           'Min 6 aksara',
+        cp_ph_confirm:       'Masukkan semula kata laluan baru',
+        /* Dashboard Chart */
+        dash_chart_title:    'Carta Tahap Stok',
+        chart_legend_low:    '⚠️ Stok Rendah',
+        chart_empty:         'Tiada data stok untuk dipaparkan.',
+        loading_data:        'Memuatkan data…',
+        chart_ok:            'OK',
+        chart_sub_fertilizer:'Kuantiti stok semasa untuk semua item baja',
+        chart_sub_chemical:  'Kuantiti stok semasa untuk semua item bahan kimia — bar merah menunjukkan stok rendah',
+        chart_sub_seedling:  'Kuantiti stok semasa untuk anak pokok sawit',
+
+        /* Maintenance Program (fieldmaint) */
+        nav_fieldmaint:      '🔧 Program Penyelenggaraan',
+        nav_maintprogress:   '📊 Kemajuan Penyelenggaraan',
+        nav_useradmin:       '👤 Pengurusan Pengguna',
+        nav_chemusage:       '⚗️ Penggunaan Racun',
+        page_chemusage:      '⚗️ Penggunaan Racun',
+        page_chemusage_sub:  'Lihat penggunaan kimia per hektar mengikut pusingan dan blok. Uruskan definisi bahan aktif dan kadar dos maksimum.',
+        page_fieldmaint:     '🔧 Program Penyelenggaraan',
+        page_maintprogress:  '📊 Kemajuan Penyelenggaraan',
+        page_useradmin:      '👤 Pengurusan Pengguna',
+        page_fieldmaint_sub: 'Tentukan pusingan penyelenggaraan untuk aktiviti ladang. Setiap pusingan menentukan blok terlibat dan nota berkaitan.',
+        page_maintprogress_sub: 'Jejak kemajuan penyelenggaraan padang mengikut pusingan dan blok. Rekod kawasan penyelenggaraan yang dituntut dan pantau penyiapan berbanding liputan blok yang dirancang.',
+        fm_form_title:       'Tambah Pusingan Penyelenggaraan',
+        fm_defined_title:    'Pusingan Penyelenggaraan Ditetapkan',
+        fm_col_round_name:   'Nama Pusingan',
+        fm_col_blocks:       'Blok Terlibat',
+        fm_col_notes:        'Nota',
+        fm_col_created:      'Tarikh Dicipta',
+        fm_col_transactions: 'Transaksi',
+        fm_lbl_round_name:   'Nama Pusingan',
+        fm_lbl_maint_type:   'Jenis Penyelenggaraan',
+        fm_lbl_blocks:       'Blok Terlibat',
+        fm_lbl_notes:        'Nota',
+        fm_btn_save:         'Simpan Pusingan',
+
+        /* Manuring Progress (roundprogress) */
+        rp_title_a:          'a) Pengeluaran Baja Mengikut Pusingan',
+        rp_title_b:          'b) Pengeluaran Baja Mengikut Blok',
+        rp_col_fertilizer:   'Baja',
+        rp_col_total_applied:'Jumlah Digunakan',
+        rp_col_budgeted:     'Keperluan (Bajet)',
+        rp_col_pct_applied:  '% Digunakan',
+        rp_col_applied_bags: 'Digunakan (beg)',
+        rp_col_budgeted_bags:'Keperluan (beg)',
+
+        /* Maintenance Progress & Chemical (maintprogress) */
+        mp_title_a:          'a) Kemajuan Penyelenggaraan Mengikut Pusingan',
+        mp_title_b:          'b) Kemajuan Penyelenggaraan Mengikut Blok',
+        mp_title_c:          'a) Penggunaan Racun per HA Mengikut Pusingan',
+        mp_title_d:          'b) Penggunaan Racun per HA Mengikut Blok',
+        mp_form_title:       '➕ Tambah Tuntutan Penyelenggaraan',
+        mp_lbl_round:        'Pusingan Penyelenggaraan',
+        mp_lbl_block:        'Blok',
+        mp_lbl_area:         'Kawasan Penyelenggaraan Dituntut (Ha)',
+        mp_lbl_month:        'Bulan Tuntutan',
+        mp_lbl_maint_type:   'Jenis Penyelenggaraan',
+        mp_btn_save:         'Simpan Tuntutan',
+        mp_col_total_area:   'Jumlah Kawasan Blok (Ha)',
+        mp_col_claimed:      'Jumlah Dituntut (Ha)',
+        mp_col_claimed_area: 'Kawasan Dituntut (Ha)',
+        mp_col_block_area:   'Kawasan Blok (Ha)',
+        mp_col_pct:          '% Kemajuan',
+        mp_col_total_qty:    'Jumlah Kuantiti Digunakan',
+        mp_col_usage_ha:     'Penggunaan / Ha',
+        col_date_month:      'Bulan',
+
+        /* Chemical Ingredient Setup */
+        ci_form_title:       '🧪 Persediaan Bahan Aktif Racun',
+        ci_lbl_name:         'Bahan Aktif',
+        ci_lbl_item:         'Item Racun Dikaitkan',
+        ci_lbl_unit:         'Unit',
+        ci_lbl_dosage:       'Kadar Dos Maksimum (pilihan)',
+        ci_lbl_density:      'Ketumpatan (kg per Liter) (pilihan — hanya diperlukan untuk menukar g/kg ⇄ Liter/ml)',
+        ci_density_hint:     'Stok yang direkod dalam gram/kg hanya boleh dipaparkan sebagai Liter/Ha jika anda masukkan ketumpatan bahan kimia di sini (semak label produk atau helaian data keselamatan). Biarkan kosong jika unit stok dan unit dos sudah jenis yang sama (cth. kedua-duanya isipadu, atau kedua-duanya berat).',
+        ci_btn_save:         'Simpan Bahan Aktif',
+        ci_col_chemical:     'Nama Racun',
+        ci_col_max_dosage:   'Dos Maks / Ha',
+        /* Fertilizer Application Record (fertrecord) */
+        sb_lbl_fertrecord:        'Rekod Pengeluaran Baja',
+        nav_fertrecord:           '📋 Rekod Pengeluaran Baja',
+        page_fertrecord:          '📋 Rekod Pengeluaran Baja',
+        page_fertrecord_sub:      'Transaksi baja harian mengikut blok dan pusingan pembajaan — jejak kuantiti masuk, keluar, dan baki terkini bagi setiap baja.',
+        fr_lbl_round:             'Pusingan Pembajaan',
+        fr_lbl_from:              'Tarikh Dari',
+        fr_lbl_to:                'Tarikh Hingga',
+        fr_select_round:          '-- Pilih Pusingan --',
+        fr_col_qty_in:            'Kuantiti Masuk',
+        fr_col_qty_out:           'Kuantiti Keluar',
+        fr_col_total_out:         'Jumlah Kuantiti Keluar',
+        fr_row_applied:           'Jumlah Digunakan',
+        fr_row_budgeted:          'Baja Yang Diperlukan (Bajet)',
+        fr_row_pct:               '% Digunakan',
+        fr_lbl_kgperpalm:         'kg Setiap Pokok',
+        fr_status_completed:      'Selesai',
+        fr_select_round_prompt:   'Sila pilih Pusingan Pembajaan di atas untuk melihat laporan penaburan baja.',
+        fr_bring_forward:         'Baki Bawa Ke Hadapan',
+        fr_no_data:               'Tiada rekod baja ditemui untuk penapis yang dipilih.',
+        /* Chemical Application Record (chemrecord) */
+        sb_lbl_chemrecord:        'Rekod Penggunaan Racun',
+        nav_chemrecord:           '⚗️ Rekod Penggunaan Racun',
+        page_chemrecord:          '⚗️ Rekod Penggunaan Racun',
+        page_chemrecord_sub:      'Transaksi racun harian mengikut blok — jejak kuantiti masuk, keluar, dan baki berjalan bagi setiap bahan racun.',
+        cr_lbl_item:              'Item Racun',
+        cr_select_item:           '-- Pilih Item Racun --',
+        cr_select_item_prompt:    'Sila pilih Item Racun di atas untuk melihat rekod penggunaan.',
+        /* Field Planting Record (plantrecord) */
+        sb_lbl_plantrecord:       'Rekod Penanaman Bibit',
+        nav_plantrecord:          '🌱 Rekod Penanaman Bibit',
+        page_plantrecord:         '🌱 Rekod Penanaman Bibit',
+        page_plantrecord_sub:     'Transaksi bibit harian mengikut blok — jejak kuantiti masuk, keluar, dan baki berjalan bagi setiap item bibit.',
+        pr_lbl_item:              'Item Bibit',
+        pr_select_item:           '-- Pilih Item Bibit --',
+        pr_select_item_prompt:    'Sila pilih Item Bibit di atas untuk melihat rekod penanaman.',
+        pr_col_penerimaan:        'Kuantiti Masuk',
+        pr_col_pengeluaran:       'Kuantiti Keluar',
+        pr_col_jumlah:            'Jumlah Kuantiti Keluar',
+        pr_no_data:               'Tiada rekod penanaman ditemui untuk penapis yang dipilih.',
+        /* FFB Production Record (ffbrecord) */
+        sb_lbl_ffbrecord:         'Pengeluaran FFB',
+        tab_ffb_record:           'Pengeluaran FFB',
+        page_ffbrecord:           '🌴 Rekod Pengeluaran FFB',
+        page_ffbrecord_sub:       'Rekod pengeluaran FFB bulanan, bilangan pemotong dan gred FFB. Angka yang disimpan di sini dihubungkan terus ke carta Laporan Pengurusan.',
+        ffb_lbl_year:             'Tahun',
+        ffb_tbl_title:            'Data FFB Bulanan',
+        ffb_col_ffb_mt:           'FFB (MT)',
+        ffb_col_harvesters:       'Pemotong',
+        ffb_col_grading:          'Penilaian (%)',
+        ffb_col_yield:            'Hasil / Ha (MT)',
+        /* Rainfall */
+        sb_section_rainfall:      'Hujan',
+        sb_lbl_rainfall:          'Transaksi Hujan',
+        sb_lbl_rainfallreport:    'Rekod Hujan Bulanan',
+        tab_rainfall_txns:        'Transaksi Hujan',
+        tab_rainfall_report:      'Rekod Hujan Bulanan',
+        tab_rainfall_summary:     'Rekod Hujan Tahunan',
+        nav_rainfall:             '🌧️ Transaksi Hujan',
+        page_rainfallsummary:     '📊 Rekod Hujan Tahunan',
+        page_rainfallsummary_sub: 'Jumlah bulanan tahunan dengan varians tahun ke tahun.',
+        rf_sum_title:             'Rekod Hujan Tahunan',
+        rf_sum_col_year:          'Tahun',
+        rf_sum_col_desc:          'Keterangan',
+        rf_sum_col_total:         'Jumlah',
+        rf_sum_desc:              'Hujan (mm)',
+        rf_sum_variance:          'Varians Hujan (mm)',
+        page_rainfall:            '🌧️ Transaksi Hujan',
+        page_rainfallreport:      '📊 Rekod Hujan Bulanan',
+        page_rainfallreport_sub:  'Ringkasan hujan bulanan mengikut hari bagi tahun yang dipilih.',
+        rf_rpt_year_lbl:          'Tahun',
+        rf_rpt_title:             'HUJAN BULANAN (MM) BAGI TAHUN',
+        rf_rpt_total:             'JUMLAH',
+        rf_rpt_total_row:         'JUMLAH',
+        page_rainfall_sub:        'Rekod bacaan hujan harian dengan tarikh, jumlah (mm), dan gambar pilihan.',
+        rf_add_title:             'Tambah Transaksi Hujan',
+        rf_edit_title:            'Edit Transaksi Hujan',
+        rf_lbl_date:              'Tarikh',
+        rf_lbl_mm:                'Hujan (mm)',
+        rf_lbl_photo:             'Gambar (pilihan)',
+        rf_btn_upload:            'Muat Naik Gambar',
+        rf_btn_camera:            'Ambil Gambar',
+        rf_btn_add:               'Tambah Transaksi Hujan',
+        rf_btn_clear_photo:       'Padam Gambar',
+        rf_btn_save:              'Simpan Transaksi',
+        rf_table_title:           'Transaksi Hujan',
+        rf_col_date:              'Tarikh',
+        rf_col_mm:                'Hujan (mm)',
+        rf_col_photo:             'Gambar',
+        rf_col_action:            'Tindakan',
+        rf_no_data:               'Tiada rekod hujan lagi.',
+        rf_saved_ok:              'Transaksi hujan berjaya disimpan!',
+
+        /* Tools module */
+        sb_section_tools:         'Peralatan',
+        sb_lbl_tools:             'Transaksi Peralatan',
+        sb_lbl_toolsrecord:       'Rekod Peralatan',
+        home_card_tools:          'Peralatan',
+        mobile_preview_back:      'Kembali ke Laman Web',
+        sb_section_mgmtreport:    'Laporan Pengurusan',
+        sb_lbl_mgmtreport:        'Laporan Pengurusan',
+        home_card_mgmtreport:     'Laporan Pengurusan',
+        page_mgmtreport:          '📊 Laporan Pengurusan',
+        page_mgmtreport_sub:      'Penilaian prestasi ladang, bulan demi bulan.',
+        mgmtreport_print:         'Cetak / PDF',
+        mgmtreport_month:         'Bulan laporan',
+        mgmtreport_back:          'Plantation Operation',
+        gw_company_nomatch:       'Tiada ladang di sini sepadan dengan syarikat Intranet "{c}". Pilih ladang di atas, atau tetapkan nama ladang yang tepat di Intranet Admin, Master Manage, Connector.',
+        gw_company_ambiguous:     'Syarikat Intranet "{c}" boleh sepadan dengan beberapa ladang ({e}). Pilih ladang di atas, atau tetapkan nama ladang yang tepat di Intranet Admin, Master Manage, Connector.',
+        mgmtreport_input:         'Masukkan angka',
+        mgmtreport_input_title:   'Angka bulanan',
+        mgmtreport_f_ffb:         'Hasil FFB (MT)',
+        mgmtreport_f_grading:     'Grading Buah (%)',
+        mgmtreport_f_harvesters:  'Jumlah Penombak (orang)',
+        mgmtreport_f_notes:       'Catatan',
+        mgmtreport_cancel:        'Batal',
+        mgmtreport_save:          'Simpan',
+        mgmtreport_pending:       'Menunggu input',
+        mgmtreport_month_required:'Pilih bulan dahulu.',
+        mgmtreport_bad_number:    'Sila semak angka.',
+        mgmtreport_save_failed:   'Tidak dapat simpan. Jadual port_mgmt_monthly sudah dibuat?',
+        mgmtreport_pick_estate:   'Pilih ladang di bahagian atas dahulu.',
+        mgmtreport_sample:        'Angka pada helaian ini ditaip daripada laporan bercetak. Guna "Masukkan angka" untuk mengisi angka bulanan sebenar.',
+        mgmtreport_nodata:        'Belum ada angka untuk ladang dan bulan ini. Guna "Masukkan angka" untuk mengisi angka bulanan.',
+        page_tools:               '🔧 Transaksi Peralatan',
+        page_tools_sub:           'Rekod peralatan yang dikeluarkan dan diterima di stor.',
+        page_toolsrecord:         '📋 Rekod Peralatan',
+        page_toolsrecord_sub:     'Lihat rekod pengeluaran peralatan mengikut nama pekerja.',
+        page_tools_rec_heading:   '📋 Rekod Peralatan',
+        page_tools_rec_sub:       'Lihat rekod pengeluaran peralatan mengikut nama pekerja.',
+        tab_tools_txn:            '📋 Transaksi Peralatan',
+        tab_tools_rec:            '📊 Rekod Peralatan',
+        tools_stock_balance:      'Baki Stok Semasa',
+        tools_txn_title:          'Transaksi Peralatan',
+        tools_btn_add:            '+ Tambah Transaksi',
+        tools_type_in:            'Masuk Stor',
+        tools_type_out:           'Keluar Stor',
+        tools_no_txn:             'Tiada transaksi peralatan lagi.',
+        tools_form_add_title:     'Tambah Transaksi Peralatan',
+        tools_form_edit_title:    'Edit Transaksi Peralatan',
+        tools_saved_ok:           'Transaksi peralatan berjaya disimpan!',
+        toolsrecord_title:        'Pengeluaran Mengikut Pekerja',
+        tools_no_record:          'Tiada rekod peralatan lagi.',
+        opt_all_workers:          'Semua Pekerja',
+        cat_tools:                'Peralatan',
+        col_worker:               'Pekerja',
+        tools_lbl_items:          'Jenis Peralatan',
+        tools_lbl_items_hint:     'Sila tandakan peralatan yang ingin diambil',
+        toolsrecord_col_worker:   'Nama Pengguna Pekerja',
+        toolsrecord_table_title:  'REKOD PERALATAN',
+        /* Dashboard — Seedling Planting Chart */
+        dash_seedling_plant_title:  '🌱 Penanaman Anak Sawit',
+        dash_seedling_plant_sub:    'Penanaman bulanan vs kumulatif — transaksi Keluar Anak Sawit',
+        dash_seedling_plant_empty:  'Tiada rekod penanaman anak sawit lagi.',
+        dash_seedling_monthly:      'Pencapaian',
+        dash_seedling_cumulative:   'Pencapaian (Kumulatif)',
+        dash_seedling_yaxis:        'Bibit',
+        /* Dashboard — Email & Comments */
+        dash_email_btn:           'E-mel',
+        dash_comment_btn:         'Ulasan',
+        dash_email_modal_title:   'E-mel Papan Pemuka',
+        dash_email_to_label:      'Hantar Kepada (Pengurus)',
+        dash_email_msg_label:     'Mesej (pilihan)',
+        dash_email_note:          'Ini akan membuka aplikasi e-mel anda dengan pautan papan pemuka tersedia.',
+        dash_email_cancel:        'Batal',
+        dash_email_send:          'Hantar E-mel',
+        dash_comment_title:       'Ulasan',
+        dash_comment_empty:       'Tiada ulasan lagi.',
+        dash_comment_submit:      'Hantar Ulasan',
+        dash_comment_placeholder: 'Tulis ulasan…',
+    }
+};
+
+// Current active language (default English)
+let currentLang = 'en';
+
+/**
+ * Switch UI language to `lang` ('en' or 'ms').
+ * Walks every [data-i18n] element and replaces its innerHTML with the
+ * matching translation. Also updates the toggle button styles and the
+ * page <title>. Persists the preference to localStorage.
+ */
+/** Set each sidebar nav button's title attribute from its current label
+ *  text, so hovering an icon still shows its name once the sidebar is
+ *  collapsed to icons-only. Called after every language switch. */
+function refreshNavTooltips() {
+    document.querySelectorAll('#sidebar .nav-item').forEach(btn => {
+        const label = btn.querySelector('.sb-label');
+        if (label) btn.title = label.textContent.trim();
+    });
+}
+
+function setLang(lang) {
+    if (!I18N[lang]) return;
+    currentLang = lang;
+    localStorage.setItem('opp_lang', lang);
+
+    const dict = I18N[lang];
+
+    // Translate every tagged element
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (dict[key] !== undefined) {
+            // Use innerHTML so tags like <b> and <i> render correctly
+            el.innerHTML = dict[key];
+        }
+    });
+
+    // Translate placeholder attributes
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        const key = el.getAttribute('data-i18n-placeholder');
+        if (dict[key] !== undefined) el.placeholder = dict[key];
+    });
+
+    // Update page title
+    document.title = lang === 'ms'
+        ? 'Ladang Sawit - Sistem Pengurusan Stok'
+        : 'Oil Palm Plantation - Stock Management System';
+
+    // Keep nav button tooltips (used when the sidebar is collapsed to icons
+    // only) in sync with whichever language is currently active.
+    refreshNavTooltips();
+
+    // Re-render card-style date picker placeholders in the new language.
+    refreshAllDateDisplays();
+
+    // Highlight the active language button using inline styles
+    var enBtn = document.getElementById('langEN');
+    var msBtn = document.getElementById('langMS');
+    if (enBtn) {
+        enBtn.style.background = lang === 'en' ? '#fff' : 'transparent';
+        enBtn.style.color      = lang === 'en' ? '#1B5E20' : 'rgba(255,255,255,0.75)';
+    }
+    if (msBtn) {
+        msBtn.style.background = lang === 'ms' ? '#fff' : 'transparent';
+        msBtn.style.color      = lang === 'ms' ? '#1B5E20' : 'rgba(255,255,255,0.75)';
+    }
+    // Sync top header language toggle
+    var topEnBtn = document.getElementById('topLangEN');
+    var topMsBtn = document.getElementById('topLangMS');
+    if (topEnBtn) {
+        topEnBtn.style.background = lang === 'en' ? '#2E7D32' : '#F0FDF4';
+        topEnBtn.style.color      = lang === 'en' ? '#fff'    : '#2E7D32';
+    }
+    if (topMsBtn) {
+        topMsBtn.style.background = lang === 'ms' ? '#2E7D32' : '#F0FDF4';
+        topMsBtn.style.color      = lang === 'ms' ? '#fff'    : '#2E7D32';
+    }
+
+    // Re-render summary table so data-label attributes and action buttons
+    // reflect the new language immediately.
+    if (typeof renderSummary === 'function') renderSummary();
+
+    // Re-render the Stock Ledger pivot table too — its Item/Detail/Month
+    // header and Quantity In/Out/Balance row labels are built from the
+    // I18N dict in JS, not [data-i18n] attributes, so they need an
+    // explicit re-render on language switch like Stock Summary above.
+    if (typeof renderLedger === 'function') renderLedger();
+
+    // Repopulate JS-built dropdowns whose placeholder text comes from the
+    // i18n dict (not data-i18n attributes) so they update on language switch.
+    if (typeof populateLocationDropdowns === 'function') populateLocationDropdowns();
+    if (typeof filterTxnItemsByCategory === 'function') filterTxnItemsByCategory();
+    if (typeof updateManuringVisibility === 'function') updateManuringVisibility();
+
+    // Re-render stock balance charts so the "Balance as at:" / "Stok setakat:"
+    // footer label updates immediately when the language changes.
+    if (typeof renderLiveStockChart === 'function') renderLiveStockChart();
+
+    // Re-render dashboard tracker cards — month labels, card header text, and
+    // chart tooltips are built from the i18n dict at render time, so they need
+    // a full rebuild when the language changes.
+    if (typeof renderManuringPctChart === 'function') renderManuringPctChart();
+    if (typeof renderMaintPctTracker === 'function') renderMaintPctTracker();
+    if (typeof renderChemUsageTracker === 'function') renderChemUsageTracker();
+    if (typeof renderRainfallChart  === 'function') renderRainfallChart();
+    if (typeof renderSeedlingPlantingChart === 'function') renderSeedlingPlantingChart();
+    if (typeof renderRainfallReport  === 'function') renderRainfallReport();
+    if (typeof renderRainfallSummary === 'function') renderRainfallSummary();
+    if (typeof renderFertRecord === 'function') renderFertRecord();
+    if (typeof renderChemRecord === 'function') renderChemRecord();
+    if (typeof renderPlantRecord === 'function') renderPlantRecord();
+    // Re-render tools tables only when the tools/toolsrecord section is currently active
+    var toolsEl = document.getElementById('tools');
+    var toolsRecEl = document.getElementById('toolsrecord');
+    if (toolsRecEl && toolsRecEl.classList.contains('active')) {
+        if (typeof renderToolsRecord === 'function') renderToolsRecord();
+    } else if (toolsEl && toolsEl.classList.contains('active')) {
+        var recPanel = document.getElementById('toolsTabRecPanel');
+        if (recPanel && recPanel.style.display !== 'none') {
+            if (typeof renderToolsRecord === 'function') renderToolsRecord();
+        } else {
+            if (typeof renderToolsTxns === 'function') renderToolsTxns();
+            if (typeof renderToolsStockSummary === 'function') renderToolsStockSummary();
+        }
+    }
+}
+/* =================================================================
+   AUTH SYSTEM
+   - Super Admin: hardcoded, full access.
+   - Normal Users: stored in Supabase table `port_users` (global, not
+     estate-scoped) so any user can log in from any device. Passwords
+     are SHA-256 hashed client-side before ever leaving the browser —
+     only the hash is sent to / stored in Supabase.
+   - A localStorage copy (`opp_auth_users`) is kept ONLY as an instant-
+     render cache (so the User Management table isn't empty while the
+     network request is in flight); it is never the source of truth.
+   - Session persisted in sessionStorage so refresh keeps you logged in.
+   ================================================================= */
+
+// ── Constants ──────────────────────────────────────────────────────
+const AUTH_KEYS = {
+    users:   'opp_auth_users',   // local cache of users (array) — NOT source of truth
+    session: 'opp_auth_session', // current session (object)
+};
+const USERS_TABLE = 'port_users';
+
+// All permission-controlled navigable sections (useradmin is super-admin-only and excluded)
+const ALL_SECTIONS = [
+    // Overview
+    { id: 'dashboard',       label: '📊 Dashboard',                  group: 'Overview' },
+    // Stock
+    { id: 'transactions',    label: '🔄 Record Stock',               group: 'Stock' },
+    { id: 'summary',         label: '📑 Stock Transactions',         group: 'Stock' },
+    { id: 'ledger',          label: '📒 Stock Summary',              group: 'Stock' },
+    // Field Operations
+    { id: 'roundprogress',   label: '📈 Fertilizer Issuance',        group: 'Field Operations' },
+    { id: 'maintprogress',   label: '📊 Maintenance Progress',       group: 'Field Operations' },
+    { id: 'chemusage',       label: '⚗️ Chemical Usage',             group: 'Field Operations' },
+    // Reports
+    { id: 'fertrecord',      label: '📋 Fertilizer Issuance Record', group: 'Reports' },
+    { id: 'chemrecord',      label: '⚗️ Chemical Issuance Record',   group: 'Reports' },
+    { id: 'plantrecord',     label: '🌱 Field Planting Record',      group: 'Reports' },
+    // Tools
+    { id: 'tools',           label: '🔧 Tools Transactions',         group: 'Tools' },
+    { id: 'toolsrecord',     label: '📋 Tools Record',               group: 'Tools' },
+];
+
+// Sections shown in user management for Estate Users (mobile interface)
+const ESTATE_SECTIONS = [
+    { id: 'estate_baja',      label: '🌿 Baja (Fertilizer)',              group: 'Mobile Modules' },
+    { id: 'estate_racun',     label: '⚗️ Racun (Chemical)',               group: 'Mobile Modules' },
+    { id: 'estate_anak',      label: '🌱 Anak Sawit (Oil Palm Seedling)', group: 'Mobile Modules' },
+    { id: 'mobile_rainfall',  label: '🌧️ Hujan (Rainfall)',              group: 'Mobile Modules' },
+    { id: 'tools_mobile_cat', label: '🔧 Peralatan (Tools)',              group: 'Mobile Modules' },
+];
+
+// Module groupings for the new user management layout (HQ users)
+const USER_MODULES = [
+    { name: 'Dashboard',        icon: '🏠', iconBg: '#16a34a', sections: ['dashboard'] },
+    { name: 'Stock Record',     icon: '📦', iconBg: '#0284c7', sections: ['transactions', 'summary', 'ledger'] },
+    { name: 'Field Operations', icon: '🌿', iconBg: '#9333ea', sections: ['roundprogress', 'maintprogress', 'chemusage'] },
+    { name: 'Reports',          icon: '📄', iconBg: '#3b82f6', sections: ['fertrecord', 'chemrecord', 'plantrecord'] },
+    { name: 'Tools',            icon: '🔧', iconBg: '#f97316', sections: ['tools', 'toolsrecord'] },
+];
+// Module groupings for estate users (mobile)
+const ESTATE_MODULES = [
+    { name: 'Fertilizer',  icon: '🌿', iconBg: '#16a34a', sections: ['estate_baja'] },
+    { name: 'Chemical',    icon: '⚗️', iconBg: '#8b5cf6', sections: ['estate_racun'] },
+    { name: 'Oil Palm',    icon: '🌱', iconBg: '#22c55e', sections: ['estate_anak'] },
+    { name: 'Rainfall',    icon: '🌧️', iconBg: '#f59e0b', sections: ['mobile_rainfall'] },
+    { name: 'Tools',       icon: '🔧', iconBg: '#f97316', sections: ['tools_mobile_cat'] },
+];
+// Super Admin — identified by email; password is managed in Supabase Auth.
+const SUPER_ADMIN = {
+    email: 'hqadmin.puigroups@gmail.com',
+    name:  'HQ Admin',
+    role:  'superadmin',
+};
+
+// Convert a plain User ID to an internal key used for port_users lookup.
+// Real email addresses (containing '@') are passed through unchanged.
+function toAuthEmail(userId) {
+    return userId.includes('@') ? userId : userId + '@psms.app';
+}
+
+// SHA-256 hex digest — used to store/verify passwords for non-SA users.
+async function sha256Hex(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// All account types available in the system.
+// 'superadmin' = Super Admin — full access, no custom permissions needed.
+// 'hq_user'    = HQ User — website interface, custom permissions.
+// 'estate_user'= Estate User — mobile interface only, custom permissions.
+const ROLES = [
+    { value: 'superadmin',  label: 'Super Admin',  icon: '⭐', badgeClass: 'bg-purple-100 text-purple-800', fullLabel: 'Super Admin — full access to everything' },
+    { value: 'admin',       label: 'Admin',        icon: '🛡️', badgeClass: 'bg-orange-100 text-orange-800', fullLabel: 'Admin — website interface, custom permissions, manages users of their companies' },
+    { value: 'hq_user',     label: 'HQ User',      icon: '🏢', badgeClass: 'bg-blue-100 text-blue-800',    fullLabel: 'HQ User — website interface, custom permissions' },
+    { value: 'estate_user', label: 'Estate User',  icon: '🌿', badgeClass: 'bg-green-100 text-green-800',  fullLabel: 'Estate User — mobile interface only, custom permissions' },
+];
+
+function getRoleDef(roleValue) {
+    return ROLES.find(r => r.value === roleValue) || { label: roleValue, icon: '👤', badgeClass: 'bg-gray-100 text-gray-700' };
+}
+
+function isEstateMobile(session) {
+    return session && session.role === 'estate_user';
+}
+
+
+function stepTxnQty(delta) {
+    var inp = document.getElementById('txnQty');
+    if (!inp) return;
+    var step = parseFloat(inp.step) || 1;
+    var val  = parseFloat(inp.value) || 0;
+    var next = Math.max(0, parseFloat((val + delta * step).toFixed(3)));
+    inp.value = next;
+    updateTxnQtyConversion();
+}
+
+function resetTxnTypeBtns() {
+    ['In','Out','Adj'].forEach(function(t) {
+        var btn = document.getElementById('txnTypeBtn' + t);
+        if (btn) { btn.style.borderColor='#E2E8F0'; btn.style.background='#F8FAFC'; btn.style.color='#374151'; }
+    });
+}
+
+function selectTxnType(type) {
+    var sel = document.getElementById('txnType');
+    if (!sel) return;
+    sel.value = type;
+    sel.dispatchEvent(new Event('change'));
+    var styles = { In: ['#16a34a','#DCFCE7','#166534'], Out: ['#dc2626','#FEE2E2','#991B1B'], Adj: ['#7c3aed','#EDE9FE','#5b21b6'] };
+    ['In','Out','Adj'].forEach(function(t) {
+        var btn = document.getElementById('txnTypeBtn' + t);
+        if (!btn) return;
+        var s = t === type ? styles[t] : null;
+        btn.style.borderColor = s ? s[0] : '#E2E8F0';
+        btn.style.background  = s ? s[1] : '#F8FAFC';
+        btn.style.color       = s ? s[2] : '#374151';
+    });
+}
+
+function selectEditTxnType(type) {
+    var sel = document.getElementById('editTxnType');
+    if (!sel) return;
+    sel.value = type;
+    sel.dispatchEvent(new Event('change'));
+    var styles = { In: ['#16a34a','#DCFCE7','#166534'], Out: ['#dc2626','#FEE2E2','#991B1B'] };
+    ['In','Out'].forEach(function(t) {
+        var btn = document.getElementById('editTxnTypeBtn' + t);
+        if (!btn) return;
+        var s = t === type ? styles[t] : null;
+        btn.style.borderColor = s ? s[0] : '#E2E8F0';
+        btn.style.background  = s ? s[1] : '#F8FAFC';
+        btn.style.color       = s ? s[2] : '#374151';
+    });
+}
+
+/* ── Photo source picker ───────────────────────────────────────── */
+var _photoMenuTarget = null;
+function showPhotoSelectMenu(target) {
+    _photoMenuTarget = target;
+    var menu = document.getElementById('photoSelectMenu');
+    if (menu) menu.style.display = 'flex';
+}
+function hidePhotoSelectMenu(e) {
+    if (e && e.target !== document.getElementById('photoSelectMenu')) return;
+    document.getElementById('photoSelectMenu').style.display = 'none';
+    _photoMenuTarget = null;
+}
+function triggerPhotoOption(option) {
+    document.getElementById('photoSelectMenu').style.display = 'none';
+    var prefix = _photoMenuTarget || 'txn';
+    var inputId = option === 'camera' ? (prefix + 'PictureCamera') :
+                  option === 'file'   ? (prefix + 'PictureFile')   :
+                                        (prefix + 'Picture');
+    var inp = document.getElementById(inputId);
+    _photoMenuTarget = null;
+    if (inp) inp.click();
+}
+
+/* ── Item balance display ──────────────────────────────────────── */
+function updateTxnItemBalance() {
+    var itemId = document.getElementById('txnItem').value;
+    var balEl  = document.getElementById('txnItemBalance');
+    if (!balEl) return;
+    if (!itemId) { balEl.textContent = ''; return; }
+    var item = (typeof items !== 'undefined' ? items : []).find(function(i) { return String(i.id) === String(itemId); });
+    if (!item) { balEl.textContent = ''; return; }
+    var txns = (typeof transactions !== 'undefined' ? transactions : []);
+    var baseBalance = txns.filter(function(t) { return String(t.itemId) === String(itemId); })
+        .reduce(function(acc, t) {
+            var qty = parseFloat(t.qty) || 0;
+            return acc + (t.type === 'In' ? qty : -qty);
+        }, 0);
+    var pkgUnit    = item.packageUnit;
+    var qtyPerPkg  = parseFloat(item.qtyPerUnit) || 0;
+    var dispQty, dispUnit;
+    if (pkgUnit && qtyPerPkg > 0) {
+        dispQty  = parseFloat((baseBalance / qtyPerPkg).toFixed(2));
+        dispUnit = pkgUnit;
+    } else {
+        dispQty  = parseFloat(baseBalance.toFixed(2));
+        dispUnit = item.baseUnit || item.unit || '';
+    }
+    var _d = I18N[currentLang] || I18N['en'];
+    balEl.textContent = (_d.lbl_balance || 'Available stock:') + ' ' + dispQty + ' ' + dispUnit;
+    balEl.style.color = dispQty < 0 ? '#DC2626' : '#16a34a';
+}
+
+/* ── Block row total ────────────────────────────────────────────── */
+function updateTxnRowTotal() {
+    var cards   = Array.from(document.querySelectorAll('#txnRowsBody .txn-row-card'));
+    var totalEl = document.getElementById('txnRowsTotal');
+    var valEl   = document.getElementById('txnRowsTotalVal');
+    if (!totalEl || !valEl) return;
+    if (cards.length === 0) { valEl.textContent = '—'; return; }
+    var itemId = document.getElementById('txnItem').value;
+    var item   = (typeof items !== 'undefined' ? items : []).find(function(i) { return String(i.id) === String(itemId); });
+    var baseTotal = cards.reduce(function(acc, card) {
+        var rawQty  = parseFloat(card.querySelector('.txn-row-qty').value) || 0;
+        var unitEl  = card.querySelector('.txn-row-unit');
+        var unitVal = unitEl ? unitEl.value : 'base';
+        return acc + convertToBase(rawQty, unitVal, item);
+    }, 0);
+    var pkgUnit   = item && item.packageUnit;
+    var qtyPerPkg = item && parseFloat(item.qtyPerUnit);
+    var dispQty, dispUnit;
+    if (pkgUnit && qtyPerPkg > 0) {
+        dispQty  = parseFloat((baseTotal / qtyPerPkg).toFixed(2));
+        dispUnit = pkgUnit;
+    } else {
+        dispQty  = parseFloat(baseTotal.toFixed(2));
+        dispUnit = (item && (item.baseUnit || item.unit)) || '—';
+    }
+    valEl.textContent = dispQty + ' ' + dispUnit;
+    totalEl.style.display = 'flex';
+}
+
+/* ── Success banner ─────────────────────────────────────────────── */
+function showTxnSuccessBanner(msg) {
+    var existing = document.getElementById('txnSuccessBanner');
+    if (existing) existing.remove();
+    var banner = document.createElement('div');
+    banner.id = 'txnSuccessBanner';
+    banner.textContent = msg;
+    banner.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#16a34a;color:#fff;font-family:Inter,sans-serif;font-size:15px;font-weight:700;padding:14px 28px;border-radius:14px;box-shadow:0 4px 20px rgba(22,163,74,.35);z-index:9999;pointer-events:none;transition:opacity .4s;';
+    document.body.appendChild(banner);
+    setTimeout(function() { banner.style.opacity = '0'; }, 2200);
+    setTimeout(function() { if (banner.parentNode) banner.remove(); }, 2700);
+}
+
+function stepEditTxnQty(delta) {
+    var inp = document.getElementById('editTxnQty');
+    if (!inp) return;
+    var step = parseFloat(inp.step) || 1;
+    var val  = parseFloat(inp.value) || 0;
+    var next = Math.max(0, parseFloat((val + delta * step).toFixed(3)));
+    inp.value = next;
+    updateEditTxnQtyConversion();
+}
+
+function updateEditTxnQtyConversion() {
+    var txn    = transactions.find(function(x) { return String(x.id) === String(document.getElementById('editTxnId').value); });
+    var item   = txn ? items.find(function(i) { return String(i.id) === String(txn.itemId); }) : null;
+    var convEl = document.getElementById('editTxnQtyConversion');
+    if (!convEl) return;
+    if (!item || !item.packageUnit || !item.qtyPerUnit) { convEl.classList.add('hidden'); return; }
+    var rawQty   = parseFloat(document.getElementById('editTxnQty').value) || 0;
+    var unitType = (document.getElementById('editTxnQtyUnit') || {}).value || 'base';
+    if (rawQty <= 0) { convEl.classList.add('hidden'); return; }
+    var baseUnit = item.baseUnit || item.unit;
+    var pkgUnit  = item.packageUnit;
+    var factor   = parseFloat(item.qtyPerUnit) || 1;
+    if (unitType === 'package') {
+        convEl.textContent = '= ' + (rawQty * factor).toFixed(2) + ' ' + baseUnit;
+    } else {
+        convEl.textContent = '= ' + (factor > 0 ? rawQty / factor : 0).toFixed(2) + ' ' + pkgUnit;
+    }
+    convEl.classList.remove('hidden');
+}
+
+function toggleTxnPhotoMenu() {
+    var menu = document.getElementById('txnPhotoMenu');
+    if (menu) menu.style.display = menu.style.display === 'none' ? '' : 'none';
+}
+
+function closeTxnPhotoMenu() {
+    var menu = document.getElementById('txnPhotoMenu');
+    if (menu) menu.style.display = 'none';
+}
+
+
+
+// ── Helpers ────────────────────────────────────────────────────────
+// Local cache only — instant render while Supabase request is pending.
+function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch (_e) { return []; } }
+function saveUsersCache(u)   { localStorage.setItem(AUTH_KEYS.users, JSON.stringify(u)); }
+function loadSession()       { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.session)) || null; } catch (_e) { return null; } }
+function saveSession(s)      { localStorage.setItem(AUTH_KEYS.session, JSON.stringify(s)); }
+function clearSession()      { localStorage.removeItem(AUTH_KEYS.session); }
+
+// Convert a Supabase row (snake_case) <-> the app's in-memory user shape (camelCase).
+// Note: password_hash is preserved in round-trips but is no longer used for auth
+// (authentication is handled by Supabase Auth; port_users stores profile data only).
+function rowToUser(row) {
+    const rawPerms = row.permissions || {};
+    const role = (typeof rawPerms === 'object' && !Array.isArray(rawPerms) && rawPerms.__role)
+        ? rawPerms.__role : 'user';
+    return {
+        id:           row.id,
+        name:         row.name,
+        email:        row.email,
+        passwordHash: row.password_hash,
+        estates:      row.estates || [],
+        permissions:  rawPerms,
+        role,
+        status:      row.status || 'active',
+        lastActive:  row.last_active || null,
+    };
+}
+function userToRow(u) {
+    const perms = Object.assign({}, u.permissions || {});
+    if (u.role && u.role !== 'user') perms.__role = u.role;
+    else delete perms.__role;
+    const row = {
+        id:            u.id,
+        name:          u.name,
+        email:         u.email,
+        password_hash: u.passwordHash,
+        estates:       u.estates || [],
+        permissions:   perms,
+        status:        u.status || 'active',
+    };
+    if (u.lastActive !== undefined) row.last_active = u.lastActive;
+    return row;
+}
+
+// ── Supabase-backed user CRUD ───────────────────────────────────────
+// Fetch the full user list from Supabase (source of truth) and refresh
+// the local cache. Falls back to the cache if the request fails (e.g.
+// offline) so the User Management screen still shows something.
+async function fetchUsersFromSupabase() {
+    try {
+        const { data, error } = await supabaseClient.from(USERS_TABLE).select('id,name,email,estates,permissions,status,last_active');
+        if (error) throw error;
+        const users = (data || []).map(rowToUser);
+        saveUsersCache(users);
+        return users;
+    } catch (err) {
+        console.error('[Supabase] fetch users failed, using local cache', err);
+        return loadUsersCache();
+    }
+}
+
+// Look up a single user by email directly against Supabase (used at
+// login time so any device sees the latest account, not a stale cache).
+async function fetchUserByEmail(email) {
+    try {
+        const { data, error } = await supabaseClient
+            .from(USERS_TABLE).select('id,name,email,estates,permissions,status,last_active').eq('email', email).maybeSingle();
+        if (error) throw error;
+        return data ? rowToUser(data) : null;
+    } catch (err) {
+        console.error('[Supabase] fetch user by email failed, trying local cache', err);
+        const cached = loadUsersCache();
+        return cached.find(u => u.email === email) || null;
+    }
+}
+
+// Fetch all Supabase Auth users via the get_auth_users() SECURITY DEFINER function.
+// Falls back to empty array if the function doesn't exist yet.
+async function fetchAuthUsers() {
+    try {
+        const { data, error } = await supabaseClient.rpc('get_auth_users');
+        if (error) throw error;
+        // Filter out test/orphan accounts that should not appear in the UI
+        const HIDDEN_EMAILS = ['test@test.com'];
+        return (data || []).filter(function(u) { return !HIDDEN_EMAILS.includes((u.email || '').toLowerCase()); });
+    } catch (err) {
+        console.warn('[Supabase] get_auth_users RPC not available — run the SQL setup first', err);
+        return [];
+    }
+}
+
+async function updateUserInSupabase(user) {
+    const { error } = await supabaseClient
+        .from(USERS_TABLE).update(userToRow(user)).eq('id', user.id);
+    if (error) throw error;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// ESTATE MANAGEMENT
+// ══════════════════════════════════════════════════════════════════════
+
+// Global list — seeded with hardcoded defaults so the app works even
+// before the async Supabase fetch completes.
+let GLOBAL_ESTATES = ['Elewsun','Estet Seri Mawar','Gama Menang','Mega Jutamas (Suai)',
+    'Meridian Palma','MJM Plantation 1','MJM Plantation 2','MJM Plantation 3',
+    'Mono Gaya','Sungai Mak Plantation','Ulu Niah Estate'];
+
+// The estate list follows the MJM Intranet companies (port_estates is synced
+// from the Intranet by stock-master-sync). Inactive rows are hidden.
+let GLOBAL_ESTATE_ROWS = [];
+
+async function loadEstatesFromSupabase() {
+    try {
+        let res = await supabaseClient.from('port_estates').select('name, is_active, company_name, intranet_id').order('sort_order').order('name');
+        if (res.error) res = await supabaseClient.from('port_estates').select('name').order('name'); // before the 20261123 migration
+        if (res.error) throw res.error;
+        const data = (res.data || []).filter(r => r.is_active !== false);
+        GLOBAL_ESTATE_ROWS = data;
+        if (data.length > 0) GLOBAL_ESTATES = data.map(r => r.name);
+    } catch (e) {
+        console.warn('Could not load estates from Supabase, using defaults:', e.message);
+    }
+}
+
+function refreshEstateSidebar(session) {
+    if (!session) return;
+    const isSA = session.role === 'superadmin';
+    // A company chosen on the PORT front page: only its locations, for everyone
+    const allowed = (session.company_id && session.estates && session.estates.length) ? session.estates
+        : isSA ? GLOBAL_ESTATES
+        : (session.estates && session.estates.length > 0 ? session.estates : []);
+    const html = '<option value="">— Select estate —</option>' +
+        allowed.map(e => `<option value="${e}">${e}</option>`).join('');
+    const sel  = document.getElementById('sidebarEstate');
+    const selV = document.getElementById('sidebarEstateVisible');
+    const topLbl = document.getElementById('topEstateLabel');
+    if (sel)  { sel.innerHTML  = html; if (activeEstate && allowed.includes(activeEstate)) sel.value  = activeEstate; }
+    if (selV) { selV.innerHTML = html; if (activeEstate && allowed.includes(activeEstate)) selV.value = activeEstate; }
+    if (topLbl && topLbl.tagName === 'SELECT') {
+        topLbl.innerHTML = html;
+        if (activeEstate && allowed.includes(activeEstate)) topLbl.value = activeEstate;
+        resizeTopEstateSelect(topLbl);
+    }
+}
+
+// ── Login attempt ──────────────────────────────────────────────────
+async function attemptLogin() {
+    // Sign-in is only through MJM Intranet (stock-sso); no password login.
+    showLoginError('Please open Plantation Operation from MJM Intranet.');
+    return;
+    // eslint-disable-next-line no-unreachable
+    const rawId    = document.getElementById('loginEmail').value.trim().toLowerCase();
+    const password = document.getElementById('loginPassword').value;
+    const errEl    = document.getElementById('loginError');
+
+    errEl.classList.add('hidden');
+    errEl.textContent = '';
+
+    if (!rawId)    { showLoginError('Please enter your User ID.'); return; }
+    if (!password) { showLoginError('Please enter your password.'); return; }
+
+    const loginBtn    = document.getElementById('loginBtn');
+    const loginBtnTxt = document.getElementById('loginBtnText');
+    const loginSpn    = document.getElementById('loginSpinner');
+    if (loginBtn) {
+        loginBtn.disabled = true;
+        if (loginBtnTxt) loginBtnTxt.textContent = 'Signing in…';
+        if (loginSpn)    loginSpn.style.display  = 'block';
+    }
+
+    try {
+        // ── Super Admin: authenticates via Supabase Auth with their real email ──
+        if (rawId === SUPER_ADMIN.email) {
+            const { error: authError } = await supabaseClient.auth.signInWithPassword({ email: rawId, password });
+            if (authError) { showLoginError('Incorrect User ID or password.'); return; }
+            // Fetch id from port_users so last_active tracking works
+            const saProfile = await fetchUserByEmail(SUPER_ADMIN.email);
+            const session = {
+                id:          saProfile ? saProfile.id : undefined,
+                email:       SUPER_ADMIN.email,
+                name:        SUPER_ADMIN.name,
+                estate:      '',
+                role:        'superadmin',
+                permissions: ALL_SECTIONS.map(s => s.id),
+            };
+            if (saProfile) {
+                supabaseClient.from(USERS_TABLE).update({ last_active: new Date().toISOString() }).eq('id', saProfile.id).then(() => {}).catch(() => {});
+            }
+            saveSession(session);
+            bootApp(session);
+            return;
+        }
+
+        // ── Regular users: look up in port_users and verify SHA-256 password hash ──
+        const email = toAuthEmail(rawId);
+        const user  = await fetchUserByEmail(email);
+        if (!user) {
+            showLoginError('User ID not found. Please contact your administrator.');
+            return;
+        }
+
+        const inputHash = await sha256Hex(password);
+        if (!user.passwordHash || user.passwordHash !== inputHash) {
+            showLoginError('Incorrect User ID or password.');
+            return;
+        }
+
+        if (user.status === 'inactive') {
+            showLoginError('Your account has been deactivated. Please contact your administrator.');
+            return;
+        }
+
+        const session = {
+            id:          user.id,
+            email:       user.email,
+            name:        user.name,
+            estates:     user.estates || [],
+            estate:      '',
+            role:        user.role || 'user',
+            permissions: user.permissions || {},
+        };
+        // Record last active time (fire-and-forget, don't block login)
+        supabaseClient.from(USERS_TABLE).update({ last_active: new Date().toISOString() }).eq('id', user.id).then(() => {}).catch(() => {});
+        saveSession(session);
+        bootApp(session);
+
+    } finally {
+        if (loginBtn) {
+            loginBtn.disabled = false;
+            if (loginBtnTxt) loginBtnTxt.textContent = 'Sign In';
+            if (loginSpn)    loginSpn.style.display  = 'none';
+        }
+    }
+}
+
+function showLoginError(msg) {
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = msg;
+    errEl.classList.remove('hidden');
+}
+
+// ── Sign-in from MJM Intranet ──────────────────────────────────────
+// The Intranet opens ?module=stock|report&gw_token=<60-second single-use
+// token>. The stock-sso Edge Function redeems it with the Intranet and
+// returns the same session object attemptLogin() builds (plus a Supabase
+// Auth session). ?module is kept so bootApp() opens Home / Management Report.
+const SSO_ERRORS = {
+    err_forbidden:       'you do not have access to this module in the Intranet',
+    err_inactive:        'your account has been deactivated',
+    err_sso_invalid:     'the link has expired or was already used — please open it from the Intranet again',
+    err_sso_not_set_up:  'the Intranet connection is not set up yet (missing API key)',
+    err_network:         'network error',
+    err_no_company:     'MJM Intranet has not given you any company for this module. Ask HR / your admin to give you access in the Intranet',
+    err_intranet_unavailable: 'MJM Intranet could not be reached to check your company access. Please try again',
+};
+
+function stripGwToken() {
+    try {
+        const u = new URL(window.location.href);
+        ['gw_token', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short'].forEach((k) => u.searchParams.delete(k));
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch (e) {}
+}
+
+// ── Which estate did the Intranet mean? ───────────────────────────
+// The Intranet opens us with ?gw_company=<estate name or the code set in its
+// Connector tab>&gw_company_name=<company name>&gw_company_short=<short name>.
+// Match against the estates this user may open: exact name first, then the
+// same name ignoring case / "Sdn Bhd" / "Plantation" / "Estate" / punctuation,
+// then one name containing the other.
+function gwCompanyHints(params) {
+    const p = params || new URLSearchParams(window.location.search);
+    // The estate (when the Intranet company has several) comes first, then the company itself.
+    return ['gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short'].map((k) => (p.get(k) || '').trim()).filter(Boolean);
+}
+function matchEstateForCompany(hints, estates) {
+    const GENERIC = /^(sdn|bhd|berhad|sb|plantation|plantations|estate|estates|estet|ladang|the)$/;
+    const toks = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !GENERIC.test(w));
+    const compact = (x) => toks(x).join('');
+    // 1. exact name (ignoring case)
+    for (const h of hints) {
+        const exact = estates.find((e) => e.toLowerCase() === h.toLowerCase());
+        if (exact) return { estate: exact };
+    }
+    // 2. same words once generic words are removed, or the short form is the start of the estate name
+    //    ("MJMP" -> "MJM Plantation ..."); several candidates = cannot tell
+    let best = [], bestScore = 0;
+    for (const h of hints) {
+        const ht = toks(h), hc = compact(h);
+        if (!ht.length) continue;
+        estates.forEach((e) => {
+            const et = toks(e), ec = compact(e), ea = String(e).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
+            let score = 0;
+            if (ht.join(' ') === et.join(' ')) score = 3;
+            else if (hc.length >= 4 && (ec.startsWith(hc) || hc.startsWith(ec) || ea.join('').startsWith(hc))) score = 2;
+            else if (hc.length >= 2 && (hc === ea.map((w) => w[0]).join('') || hc === ea[0] + ea.slice(1).map((w) => w[0]).join(''))) score = 2; // ESM, MJMP2
+            else {
+                const common = ht.filter((w) => et.includes(w)).length;
+                if (common && common === Math.min(ht.length, et.length)) score = 1;
+            }
+            if (!score) return;
+            if (score > bestScore) { bestScore = score; best = [e]; }
+            else if (score === bestScore && !best.includes(e)) best.push(e);
+        });
+        if (best.length === 1) return { estate: best[0] };
+    }
+    if (best.length === 1) return { estate: best[0] };
+    return { estate: '', ambiguous: best };
+}
+function mrToast(text) {
+    let el = document.getElementById('gwCompanyToast');
+    if (!el) {
+        el = document.createElement('div'); el.id = 'gwCompanyToast';
+        el.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;max-width:92vw;background:#7C2D12;color:#fff;padding:10px 16px;border-radius:12px;font:600 13px Inter,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25);';
+        document.body.appendChild(el);
+    }
+    el.textContent = text; el.style.display = '';
+    clearTimeout(el._t); el._t = setTimeout(() => { el.style.display = 'none'; }, 9000);
+}
+// After boot: switch the estate selector to the company the Intranet sent us.
+async function applyIntranetCompany(hints) {
+    if (!hints || !hints.length) return;
+    const sel = document.getElementById('sidebarEstate');
+    if (!sel) return;
+    const estates = [...sel.options].map((o) => o.value).filter(Boolean);
+    const m = matchEstateForCompany(hints, estates);
+    let estate = m.estate;
+    if (!estate) {
+        // The synced estate list knows which company each estate belongs to:
+        // a company with several estates opens its first one.
+        if (!GLOBAL_ESTATE_ROWS.length) await loadEstatesFromSupabase();
+        const byCompany = GLOBAL_ESTATE_ROWS.find((r) => hints.some((h) => (r.company_name || '').toLowerCase() === h.toLowerCase()) && estates.includes(r.name));
+        if (byCompany) estate = byCompany.name;
+    }
+    if (!estate) {
+        console.warn('[SSO] no estate matches the Intranet company', hints, m.ambiguous);
+        const d = (typeof I18N !== 'undefined' && I18N[currentLang]) || {};
+        mrToast((m.ambiguous && m.ambiguous.length > 1
+            ? (d.gw_company_ambiguous || 'Intranet company "{c}" could match several estates ({e}). Choose the estate above, or set the exact estate name in Intranet Admin, Master Manage, Connector.').replace('{e}', m.ambiguous.join(', '))
+            : (d.gw_company_nomatch || 'No estate here matches Intranet company "{c}". Choose the estate above, or set the exact estate name in Intranet Admin, Master Manage, Connector.')).replace('{c}', hints[0]));
+        return;
+    }
+    if (estate === activeEstate) return;
+    sel.value = estate;
+    const vis = document.getElementById('sidebarEstateVisible');
+    if (vis) vis.value = estate;
+    const top = document.getElementById('topEstateLabel');
+    if (top && top.tagName === 'SELECT') { top.value = estate; if (typeof resizeTopEstateSelect === 'function') resizeTopEstateSelect(top); }
+    onSidebarEstateChange();
+}
+
+async function signInFromIntranet(token, module, companyHints) {
+    let code = 'err_network';
+    try {
+        const res = await fetch(SUPABASE_URL + '/functions/v1/stock-sso', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                apikey: SUPABASE_PUBLISHABLE_KEY,
+                Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY,
+            },
+            body: JSON.stringify({ token, module }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.session && data.session.email) {
+            saveSession(data.session);
+            if (data.auth && data.auth.access_token) {
+                try { await supabaseClient.auth.setSession(data.auth); } catch (e) {}
+            }
+            stripGwToken();
+            const splash = document.getElementById('ssoSplash');
+            if (splash) splash.remove();
+            bootApp(data.session);
+            applyIntranetCompany(companyHints);
+            return true;
+        }
+        code = (data && data.error) || ('http_' + res.status);
+    } catch (e) {
+        console.warn('[SSO] sign-in from Intranet failed', e);
+    }
+
+    // Failed: back to the normal login form, with the reason.
+    stripGwToken();
+    clearSession();
+    supabaseClient.auth.signOut().catch(() => {});
+    const splash = document.getElementById('ssoSplash');
+    if (splash) splash.remove();
+    const preAuthHide = document.getElementById('pre-auth-hide');
+    if (preAuthHide) preAuthHide.remove();
+    const overlay = document.getElementById('authOverlay');
+    if (overlay) { overlay.scrollTop = 0; overlay.style.display = 'flex'; }
+    showLoginError('Sign-in from MJM Intranet failed: ' + (SSO_ERRORS[code] || code) + '. Please open Plantation Operation from MJM Intranet again.');
+    return false;
+}
+
+function toggleLoginPw() {
+    const pw  = document.getElementById('loginPassword');
+    const on  = document.getElementById('eyeIconShow');
+    const off = document.getElementById('eyeIconHide');
+    const hidden = pw.type === 'password';
+    pw.type = hidden ? 'text' : 'password';
+    if (on)  on.style.display  = hidden ? 'none' : '';
+    if (off) off.style.display = hidden ? ''     : 'none';
+}
+
+
+// ── Worker Portal ──────────────────────────────────────────────────
+// Estate workers (estate_user) now use the standalone Worker Portal
+// (MJMElon/Mantap). When one signs in here they are sent there instead.
+// Set to '' to fall back to the old built-in mobile view.
+const WORKER_PORTAL_URL = 'https://mjmelon.github.io/Mantap/#/m';
+
+// ── Boot the app after successful login ────────────────────────────
+function bootApp(session) {
+    if (isEstateMobile(session) && WORKER_PORTAL_URL) {
+        clearSession();
+        supabaseClient.auth.signOut().catch(() => {});
+        window.location.replace(WORKER_PORTAL_URL);
+        return;
+    }
+    startStatusWatcher();
+    {
+
+        // If this page load came from the portal with ?module=X, pre-seed
+        // sessionStorage NOW — before the section-restore code below reads it —
+        // so the restore directly activates the portal-requested section instead
+        // of whatever was last open.  The module routing at the end of bootApp
+        // also sets the section, but setting it here means the permission guard
+        // (lines ~11540) sees the correct section and doesn't redirect to home.
+        {
+            var _portalEarly = new URLSearchParams(window.location.search).get('module');
+            var _portalEarlyMap = { report: 'mgmtreport', ffbrecord: 'ffbrecord', carlos: 'carlos', weighbridge: 'weighbridge', stock: 'home', rainfall: 'rainfall' };
+            if (_portalEarly && _portalEarlyMap[_portalEarly]) {
+                sessionStorage.setItem('opp_active_section', _portalEarlyMap[_portalEarly]);
+            }
+        }
+
+        // Resume whichever section the user was last viewing before the page
+        // reloaded — sessionStorage survives a refresh but not a fresh visit
+        // or logout (see logoutUser(), which clears it). The static HTML
+        // always marks Dashboard active by default, so clear that first and
+        // let the restore (or the dashboard fallback) decide what's shown.
+        // The permission guard further below will redirect away again if
+        // the restored section is no longer accessible to this user.
+        document.querySelectorAll('.page-section').forEach(sec => sec.classList.remove('active'));
+        const lastSectionId = sessionStorage.getItem('opp_active_section');
+        const lastSection = lastSectionId ? document.getElementById(lastSectionId) : null;
+        if (lastSection) {
+            lastSection.classList.add('active');
+            document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-target') === lastSectionId);
+            });
+            // Ensure home-mode is off when resuming a non-home section
+            const _layout2 = document.getElementById('appLayout');
+            if (_layout2) _layout2.classList.toggle('home-mode', lastSectionId === 'home');
+        } else {
+            const home = document.getElementById('home');
+            if (home) {
+                home.classList.add('active');
+                document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data-target') === 'home');
+                });
+                const _layout = document.getElementById('appLayout');
+                if (_layout) _layout.classList.add('home-mode');
+            } else {
+                // Module page — no 'home' section in DOM; show first available section
+                const firstSec = document.querySelector('.page-section');
+                if (firstSec) {
+                    firstSec.classList.add('active');
+                    document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
+                        btn.classList.toggle('active', btn.getAttribute('data-target') === firstSec.id);
+                    });
+                    const _layoutMod = document.getElementById('appLayout');
+                    if (_layoutMod) _layoutMod.classList.remove('home-mode');
+                }
+            }
+        }
+    }
+
+    // Apply gw_company_id from URL (passed by portal) so the right company is active —
+    // identical to how estate/index.html initialises: read → apply → strip from URL.
+    (function() {
+        var _p = new URLSearchParams(window.location.search);
+        var _coId = _p.get('gw_company_id');
+        if (!_coId) return;
+        // Strip ALL Intranet company hint params immediately so applyIntranetCompany()
+        // below does not see gw_company_name etc. and try to match the portal company
+        // name against estate names (which would show a spurious "no estate matches" error).
+        try {
+            var _uC = new URL(window.location.href);
+            ['gw_company_id','gw_estate','gw_estate_short','gw_company','gw_company_name','gw_company_short'].forEach(function(k){_uC.searchParams.delete(k);});
+            history.replaceState(null, '', _uC.pathname + _uC.search + _uC.hash);
+        } catch(e0) {}
+        var _companies = Array.isArray(session.companies) ? session.companies : [];
+        var _co = _companies.find(function(c) { return c.id === _coId; });
+        if (!_co) return;
+        var _est = session.company_estates && session.company_estates[_co.id];
+        var _newEstates = (Array.isArray(_est) && _est.length) ? _est : [_co.name];
+        // Skip full switch only when company is already active AND estates are populated.
+        // If estates are missing (portal's applyCompany has no [company.name] fallback),
+        // fall through so the [company.name] fallback below always fills them in.
+        if (_co.id === session.company_id && Array.isArray(session.estates) && session.estates.length > 0) return;
+        var _acc = session.company_access && session.company_access[_co.id];
+        if (_acc && session.role !== 'superadmin') { session.role = _acc.role; session.permissions = _acc.permissions; }
+        // Always ensure estates are non-empty: use configured locations or fall back
+        // to the company name so the picker is never empty and queries always filter
+        // to the right company's data.
+        session.estates = _newEstates;
+        if (!_newEstates.includes(session.estate)) session.estate = '';
+        session.company_id = _co.id;
+        session.company_name = _co.name;
+        saveSession(session);
+        try { localStorage.setItem('port_company_id', _co.id); localStorage.setItem('port_company', _co.name); } catch(e2) {}
+    })();
+
+    // Belt-and-suspenders: if no gw_company_id was in the URL but the session has a
+    // company with no estates (portal's applyCompany has no [company.name] fallback),
+    // infer the estate list now so the app never lands on the blank "Select an Estate" state.
+    if (!Array.isArray(session.estates) || !session.estates.length) {
+        var _bsCo = session.company_id && (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
+        if (_bsCo) {
+            var _bsEst = session.company_estates && session.company_estates[_bsCo.id];
+            session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
+            saveSession(session);
+        }
+    }
+
+    // Remove the pre-auth flash-prevention style (no longer needed once booted)
+    const _preAuthHide = document.getElementById('pre-auth-hide');
+    if (_preAuthHide) _preAuthHide.remove();
+    const _authOverlayEl = document.getElementById('authOverlay');
+    if (_authOverlayEl) _authOverlayEl.style.display = 'none';
+    {
+        const _appLayoutEl = document.getElementById('appLayout');
+        if (_appLayoutEl) _appLayoutEl.classList.remove('hidden');
+    }
+
+    // Populate the sidebar estate dropdown with only this user's estates
+    const estateSelect = document.getElementById('sidebarEstate');
+    const estateSelectVisible = document.getElementById('sidebarEstateVisible');
+    const isSuperAdmin = session.role === 'superadmin';
+
+    // A company chosen on the PORT front page: only its locations, for everyone.
+    // When a specific company is active, never fall back to GLOBAL_ESTATES — that
+    // would mix estates from other companies. GLOBAL_ESTATES is only for superadmin
+    // with no company selected (direct access, no portal navigation).
+    const allowedEstates = (session.company_id && session.estates && session.estates.length) ? session.estates
+        : (isSuperAdmin && !session.company_id) ? GLOBAL_ESTATES
+        : (session.estates && session.estates.length > 0 ? session.estates : []);
+
+    const estateOptionsHtml = '<option value="">— Select estate —</option>' +
+        allowedEstates.map(e => `<option value="${e}">${e}</option>`).join('');
+
+    if (estateSelect) estateSelect.innerHTML = estateOptionsHtml;
+    // Keep the VISIBLE selector (the one users actually interact with) in sync
+    // with the user's permitted estates — never show estates they aren't
+    // assigned to, even though those options exist statically in HTML.
+    if (estateSelectVisible) estateSelectVisible.innerHTML = estateOptionsHtml;
+    const topEstateLabelEl = document.getElementById('topEstateLabel');
+    if (topEstateLabelEl && topEstateLabelEl.tagName === 'SELECT') {
+        topEstateLabelEl.innerHTML = estateOptionsHtml;
+        // keep display:none — it's a hidden data-binding SELECT; the visible
+        // portal-style picker (topEstatePick) is used instead
+    }
+
+    // Company + location pickers in top bar (portal style)
+    if (typeof populateTopCompanyPicker === 'function') populateTopCompanyPicker(session);
+
+    // Resume the estate the user had selected before the page reloaded
+    // (session.estate, persisted by onSidebarEstateChange) if it's still one
+    // they're allowed to access. Also check the per-company key estate/index.html
+    // uses ('port_location:<companyId>') as a cross-module fallback.
+    var _portLocFallback = '';
+    if (session.company_id) { try { _portLocFallback = localStorage.getItem('port_location:' + session.company_id) || ''; } catch(e) {} }
+    const defaultEstate = (session.estate && allowedEstates.includes(session.estate))
+        ? session.estate
+        : (_portLocFallback && allowedEstates.includes(_portLocFallback) ? _portLocFallback
+        : (allowedEstates.length > 0 ? allowedEstates[0] : ''));
+    estateSelect.value = defaultEstate;
+    if (estateSelectVisible) estateSelectVisible.value = defaultEstate;
+    if (topEstateLabelEl && topEstateLabelEl.tagName === 'SELECT') {
+        topEstateLabelEl.value = defaultEstate;
+        resizeTopEstateSelect(topEstateLabelEl);
+    }
+
+    // Location picker: only show when this company has locations (mirror portal).
+    // company_estates[companyId] is the authoritative list; fall back to
+    // allowedEstates when company_estates hasn't been fetched yet (async) or
+    // when no company is selected (direct access, no portal).
+    const companyLocs = (session.company_id && session.company_estates && Array.isArray(session.company_estates[session.company_id]))
+        ? session.company_estates[session.company_id].filter(Boolean)
+        : allowedEstates;
+    if (typeof populateTopEstatePicker === 'function') populateTopEstatePicker(companyLocs, defaultEstate);
+
+    activeEstate = defaultEstate;
+
+    if (defaultEstate) {
+        // Hide the blank state and load this estate's data right away
+        hideEstateBlankState();
+        loadEstateData(defaultEstate);
+    } else {
+        // No estate assigned at all (e.g. a brand-new user with no
+        // estates yet) — fall back to the original blank-state prompt
+        showEstateBlankState();
+    }
+
+    // Update app title
+    updateAppTitle(activeEstate);
+
+    // Load estates from Supabase asynchronously so dropdowns and checkboxes
+    // stay in sync with whatever the super admin has configured in Settings.
+    loadEstatesFromSupabase().then(() => {
+        refreshEstateSidebar(session);
+    });
+
+    // Update sidebar user info
+    // Update sidebar user info (elements removed from sidebar — guard safely)
+    const nameEl = document.getElementById('sidebarUserName');
+    if (nameEl) nameEl.textContent = session.name;
+    const roleEl = document.getElementById('sidebarUserRole');
+    if (roleEl) {
+        if (isSuperAdmin) {
+            roleEl.textContent = '⭐ Super Admin';
+            roleEl.style.background = '#b45309';
+        } else {
+            roleEl.textContent = '👤 User';
+            roleEl.style.background = '#166534';
+        }
+    }
+
+    applyNavPermissions(session);
+
+
+    {
+        // Guard: if the currently-active section is inaccessible to this user,
+        // navigate to their first accessible section instead.
+        // Skip when arriving from the portal (?module=X) — the portal already
+        // verified access before deep-linking here, and skipping the guard
+        // prevents it from redirecting away from the portal-requested section.
+        const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));
+        const activeSection = document.querySelector('.page-section.active');
+        if (!_guardSkipForPortal && activeSection && session.role !== 'superadmin') {
+            const sectionAccess = activeSection.id === 'useradmin'
+                ? 'none'
+                : getSectionAccess(session, activeSection.id);
+            if (sectionAccess === 'none') {
+                const firstAccessible = ALL_SECTIONS.find(
+                    s => getSectionAccess(session, s.id) !== 'none'
+                );
+                const landId = firstAccessible ? firstAccessible.id : 'home';
+                document.querySelectorAll('.page-section').forEach(sec => {
+                    sec.classList.toggle('active', sec.id === landId);
+                });
+                document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data-target') === landId);
+                });
+            }
+        }
+    }
+
+    // Lock down the section currently shown in case permissions restrict it to view-only
+    const currentSection = document.querySelector('.page-section.active');
+    if (currentSection && typeof applyViewOnlyLock === 'function') {
+        applyViewOnlyLock(currentSection.id);
+    }
+
+    document.getElementById('txnDate').valueAsDate = new Date();
+    try { refreshAll(); } catch (_rErr) { console.error('[refreshAll]', _rErr); }
+
+    // Pull fresh estate data from Supabase in the background
+    if (activeEstate) loadFromSupabase();
+
+    setLang(localStorage.getItem('opp_lang') || 'en');
+    if (typeof initWeighbridgeFilters === 'function') initWeighbridgeFilters();
+    if (sessionStorage.getItem('opp_active_section') === 'weighbridge') {
+        wbShowTab('ffb');
+        if (typeof loadWeighbridgeData === 'function') loadWeighbridgeData();
+    }
+    // Deep link from MJM Intranet: ?module=stock opens Home, ?module=report
+    // opens Management Report. The parameter is removed after use so a
+    // later reload resumes the last page as before.
+    // Navigate directly (bypass the user-facing permission alert) — the portal
+    // already verified the user may open this module before linking here.
+    const _params = new URLSearchParams(window.location.search);
+    applyIntranetCompany(gwCompanyHints(_params));
+    const _module = _params.get('module');
+    if (_module) {
+        var _portalTarget = null;
+        if (_module === 'report') _portalTarget = 'mgmtreport';
+        else if (_module === 'ffbrecord') _portalTarget = 'ffbrecord';
+        else if (_module === 'carlos') _portalTarget = 'carlos';
+        else if (_module === 'weighbridge') _portalTarget = 'weighbridge';
+        else if (_module === 'stock') _portalTarget = 'home';
+        if (_portalTarget) {
+            var _pl = document.getElementById('appLayout');
+            if (_pl) _pl.classList.toggle('home-mode', _portalTarget === 'home');
+            document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+            var _pnb = document.querySelector('.nav-item[data-target="' + _portalTarget + '"]');
+            if (_pnb) _pnb.classList.add('active');
+            document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+            var _psec = document.getElementById(_portalTarget);
+            if (_psec) _psec.classList.add('active');
+            sessionStorage.setItem('opp_active_section', _portalTarget);
+            if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(_portalTarget);
+            // Safety fallback: re-apply after any async post-boot operations.
+            // Uses a closure to capture _portalTarget value.
+            (function(t) {
+                function _reapply() {
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _sf = document.getElementById(t);
+                    if (_sf) _sf.classList.add('active');
+                    sessionStorage.setItem('opp_active_section', t);
+                    var _lf = document.getElementById('appLayout');
+                    if (_lf) _lf.classList.toggle('home-mode', t === 'home');
+                    document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                    var _nb = document.querySelector('.nav-item[data-target="' + t + '"]');
+                    if (_nb) _nb.classList.add('active');
+                }
+                setTimeout(_reapply, 0);    // after current sync task
+                setTimeout(_reapply, 1500); // after Supabase async callbacks
+            })(_portalTarget);
+        } else if (_module === 'rainfall') {
+            navigateToFirstRainfallSection();
+        }
+        const _url = new URL(window.location.href);
+        ['module', 'gw_company_id', 'gw_estate', 'gw_estate_short', 'gw_company', 'gw_company_name', 'gw_company_short', '_t', '_lr'].forEach((k) => _url.searchParams.delete(k));
+        history.replaceState(null, '', _url.pathname + _url.search + _url.hash);
+    }
+}
+
+function navToSection(sectionId) {
+    // Permission guard: applies to every call path (sidebar, direct calls).
+    {
+        const _gs = loadSession();
+        if (_gs && _gs.role !== 'superadmin' && getSectionAccess(_gs, sectionId) === 'none') {
+            return; // silently block — caller has no access to this section
+        }
+    }
+
+    document.querySelectorAll('.page-section').forEach(sec => {
+        sec.classList.toggle('active', sec.id === sectionId);
+    });
+    document.querySelectorAll('.nav-item[data-target]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-target') === sectionId);
+    });
+    // Remember this section so a page reload resumes here instead of
+    // always landing back on the Dashboard.
+    sessionStorage.setItem('opp_active_section', sectionId);
+
+
+    if (typeof applyViewOnlyLock === 'function') applyViewOnlyLock(sectionId);
+    updateMobileBottomNav(sectionId);
+    refreshAll();
+
+}
+
+// ── Fixed Save bar while the Record Stock form is open ─────────────────
+function updateMobileBottomNav(sectionId) {
+    // Toggle txn-recording class so CSS scopes the fixed bottom bar correctly
+    document.body.classList.toggle('txn-recording', sectionId === 'transactions');
+}
+
+// ── Apply nav & section visibility based on session ────────────────
+function applyNavPermissions(session) {
+    const isSuperAdmin = session.role === 'superadmin';
+    const isHQ         = session.role === 'hq_user';
+    const isAdmin      = session.role === 'admin';
+
+
+    // Show Adjustment transaction type only for superadmin, admin and hq_user
+    const adjBtn = document.getElementById('txnTypeBtnAdj');
+    if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ || isAdmin) ? 'flex' : 'none';
+
+    // Show/hide admin-only nav items (setup pages now consolidated in Settings)
+    var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    var _nm = document.getElementById('navManuring'); if (_nm) _nm.classList.toggle('hidden', !isSuperAdmin);
+    var _nf = document.getElementById('navFieldmaint'); if (_nf) _nf.classList.toggle('hidden', !isSuperAdmin);
+
+    // Show/hide admin-only home page cards
+    const homeCardSettings  = document.getElementById('homeCardSettings');
+    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+
+    // Dashboard home card: visible only if dashboard is accessible
+    const homeCardDashboard = document.getElementById('homeCardDashboard');
+    if (homeCardDashboard && !isSuperAdmin) {
+        homeCardDashboard.classList.toggle('hidden', getSectionAccess(session, 'dashboard') === 'none');
+    }
+
+    // Stock Records home card: visible if ANY stock sub-section is accessible
+    const homeCardStockRecords = document.getElementById('homeCardStockRecords');
+    if (homeCardStockRecords && !isSuperAdmin) {
+        const anyStock = ['transactions', 'summary', 'ledger'].some(s => getSectionAccess(session, s) !== 'none');
+        homeCardStockRecords.classList.toggle('hidden', !anyStock);
+    }
+
+    // Field Operations home card: visible if ANY field ops sub-section is accessible
+    const homeCardFieldOps = document.getElementById('homeCardFieldOps');
+    if (homeCardFieldOps && !isSuperAdmin) {
+        const anyFieldOps = ['roundprogress', 'maintprogress', 'chemusage'].some(s => getSectionAccess(session, s) !== 'none');
+        homeCardFieldOps.classList.toggle('hidden', !anyFieldOps);
+    }
+
+    // Reports home card: visible if ANY reports sub-section is accessible
+    const homeCardReports = document.getElementById('homeCardReports');
+    if (homeCardReports && !isSuperAdmin) {
+        const anyReports = ['fertrecord', 'chemrecord', 'plantrecord'].some(s => getSectionAccess(session, s) !== 'none');
+        homeCardReports.classList.toggle('hidden', !anyReports);
+    }
+
+    // Tools home card: visible if ANY tools sub-section is accessible
+    const homeCardTools = document.getElementById('homeCardTools');
+    if (homeCardTools && !isSuperAdmin) {
+        const anyTools = ['tools', 'toolsrecord'].some(s => getSectionAccess(session, s) !== 'none');
+        homeCardTools.classList.toggle('hidden', !anyTools);
+    }
+
+    // Show/hide each nav button based on permissions
+    document.querySelectorAll('[data-target]').forEach(btn => {
+        const target = btn.getAttribute('data-target');
+        if (['home','useradmin','settings','items','locations','manuring','fieldmaint'].includes(target)) return; // handled above or always visible
+
+        const access = getSectionAccess(session, target);
+        const allowed = isSuperAdmin || access === 'view' || access === 'edit';
+        btn.classList.toggle('hidden', !allowed);
+    });
+}
+
+
+// ── View-only enforcement ────────────────────────────────────────
+// When a user's access level for a section is 'view', every form
+// control that can mutate data (inputs, selects, textareas, and any
+// button that isn't a pure navigation/cancel/close/export action) is
+// disabled, and a small "Read-only" banner is shown. Buttons whose
+// onclick handler matches one of the SAFE_ACTION patterns (cancel,
+// close, clear filters, export, print, edit-own-profile, etc.) are
+// left active since they don't write plantation data.
+const VIEW_LOCK_SAFE_ACTIONS = [
+    'cancel', 'Cancel', 'close', 'Close', 'clear', 'Clear',
+    'export', 'Export', 'print', 'Print', 'toggle', 'Toggle',
+    'filter', 'Filter', 'logout', 'Logout', 'showUserProfile',
+    'showChangePassword', 'submitChangePassword', 'closeChangePasswordModal',
+    'attemptLogin', 'onSidebarEstateChange', 'setLang',
+    // Tab / section navigation — these never mutate data, they only switch views
+    'navigateToSection', 'navigateToFirst', 'switchToolsTab',
+];
+
+// Filter / search input fields that must stay usable even in view-only
+// mode, since searching and filtering don't mutate any plantation data.
+const VIEW_LOCK_ALLOWED_FIELD_IDS = [
+    // Stock Summary filters
+    'filterCategory', 'filterItem', 'filterType', 'filterFrom', 'filterTo',
+    // Stock Ledger filters
+    'filterLedgerCategory', 'filterLedgerItem', 'ledgerFrom', 'ledgerTo',
+    // Rainfall date filters
+    'rfFilterFrom', 'rfFilterTo',
+    // Manuring Progress filters
+    'filterRpRound', 'filterRpFertilizer', 'filterRpBlockRound', 'filterRpBlockFertilizer', 'filterRpBlock',
+    // Maintenance Progress filters
+    'filterMpRound', 'filterMpBlock', 'filterMpBlockRound',
+    // Chemical Usage filters
+    'filterChemRound', 'filterChemIngredient', 'filterChemBlockRound', 'filterChemBlock', 'filterChemBlockIngredient',
+    // Fertilizer Application Record filters
+    'fertRecordRound',
+    // Chemical Application Record filters
+    'chemRecordItem',
+    // Field Planting Record filters
+    'plantRecordItem',
+    // Dashboard date filter
+    'dashFrom', 'dashTo',
+];
+
+function isSafeAction(onclickAttr) {
+    if (!onclickAttr) return true; // no handler at all → harmless (e.g. plain links)
+    return VIEW_LOCK_SAFE_ACTIONS.some(fragment => onclickAttr.includes(fragment));
+}
+
+// Tracks which sections already have a MutationObserver attached, so we
+// don't create duplicates every time applyViewOnlyLock() is called.
+const _viewLockObservedSections = {};
+
+function applyViewOnlyLock(sectionId) {
+    _applyViewOnlyLockNow(sectionId);
+
+    // Many sections rebuild their tables/cards with fresh, fully-enabled
+    // buttons every time data changes (e.g. Stock Summary after "Apply
+    // Filters", Chemical Usage's ingredient table after refreshAll()).
+    // A MutationObserver re-asserts the lock automatically whenever the
+    // section's DOM changes, so newly-injected Edit/Delete buttons never
+    // slip through still enabled — regardless of the order other render
+    // calls happen to run in relative to this function.
+    if (!_viewLockObservedSections[sectionId]) {
+        const section = document.getElementById(sectionId);
+        if (section) {
+            const observer = new MutationObserver(() => {
+                _applyViewOnlyLockNow(sectionId);
+            });
+            observer.observe(section, { childList: true, subtree: true });
+            _viewLockObservedSections[sectionId] = observer;
+        }
+    }
+}
+
+// Applies (or clears) the read-only lock for one section. Designed to be
+// safely re-entrant: it only ever writes a property/class when the value
+// actually needs to change, so when the MutationObserver above reacts to
+// this function's own DOM edits and calls it again, the second pass finds
+// nothing left to change and does not trigger a further mutation — no
+// guard flags or timers required, and no risk of an infinite loop.
+function _applyViewOnlyLockNow(sectionId) {
+    const session = loadSession();
+    if (!session) return;
+
+    const section = document.getElementById(sectionId);
+    if (!section) return;
+
+    const access     = getSectionAccess(session, sectionId);
+    // 'view' is intentionally read-only. 'none' means the user has no
+    // business being in this section at all (e.g. useradmin for a normal
+    // user) — lock it down the same way, as a safety net in case this
+    // section ever ends up displayed despite the normal nav guard (for
+    // example, a stale "active" class left over from a previous user's
+    // session on a shared device).
+    const isReadOnly = session.role !== 'superadmin' && (access === 'view' || access === 'none');
+
+    if (!isReadOnly) {
+        // Re-enable everything (covers the case where access just changed
+        // from view to edit, or the section was unlocked).
+        // Skip elements explicitly frozen by the estate module — those stay
+        // disabled regardless of access level.
+        section.querySelectorAll('input, select, textarea, button').forEach(el => {
+            if (el.disabled) el.disabled = false;
+            if (el.classList.contains('view-locked-field')) el.classList.remove('view-locked-field');
+        });
+        // Restore clickable non-button elements (e.g. photo upload card divs)
+        section.querySelectorAll('div[onclick], span[onclick]').forEach(el => {
+            el.style.pointerEvents = '';
+            el.style.opacity = '';
+            el.style.cursor = '';
+            el.classList.remove('view-locked-field');
+        });
+        const existingBanner = section.querySelector('.view-only-banner');
+        if (existingBanner) existingBanner.remove();
+        return;
+    }
+
+    // Lock all native form controls EXCEPT the filter/search fields that
+    // are explicitly allowed to remain usable in view-only mode.
+    section.querySelectorAll('input, select, textarea').forEach(el => {
+        if (VIEW_LOCK_ALLOWED_FIELD_IDS.includes(el.id)) {
+            if (el.disabled) el.disabled = false;
+            return;
+        }
+        if (!el.disabled) el.disabled = true;
+        if (!el.classList.contains('view-locked-field')) el.classList.add('view-locked-field');
+    });
+
+    // Lock buttons that perform a mutating action (anything not in the
+    // safe-action allow-list above)
+    section.querySelectorAll('button').forEach(btn => {
+        const handler = btn.getAttribute('onclick') || '';
+        if (isSafeAction(handler)) {
+            if (btn.disabled) btn.disabled = false;
+            return;
+        }
+        if (!btn.disabled) btn.disabled = true;
+        if (!btn.classList.contains('view-locked-field')) btn.classList.add('view-locked-field');
+    });
+
+    // Lock non-button clickable elements (e.g. photo upload card divs) that
+    // perform a mutating action. These can't use the `disabled` attribute so
+    // pointer-events:none is used instead.
+    section.querySelectorAll('div[onclick], span[onclick]').forEach(el => {
+        const handler = el.getAttribute('onclick') || '';
+        if (isSafeAction(handler)) {
+            el.style.pointerEvents = '';
+            el.style.opacity = '';
+            el.style.cursor = '';
+            return;
+        }
+        el.style.pointerEvents = 'none';
+        el.style.opacity = '0.5';
+        el.style.cursor = 'default';
+        if (!el.classList.contains('view-locked-field')) el.classList.add('view-locked-field');
+    });
+
+    // Export buttons use addEventListener (no onclick attribute) so they pass
+    // through isSafeAction undetected — disable them explicitly for view-only users.
+    ['#exportExcelBtn', '#exportLedgerBtn'].forEach(sel => {
+        const exportBtn = section.querySelector(sel);
+        if (exportBtn) {
+            if (!exportBtn.disabled) exportBtn.disabled = true;
+            if (!exportBtn.classList.contains('view-locked-field')) exportBtn.classList.add('view-locked-field');
+        }
+    });
+
+    // Friendly read-only banner at the top of the section — only inserted
+    // if not already present, so re-runs don't keep removing/re-adding it.
+    if (!section.querySelector('.view-only-banner')) {
+        const banner = document.createElement('div');
+        banner.className = 'view-only-banner';
+        banner.setAttribute('data-i18n', 'view_only_banner');
+        banner.style.cssText = 'background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;' +
+            'padding:10px 16px;border-radius:8px;margin-bottom:16px;font-size:13px;font-weight:600;' +
+            'display:flex;align-items:center;gap:8px;';
+        banner.innerHTML = (I18N[currentLang] || I18N['en']).view_only_banner;
+        section.insertBefore(banner, section.firstChild);
+    }
+}
+
+// Nav click permission guard is now enforced directly inside the primary
+// navButtons click handler above (see NAVIGATION section), so it actually
+// blocks restricted section switches instead of just showing an alert
+// after the section has already changed.
+
+// ── Logout ─────────────────────────────────────────────────────────
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    stopStatusWatcher();
+    clearSession();
+    sessionStorage.removeItem('opp_active_section');
+    try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token$/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    // Sign out of PORT and of MJM Intranet (no automatic Super Admin sign-in any more)
+    supabaseClient.auth.signOut().catch(e => console.warn('[Auth] signOut error', e)).finally(() => {
+        window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+    });
+}
+
+// Auto-logout when an admin deactivates the currently logged-in user.
+// Called by the status watcher — no confirmation dialog.
+function forceLogoutInactive() {
+    clearSession();
+    supabaseClient.auth.signOut().catch(() => {});
+    ['loginEmail', 'loginPassword'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    var errEl = document.getElementById('loginError');
+    if (errEl) { errEl.textContent = 'Your account has been deactivated. Please contact your administrator.'; errEl.classList.remove('hidden'); }
+    document.getElementById('sidebarEstate').value = '';
+    updateAppTitle('');
+    document.getElementById('appLayout').classList.add('hidden');
+    var overlay = document.getElementById('authOverlay');
+    overlay.scrollTop = 0;
+    overlay.style.display = 'flex';
+    document.querySelectorAll('.page-section').forEach(function(sec) {
+        sec.classList.toggle('active', sec.id === 'dashboard');
+    });
+    document.querySelectorAll('.nav-item[data-target]').forEach(function(btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-target') === 'dashboard');
+    });
+    sessionStorage.removeItem('opp_active_section');
+    stopStatusWatcher();
+}
+
+var _statusWatcherInterval = null;
+var _statusWatcherVisibility = null;
+var _statusRealtimeChannel  = null;
+var _activityListener = null;
+var _lastActiveFlush = 0;
+var _ACTIVITY_THROTTLE_MS = 2 * 60 * 1000; // write at most once per 2 minutes
+
+function _flushLastActive() {
+    var session = loadSession();
+    if (!session || (!session.id && !session.email)) return;
+    var now = Date.now();
+    if (now - _lastActiveFlush < _ACTIVITY_THROTTLE_MS) return;
+    _lastActiveFlush = now;
+    var ts = new Date().toISOString();
+    if (session.id) {
+        supabaseClient.from(USERS_TABLE).update({ last_active: ts }).eq('id', session.id).then(function(){}).catch(function(){});
+    } else {
+        supabaseClient.from(USERS_TABLE).update({ last_active: ts }).eq('email', session.email).then(function(){}).catch(function(){});
+    }
+}
+
+function stopStatusWatcher() {
+    if (_statusRealtimeChannel) {
+        try { supabaseClient.removeChannel(_statusRealtimeChannel); } catch (e) {}
+        _statusRealtimeChannel = null;
+    }
+    if (_statusWatcherInterval) { clearInterval(_statusWatcherInterval); _statusWatcherInterval = null; }
+    if (_statusWatcherVisibility) { document.removeEventListener('visibilitychange', _statusWatcherVisibility); _statusWatcherVisibility = null; }
+    if (_activityListener) { document.removeEventListener('click', _activityListener); _activityListener = null; }
+}
+
+async function checkSessionStatus() {
+    var session = loadSession();
+    if (!session || !session.email) return;
+    if (session.role === 'superadmin') return;
+    try {
+        var result = await supabaseClient
+            .from(USERS_TABLE)
+            .select('status')
+            .eq('email', session.email)
+            .maybeSingle();
+        if (result.error) return;
+        if (result.data && result.data.status === 'inactive') forceLogoutInactive();
+    } catch (e) {}
+}
+
+function startStatusWatcher() {
+    stopStatusWatcher();
+    var session = loadSession();
+    if (!session || !session.email) return;
+
+    // Status polling + realtime deactivation only applies to non-superadmin users
+    if (supabaseClient && session.role !== 'superadmin') {
+        // Realtime: instant logout the moment the admin flips status to inactive
+        _statusRealtimeChannel = supabaseClient
+            .channel('status-watch-' + session.email.replace(/[^a-z0-9]/gi, '_'))
+            .on('postgres_changes', {
+                event: 'UPDATE',
+                schema: 'public',
+                table: USERS_TABLE,
+                filter: 'email=eq.' + session.email
+            }, function(payload) {
+                if (payload.new && payload.new.status === 'inactive') forceLogoutInactive();
+            })
+            .subscribe();
+
+        // Fallback: poll every 30s and check on tab focus
+        _statusWatcherInterval = setInterval(checkSessionStatus, 30000);
+    }
+    _statusWatcherVisibility = function() {
+        if (document.visibilityState === 'visible') checkSessionStatus();
+    };
+    document.addEventListener('visibilitychange', _statusWatcherVisibility);
+
+    // Update last_active whenever the user clicks anywhere in the app (throttled)
+    _lastActiveFlush = 0;
+    _activityListener = function() { _flushLastActive(); };
+    document.addEventListener('click', _activityListener);
+}
+
+/**
+ * Called when the user changes the estate selector in the sidebar after login.
+ * Updates the active session so the selected estate is reflected everywhere.
+ */
+/**
+ * Updates the sidebar h1 and mobile top bar h1 to show the selected
+ * estate name. Falls back to "🌴 OilPalm Stock" when no estate selected.
+ */
+function updateAppTitle(estate) { return; // sidebar title is static
+    const title = estate ? `🌴 ${estate}` : '';
+    const sidebarTitle = document.getElementById('sidebarAppTitle');
+    const mobileTitle  = document.getElementById('mobileAppTitle');
+    if (sidebarTitle) sidebarTitle.textContent = title;
+    if (mobileTitle)  mobileTitle.textContent  = title;
+}
+
+function onSidebarEstateChange() {
+    const session = loadSession();
+    if (!session) return;
+    const newEstate = document.getElementById('sidebarEstate').value;
+    if (!newEstate) {
+        showEstateBlankState();
+        return;
+    }
+
+    // Hide blank state — estate is now selected
+    hideEstateBlankState();
+
+    // Update active estate globally
+    activeEstate    = newEstate;
+    session.estate  = newEstate;
+    saveSession(session);
+    if (session.company_id) { try { localStorage.setItem('port_location:' + session.company_id, newEstate); } catch(e) {} }
+
+    // Update the app title
+    updateAppTitle(newEstate);
+
+    // Load cached data for new estate immediately, then fetch fresh from Supabase
+    loadEstateData(newEstate);
+    refreshAll();
+    const _mrSec = document.getElementById('mgmtreport');
+    if (_mrSec && _mrSec.classList.contains('active')) renderMgmtReport();
+    // Explicitly render sections with cached data right away
+    renderManuringRounds();
+    renderManuringHistory();
+    renderRoundProgress();
+    renderFieldMaintRounds();
+    loadFromSupabase();
+}
+
+function toggleEditPermissionsSection() {
+    const roleEl      = document.getElementById('editUserRole');
+    const role        = roleEl ? roleEl.value : 'estate_user';
+    const isAdmin     = role === 'superadmin';
+    const permsSection = document.getElementById('editPermissionsSection');
+    const estSection   = document.getElementById('editEstatesSection');
+    const adminNotice  = document.getElementById('editAdminNotice');
+    if (permsSection) permsSection.classList.toggle('hidden', isAdmin);
+    if (estSection)   estSection.classList.toggle('hidden', isAdmin);
+    if (adminNotice)  adminNotice.classList.toggle('hidden', !isAdmin);
+    if (!isAdmin) {
+        const sections = role === 'estate_user' ? ESTATE_SECTIONS : ALL_SECTIONS;
+        const grid = document.getElementById('editPermissionsGrid');
+        if (grid) {
+            let _pg = null;
+            grid.innerHTML = sections.map(function(s) {
+                var header = '';
+                if (s.group && s.group !== _pg) {
+                    _pg = s.group;
+                    header = '<div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;letter-spacing:.06em;padding:10px 0 4px;border-bottom:1px solid #bbf7d0;margin-bottom:2px;">' + s.group + '</div>';
+                }
+                return header +
+                    '<div class="flex items-center gap-3 py-1 border-b border-green-50 last:border-0">' +
+                        '<span class="text-sm flex-1">' + s.label + '</span>' +
+                        '<label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="perm_edit_' + s.id + '" value="none" checked /> None</label>' +
+                        '<label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="perm_edit_' + s.id + '" value="view" /> View</label>' +
+                        '<label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="perm_edit_' + s.id + '" value="edit" /> Edit</label>' +
+                    '</div>';
+            }).join('');
+        }
+    }
+}
+
+function normalisePermissions(perms) {
+    if (!perms) return {};
+    if (Array.isArray(perms)) {
+        const obj = {};
+        perms.forEach(p => { obj[p] = 'edit'; });
+        return obj;
+    }
+    const result = Object.assign({}, perms);
+    delete result.__role;
+    delete result.__configured;
+    return result;
+}
+
+// Sections that have a default access level for estate users.
+// 'none' is saved explicitly when admin denies one of these so the default
+// can be distinguished from "admin never configured this section".
+const ESTATE_MOBILE_DEFAULTS = {
+    transactions:    'edit',  // estate hub cards — needs edit to record stock
+    summary:         'view',  // Stock Transactions bottom nav
+    ledger:          'view',  // Stock Summary tab (visible inside summary section)
+    dashboard:       'view',  // Dashboard bottom nav
+    fertrecord:      'view',  // View Record tab
+    chemrecord:      'view',  // View Record tab
+    plantrecord:     'view',  // View Record tab
+    rainfall:         'edit',  // Rainfall Transactions desktop section
+    rainfallreport:   'view',  // Rainfall Report tab
+    rainfallsummary:  'none',  // Hidden on mobile — not accessible from Hujan module
+    mobile_rainfall:  'edit',  // Mobile-only rainfall add form (hub card)
+    tools_mobile_cat: 'edit',  // Mobile Tools category page (navigation hub only)
+    estate_baja:      'edit',  // Baja (Fertilizer) mobile module
+    estate_racun:     'edit',  // Racun (Chemical) mobile module
+    estate_anak:      'edit',  // Anak Sawit (Oil Palm Seedling) mobile module
+};
+
+// Maps desktop / sub sections to the Mantap mobile module (permission key) that controls them.
+// Keeps permission logic in one place instead of spreading special-cases everywhere.
+const ESTATE_SECTION_PARENT = {
+    tools:             'tools_mobile_cat', // desktop Tools section → Peralatan mobile
+    toolsrecord:       'tools_mobile_cat', // Tools Record tab      → Peralatan mobile
+    fertrecord:        'estate_baja',      // Fertilizer Application Record → Baja module
+    chemrecord:        'estate_racun',     // Chemical Application Record  → Racun module
+    plantrecord:       'estate_anak',      // Field Planting Record        → Anak Sawit module
+    rainfallreport:    'mobile_rainfall',  // Monthly Rainfall Record      → Hujan module
+    rainfallsummary:   'mobile_rainfall',  // Yearly Rainfall Summary      → Hujan module
+};
+
+function getSectionAccess(session, sectionId) {
+    if (!session || session.role === 'superadmin') return 'edit';
+    // 'home' is the landing/navigation page — never lock it for any role.
+    if (sectionId === 'home') return 'edit';
+    if (session.role === 'estate_user') {
+        // Resolve sub-sections to their controlling parent module permission.
+        if (Object.prototype.hasOwnProperty.call(ESTATE_SECTION_PARENT, sectionId)) {
+            const parent = ESTATE_SECTION_PARENT[sectionId];
+            if (parent === null) return 'edit'; // hub page — always allow
+            sectionId = parent;                 // fall through using parent ID
+        }
+        const perms = normalisePermissions(session.permissions);
+        if (sectionId in ESTATE_MOBILE_DEFAULTS) {
+            // If admin explicitly saved a value (including 'none'), honour it.
+            // If the key is absent the admin never configured it — use the default.
+            return Object.prototype.hasOwnProperty.call(perms, sectionId)
+                ? perms[sectionId]
+                : ESTATE_MOBILE_DEFAULTS[sectionId];
+        }
+    }
+    // hq_user: if permissions have never been configured by an admin
+    // (__configured flag absent), default every section to 'view' so the
+    // user can at least see data after being assigned an estate.
+    // Once an admin saves the user's permissions (even as all-none),
+    // __configured is set and the explicit values take over.
+    if (session.role === 'hq_user' || session.role === 'admin') { // Admin = HQ User who also manages access (PORT → User Access)
+        const rawPerms = session.permissions || {};
+        if (!rawPerms.__configured) return 'view';
+    }
+    const perms = normalisePermissions(session.permissions);
+    return perms[sectionId] || 'none';
+}
+
+function isEditAllowed(sectionId) {
+    const session = loadSession();
+    return getSectionAccess(session, sectionId) === 'edit';
+}
+
+// useradmin UI functions removed
+// ── Auto-resume session on page load ──────────────────────────────
+// Last-resort blank-page recovery: if window finishes loading and neither the
+// app layout nor the auth overlay is visible, something in the boot sequence
+// silently failed (an uncaught async throw, an unresolved await, etc.).
+// Force-reveal the app layout when a valid intranet session is cached, or
+// show the auth overlay so the user can re-open from MJM Intranet.
+// Blank-page watchdog: fires 300 ms after DOMContentLoaded so it catches boot
+// failures regardless of how long the page takes to fully load. If the page is
+// still blank (neither appLayout nor authOverlay visible) it reloads with a
+// fresh cache-busting URL the first time, then force-reveals on the second.
+// Skip during the SSO sign-in flow (?gw_token=…) which legitimately takes >300 ms.
+document.addEventListener('DOMContentLoaded', function () {
+    setTimeout(function () {
+        if (window.location.search.indexOf('gw_token=') !== -1) return;
+        var _al = document.getElementById('appLayout');
+        var _ao = document.getElementById('authOverlay');
+        if (_al && getComputedStyle(_al).display !== 'none') return;
+        if (_ao && getComputedStyle(_ao).display !== 'none') return;
+        // Page is blank — reload once with a fresh URL to bypass all caches.
+        var _hasLR = window.location.search.indexOf('_lr=') !== -1;
+        if (!_hasLR) {
+            try {
+                var _u = new URL(window.location.href);
+                _u.searchParams.set('_lr', '1');
+                _u.searchParams.set('_t', Date.now());
+                window.location.replace(_u.pathname + _u.search + (window.location.hash || ''));
+            } catch (_e) { window.location.reload(); }
+            return;
+        }
+        // Already reloaded — force-reveal directly.
+        var _pa = document.getElementById('pre-auth-hide');   if (_pa) _pa.remove();
+        try {
+            var _s2 = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s2 && _s2.via === 'intranet' && _al) { _al.classList.remove('hidden'); return; }
+        } catch (_e2) {}
+        if (_ao) _ao.style.display = 'flex';
+    }, 300);
+});
+
+window.addEventListener('load', function () {
+    setTimeout(function () {
+        var _layout  = document.getElementById('appLayout');
+        var _overlay = document.getElementById('authOverlay');
+        var _layoutVisible  = _layout  && getComputedStyle(_layout).display  !== 'none';
+        var _overlayVisible = _overlay && getComputedStyle(_overlay).display !== 'none';
+        if (_layoutVisible || _overlayVisible) return; // something is already showing — OK
+        console.warn('[last-resort] page still blank after 500 ms; recovering');
+        var _preAuth   = document.getElementById('pre-auth-hide');
+        if (_preAuth)   _preAuth.remove();
+        try {
+            var _s = JSON.parse(localStorage.getItem('opp_auth_session') || 'null');
+            if (_s && _s.via === 'intranet' && _layout) {
+                _layout.classList.remove('hidden');
+                return;
+            }
+        } catch (_e) {}
+        if (_overlay) _overlay.style.display = 'flex';
+    }, 500);
+});
+
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        // Apply saved language preference regardless of login state
+        setLang(localStorage.getItem('opp_lang') || 'en');
+    } catch (_initErr) {
+        console.warn('[DOMContentLoaded init]', _initErr);
+    }
+
+    // Sign-in from MJM Intranet: ?gw_token=… wins over any cached session
+    // (so switching Intranet users works). See signInFromIntranet().
+    const _gwParams = new URLSearchParams(window.location.search);
+    if (_gwParams.get('gw_token')) {
+        await signInFromIntranet(_gwParams.get('gw_token'), _gwParams.get('module') === 'report' ? 'report' : 'stock', gwCompanyHints(_gwParams));
+        if (navigator.onLine) drainSyncQueue();
+        return;
+    }
+
+    // Only a session that came from MJM Intranet (stock-sso) may open the app.
+    // Anything else (old password sign-in, old auto Super Admin) is cleared and
+    // the page shows "open from MJM Intranet".
+    {
+        const _s = loadSession();
+        if (!_s || _s.via !== 'intranet') {
+            localStorage.removeItem(AUTH_KEYS.session);
+            try { await supabaseClient.auth.signOut(); } catch (e) {}
+            var _pah0 = document.getElementById('pre-auth-hide'); if (_pah0) _pah0.remove();
+            document.getElementById('authOverlay').style.display = 'flex';
+            return;
+        }
+    }
+
+    // Quick resume from sessionStorage so the app appears instantly on refresh.
+    const localSession = loadSession();
+    if (localSession) {
+        try {
+            bootApp(localSession);
+        } catch (_bootErr) {
+            console.error('[boot] bootApp failed', _bootErr);
+            // Only show the sign-in screen if the app layout was never revealed.
+            // If the reveal already happened, something crashed after boot — keep
+            // the layout visible rather than covering it with the sign-in screen.
+            const _al = document.getElementById('appLayout');
+            if (!_al || _al.classList.contains('hidden')) {
+                var _pah1 = document.getElementById('pre-auth-hide'); if (_pah1) _pah1.remove();
+                const _ao = document.getElementById('authOverlay');
+                if (_ao) _ao.style.display = 'flex';
+                return;
+            }
+        }
+        // Portal deep link: re-force section from opp_pending_nav (set by portal before navigation).
+        // This runs synchronously right after bootApp and again at several async checkpoints to
+        // counteract any post-boot async operation that might reset sections back to home.
+        (function() {
+            try {
+                var _pnav = JSON.parse(localStorage.getItem('opp_pending_nav') || 'null');
+                if (!_pnav || !_pnav.section || (Date.now() - (_pnav.ts || 0)) >= 15000) return;
+                var _pnavSid = _pnav.section;
+                // Don't interfere with rainfall — handled by navigateToFirstRainfallSection
+                if (_pnavSid === 'rainfall') { try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} return; }
+                function _pnavApply() {
+                    var _cur = document.querySelector('.page-section.active');
+                    if (_cur && _cur.id === _pnavSid) return; // already correct
+                    document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
+                    var _el = document.getElementById(_pnavSid);
+                    if (_el) {
+                        _el.classList.add('active');
+                        var _ap = document.getElementById('appLayout');
+                        if (_ap) _ap.classList.toggle('home-mode', _pnavSid === 'home');
+                        document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.remove('active'); });
+                        var _nb = document.querySelector('.nav-item[data-target="' + _pnavSid + '"]');
+                        if (_nb) _nb.classList.add('active');
+                        try { sessionStorage.setItem('opp_active_section', _pnavSid); } catch(e) {}
+                    }
+                }
+                _pnavApply();                        // synchronous: right after bootApp
+                setTimeout(_pnavApply, 50);          // after microtasks
+                setTimeout(_pnavApply, 300);         // after fast async (Supabase getSession)
+                setTimeout(_pnavApply, 1000);        // after medium async
+                setTimeout(_pnavApply, 3000);        // after slow async
+                setTimeout(function() {
+                    _pnavApply();
+                    try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} // cleanup after last attempt
+                }, 5000);
+            } catch(_pnavErr) {}
+        })();
+        // Do NOT return — always do the Supabase check below to catch
+        // permission changes made by an admin while this user was logged in.
+    }
+
+    // Always verify / refresh against Supabase Auth:
+    //   - If no localSession: this is the only boot path (tab reopen, etc.)
+    //   - If localSession exists: silently sync permissions; re-apply nav if anything changed
+    try {
+        const { data: { session: authSession } } = await supabaseClient.auth.getSession();
+        if (authSession && authSession.user) {
+            const email = authSession.user.email;
+
+            // Super Admin — only boot if not already booted
+            if (email === SUPER_ADMIN.email) {
+                if (!localSession) {
+                    const saProfile = await fetchUserByEmail(SUPER_ADMIN.email);
+                    const session = {
+                        id:          saProfile ? saProfile.id : undefined,
+                        email:       SUPER_ADMIN.email,
+                        name:        SUPER_ADMIN.name,
+                        estate:      '',
+                        role:        'superadmin',
+                        permissions: ALL_SECTIONS.map(s => s.id),
+                    };
+                    saveSession(session);
+                    bootApp(session);
+                }
+                return;
+            }
+
+            const user = await fetchUserByEmail(email);
+            if (user) {
+                // Role, page access and locations come from the MJM Intranet sign-in and
+                // PORT → User Access for the company chosen on the front page; they are
+                // kept as they are (changes apply at the next Intranet sign-in). Only the
+                // name is refreshed here. Keeping the whole session also keeps its
+                // "signed in from MJM Intranet" mark.
+                const freshSession = Object.assign({}, localSession || {}, {
+                    id:    user.id,
+                    email: user.email,
+                    name:  user.name,
+                });
+                if (!localSession) {
+                    freshSession.estates = user.estates || [];
+                    freshSession.estate = '';
+                    freshSession.role = user.role || 'user';
+                    freshSession.permissions = user.permissions || {};
+                }
+                saveSession(freshSession);
+
+                if (!localSession) {
+                    // No cached session — full boot with fresh data
+                    bootApp(freshSession);
+                } else if (localSession.email === freshSession.email) {
+                    // Already booted — just re-apply nav if permissions or role changed
+                    const permsBefore = JSON.stringify(localSession.permissions);
+                    const permsAfter  = JSON.stringify(freshSession.permissions);
+                    if (permsBefore !== permsAfter || localSession.role !== freshSession.role) {
+                        applyNavPermissions(freshSession);
+                        // Also redirect away from any section now inaccessible under new permissions
+                        if (freshSession.role !== 'superadmin') {
+                            {
+                                const _curActive = document.querySelector('.page-section.active');
+                                if (_curActive) {
+                                    if (getSectionAccess(freshSession, _curActive.id) === 'none') {
+                                        const _firstAcc = ALL_SECTIONS.find(s => getSectionAccess(freshSession, s.id) !== 'none');
+                                        if (_firstAcc) navToSection(_firstAcc.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('[Auth] Could not refresh session from Supabase Auth', e);
+    }
+
+    // If there are pending offline writes from a previous session, try to
+    // sync them now that the page has loaded (and presumably is online).
+    if (navigator.onLine) {
+        drainSyncQueue();
+    }
+});
+/* =================================================================
+   RESPONSIVE SIDEBAR — mobile hamburger toggle
+   ================================================================= */
+function toggleSidebar() {
+    const sidebar  = document.getElementById('sidebar');
+    const overlay  = document.getElementById('sidebarOverlay');
+    const closeBtn = document.getElementById('sidebarCloseBtn');
+    const isOpen   = sidebar.classList.contains('open');
+    if (isOpen) {
+        closeSidebar();
+    } else {
+        sidebar.classList.add('open');
+        overlay.classList.add('open');
+        if (closeBtn) closeBtn.style.display = 'block';
+    }
+}
+
+function closeSidebar() {
+    const sidebar  = document.getElementById('sidebar');
+    const overlay  = document.getElementById('sidebarOverlay');
+    const closeBtn = document.getElementById('sidebarCloseBtn');
+    sidebar.classList.remove('open');
+    overlay.classList.remove('open');
+    if (closeBtn) closeBtn.style.display = 'none';
+}
+
+// Show/hide close button and mobileTopBar based on screen width
+function applyResponsiveState() {
+    const isMobile = window.innerWidth < 768;
+    const topBar   = document.getElementById('mobileTopBar');
+    const closeBtn = document.getElementById('sidebarCloseBtn');
+    if (topBar)   topBar.style.display   = isMobile ? 'flex' : 'none';
+    if (closeBtn) closeBtn.style.display = 'none'; // only show when sidebar is open on mobile
+    if (!isMobile) {
+        // Ensure sidebar is always visible and overlay is hidden on desktop
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.getElementById('sidebarOverlay');
+        if (sidebar) sidebar.classList.remove('open');
+        if (overlay) overlay.classList.remove('open');
+    }
+}
+
+window.addEventListener('resize', applyResponsiveState);
+document.addEventListener('DOMContentLoaded', applyResponsiveState);
+
+// Auto-close sidebar on mobile when a nav item is tapped
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (window.innerWidth < 768) closeSidebar();
+        });
+    });
+});
+
+/* -----------------------------------------------------------------
+   ESTATE BLANK STATE
+   Shows a centred overlay when no estate is selected, but never on
+   the home section (home cards don't need an estate).
+   ----------------------------------------------------------------- */
+function showEstateBlankState() {
+    const homeActive = document.getElementById('home');
+    if (homeActive && homeActive.classList.contains('active')) return;
+    const el = document.getElementById('estateBlankState');
+    if (el) el.style.display = 'flex';
+    const mc = document.getElementById('mainContent');
+    if (mc) mc.style.visibility = 'hidden';
+}
+
+function hideEstateBlankState() {
+    const el = document.getElementById('estateBlankState');
+    if (el) el.style.display = 'none';
+    const mc = document.getElementById('mainContent');
+    if (mc) mc.style.visibility = 'visible';
+}
+/* =================================================================
+   FIELD MAINTENANCE PROGRAM
+   All functions are purely additive — no existing code is touched.
+   ================================================================= */
+
+// Tracks which round (if any) is being edited
+let editingFmRoundId = null;
+
+/**
+ * Rebuilds the block-checkbox grid inside the Field Maintenance form.
+ * Called by refreshAll() so it stays in sync with Location Area.
+ * @param {string[]} [checkedBlocks] — pre-tick these block names (used during edit)
+ */
+function renderFmBlocksGrid(checkedBlocks) {
+    const grid = document.getElementById('fmBlocksGrid');
+    if (!grid) return;
+    if (estateBlocks.length === 0) {
+        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full italic">No blocks registered yet. Add blocks in Estate Info first.</p>';
+        return;
+    }
+    grid.innerHTML = estateBlocks.map(r => {
+        const lbl = _estateBlockLabel(r);
+        return `
+        <label class="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <input type="checkbox" class="fm-block-cb accent-green-700 w-4 h-4"
+                value="${lbl}"
+                ${checkedBlocks && checkedBlocks.includes(lbl) ? 'checked' : ''} />
+            <span>${lbl}</span>
+            <span class="text-xs text-gray-400">(${r.palm_count || 0} palms)</span>
+        </label>`;
+    }).join('');
+}
+
+/** Tick or untick all block checkboxes in the Field Maintenance form. */
+function fmSelectAllBlocks(check) {
+    document.querySelectorAll('.fm-block-cb').forEach(cb => cb.checked = check);
+}
+
+/** Save or update a Field Maintenance round. Called by the Save Round button. */
+function saveFieldMaintRound() {
+    const name         = document.getElementById('fmName').value.trim();
+    const notes        = document.getElementById('fmNotes').value.trim();
+    const targetPeriod = document.getElementById('fmTargetPeriod').value;
+    const maintType    = document.getElementById('fmMaintType').value.trim();
+    const blocks       = [...document.querySelectorAll('.fm-block-cb:checked')].map(cb => cb.value);
+
+    if (!name) { alert('Please enter a Round Name.'); return; }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const fmSubmitBtn = document.getElementById('fmSubmitBtn');
+    btnLoadThen(fmSubmitBtn, () => {
+
+    if (editingFmRoundId) {
+        // UPDATE existing round
+        const idx = fieldMaintRounds.findIndex(r => String(r.id) === String(editingFmRoundId));
+        if (idx < 0) { editingFmRoundId = null; btnDone(fmSubmitBtn); return; }
+        fieldMaintRounds[idx] = {
+            ...fieldMaintRounds[idx],  // preserve id, createdAt, active
+            name, blocks, notes, targetPeriod, maintType
+        };
+        btnDone(fmSubmitBtn);
+        cancelEditFieldMaintRound();
+    } else {
+        // CREATE new round
+        fieldMaintRounds.push({ id: Date.now(), name, blocks, notes, targetPeriod, maintType, createdAt: today, active: true });
+        document.getElementById('fmName').value          = '';
+        document.getElementById('fmNotes').value         = '';
+        document.getElementById('fmTargetPeriod').value  = '';
+        document.getElementById('fmMaintType').value     = '';
+        document.querySelectorAll('.fm-block-cb').forEach(cb => cb.checked = false);
+    }
+
+    save(STORAGE_KEYS.fieldMaintRounds, fieldMaintRounds);
+    renderFieldMaintRounds();
+    btnDone(fmSubmitBtn);
+    showMaintListPanel();
+    });
+}
+
+/** Pre-fill the form to edit an existing round. */
+function startEditFmRound(id) {
+    const r = fieldMaintRounds.find(x => String(x.id) === String(id));
+    if (!r) return;
+    document.getElementById('fmName').value          = r.name;
+    document.getElementById('fmNotes').value         = r.notes || '';
+    document.getElementById('fmTargetPeriod').value  = r.targetPeriod || '';
+    document.getElementById('fmMaintType').value     = r.maintType || '';
+    renderFmBlocksGrid(r.blocks || []);
+    editingFmRoundId = id;
+    document.getElementById('fmSubmitBtn').textContent = 'Update Round';
+    document.getElementById('fmFormTitle').textContent = 'Edit Maintenance Round';
+    showAddMaintPanel(true);
+}
+
+function showAddMaintPanel(isEdit) {
+    document.getElementById('fmListPanel').classList.add('hidden');
+    document.getElementById('fmFormPanel').classList.remove('hidden');
+    if (!isEdit) {
+        document.getElementById('fmFormTitle').textContent = 'Add Maintenance Round';
+        document.getElementById('fmSubmitBtn').textContent = 'Save Round';
+    }
+}
+function showMaintListPanel() {
+    document.getElementById('fmFormPanel').classList.add('hidden');
+    document.getElementById('fmListPanel').classList.remove('hidden');
+}
+
+/** Reset the form back to Add mode. */
+function cancelEditFieldMaintRound() {
+    editingFmRoundId = null;
+    document.getElementById('fmName').value          = '';
+    document.getElementById('fmNotes').value         = '';
+    document.getElementById('fmTargetPeriod').value  = '';
+    document.getElementById('fmMaintType').value     = '';
+    document.querySelectorAll('.fm-block-cb').forEach(cb => cb.checked = false);
+    document.getElementById('fmSubmitBtn').textContent = 'Save Round';
+    document.getElementById('fmFormTitle').textContent = 'Add Maintenance Round';
+    showMaintListPanel();
+}
+
+/** Delete a maintenance round after confirmation. */
+function deleteFmRound(id) {
+    const r = fieldMaintRounds.find(x => String(x.id) === String(id));
+    if (!r) return;
+    if (!confirm(`Delete maintenance round "${r.name}"?\nThis cannot be undone.`)) return;
+    fieldMaintRounds = fieldMaintRounds.filter(x => String(x.id) !== String(id));
+    save(STORAGE_KEYS.fieldMaintRounds, fieldMaintRounds);
+    renderFieldMaintRounds();
+}
+
+/** Toggle the active flag on a maintenance round and sync immediately. */
+function toggleFmRoundActive(id, isActive) {
+    const idx = fieldMaintRounds.findIndex(x => String(x.id) === String(id));
+    if (idx < 0) return;
+    fieldMaintRounds[idx].active = isActive;
+    save(STORAGE_KEYS.fieldMaintRounds, fieldMaintRounds);
+    renderFieldMaintRounds();
+    // Refresh any open Record Stock dropdown so the change takes effect immediately
+    updateManuringVisibility();
+}
+
+/** Render the Defined Maintenance Rounds table. */
+function renderFieldMaintRounds() {
+    const body = document.getElementById('fmRoundsBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (fieldMaintRounds.length === 0) {
+        body.innerHTML = `<tr><td colspan="8" class="px-3 py-4 text-center text-gray-500">${currentLang==='ms'?'Tiada pusingan penyelenggaraan ditetapkan lagi.':'No maintenance rounds defined yet.'}</td></tr>`;
+        return;
+    }
+
+    const sortedFmRounds = fieldMaintRounds.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+    sortedFmRounds.forEach(r => {
+        const isActive = r.active !== false; // default true when field absent
+        const blocksHtml = r.blocks && r.blocks.length > 0
+            ? r.blocks.map(b =>
+                `<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${b}</span>`
+              ).join('')
+            : `<span class="text-gray-400 text-xs italic">${currentLang==='ms'?'Semua blok':'All blocks'}</span>`;
+
+        const tr = document.createElement('tr');
+        tr.className = `border-b border-green-100 hover:bg-green-50${isActive ? '' : ' opacity-60'}`;
+        tr.innerHTML = `
+            <td class="px-3 py-2 font-semibold">🔧 ${r.name}</td>
+            <td class="px-3 py-2">${r.maintType ? `<span class="inline-block bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full font-semibold">${r.maintType}</span>` : '<span class="text-gray-400 text-xs">—</span>'}</td>
+            <td class="px-3 py-2 text-xs text-gray-500">${r.targetPeriod || '—'}</td>
+            <td class="px-3 py-2 text-center">
+                <input type="checkbox" ${isActive ? 'checked' : ''}
+                    style="width:16px;height:16px;accent-color:#16a34a;cursor:pointer;"
+                    onchange="toggleFmRoundActive('${r.id}', this.checked)"
+                    title="${isActive ? 'Active — appears in Record Stock dropdown' : 'Inactive — hidden from Record Stock dropdown'}">
+            </td>
+            <td class="px-3 py-2">${blocksHtml}</td>
+            <td class="px-3 py-2 text-gray-600 italic text-sm">${r.notes || '—'}</td>
+            <td class="px-3 py-2 text-xs text-gray-400">${r.createdAt || '—'}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded mr-1"
+                    onclick="startEditFmRound('${r.id}')">✏️ ${currentLang==='ms'?'Edit':'Edit'}</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteFmRound('${r.id}')">🗑 ${currentLang==='ms'?'Padam':'Delete'}</button>
+            </td>`;
+        body.appendChild(tr);
+    });
+}
+/* =================================================================
+   MAINTENANCE PROGRESS & CHEMICAL USAGE
+   All functions purely additive — no existing code touched.
+   ================================================================= */
+
+/** Populate dropdowns on the Maintenance Progress page */
+function renderMaintProgressDropdowns() {
+    // ── Maintenance round dropdown — populated from fieldMaintRounds ──
+    const mpRoundSel = document.getElementById('mpRound');
+    if (mpRoundSel) {
+        const prevRound = mpRoundSel.value;
+        mpRoundSel.innerHTML = '<option value="">-- Select Round --</option>' +
+            fieldMaintRounds.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+        if (prevRound) mpRoundSel.value = prevRound;
+    }
+
+    // ── Block dropdown — filter to the selected round's blocks ──────
+    updateMpBlocksByRound();
+
+    // ── Chemical item dropdown — only items with category = Chemical ─
+    const ciItemSel = document.getElementById('ciItem');
+    if (ciItemSel) {
+        const prevCi = ciItemSel.value;
+        const chemicals = items.filter(i => i.category === 'Chemical');
+        ciItemSel.innerHTML = '<option value="">-- Select Chemical --</option>' +
+            chemicals.map(i => `<option value="${i.id}">${i.name} (${i.baseUnit || i.unit || ''})</option>`).join('');
+        if (prevCi) ciItemSel.value = prevCi;
+    }
+}
+
+/**
+ * Updates the Block dropdown to show only the blocks belonging to the
+ * currently selected Maintenance Round. If no round is selected or the
+ * round has no blocks defined, falls back to all registered locations.
+ */
+function updateMpBlocksByRound() {
+    const mpBlockSel = document.getElementById('mpBlock');
+    if (!mpBlockSel) return;
+    const prevBlock = mpBlockSel.value;
+
+    const mpRoundEl = document.getElementById('mpRound');
+    const roundId   = mpRoundEl ? mpRoundEl.value : '';
+    const round     = fieldMaintRounds.find(r => String(r.id) === String(roundId));
+
+    // Use the round's blocks array if it has entries; otherwise fall back to all locations
+    const blockList = (round && round.blocks && round.blocks.length > 0)
+        ? round.blocks.map(b => ({ name: b }))
+        : locations;
+
+    mpBlockSel.innerHTML = '<option value="">-- Select Block --</option>' +
+        blockList.map(b => `<option value="${b.name}">${b.name}</option>`).join('');
+
+    // Restore previous selection if it still exists in the new list
+    if (prevBlock && blockList.some(b => b.name === prevBlock)) {
+        mpBlockSel.value = prevBlock;
+    }
+}
+
+/** Save a new maintenance area claim */
+/** Save (create or update) a maintenance area claim */
+function saveMaintClaim() {
+    const editId      = document.getElementById('mpEditId').value;
+    const roundId     = document.getElementById('mpRound').value;
+    const blockName   = document.getElementById('mpBlock').value;
+    const claimedArea = parseFloat(document.getElementById('mpClaimedArea').value);
+    const month       = document.getElementById('mpMonth').value;
+
+    if (!roundId)                          { alert('Please select a Maintenance Round.'); return; }
+    if (!blockName)                        { alert('Please select a Block.'); return; }
+    if (!claimedArea || claimedArea <= 0)  { alert('Please enter a valid Claimed Area (> 0).'); return; }
+    if (!month)                            { alert('Please select a Month of Claim.'); return; }
+
+    const round = fieldMaintRounds.find(r => String(r.id) === String(roundId));
+    if (!round) { alert('Selected round not found.'); return; }
+
+    const mpSaveBtn = document.getElementById('mpSaveBtn');
+
+    // Resolve which path we're on (and confirm overwrite) before showing the spinner.
+    if (editId) {
+        const idx = maintClaims.findIndex(c => String(c.id) === String(editId));
+        if (idx < 0) { cancelEditMaintClaim(); return; }
+    } else {
+        const existing = maintClaims.findIndex(c =>
+            String(c.roundId) === String(roundId) &&
+            c.blockName === blockName && c.month === month
+        );
+        if (existing >= 0 && !confirm(`A claim for "${round.name}" / "${blockName}" in ${month} already exists. Update it?`)) return;
+    }
+
+    btnLoadThen(mpSaveBtn, () => {
+    if (editId) {
+        const idx = maintClaims.findIndex(c => String(c.id) === String(editId));
+        maintClaims[idx] = {
+            ...maintClaims[idx],
+            roundId: round.id, roundName: round.name,
+            blockName, claimedArea, month
+        };
+        btnSuccess(mpSaveBtn, cancelEditMaintClaim);
+    } else {
+        const existing = maintClaims.findIndex(c =>
+            String(c.roundId) === String(roundId) &&
+            c.blockName === blockName && c.month === month
+        );
+        if (existing >= 0) {
+            maintClaims[existing].claimedArea = claimedArea;
+        } else {
+            maintClaims.push({ id: Date.now(), roundId: round.id, roundName: round.name,
+                               blockName, claimedArea, month });
+        }
+        btnSuccess(mpSaveBtn);
+        document.getElementById('mpClaimedArea').value = '';
+        document.getElementById('mpRound').value       = '';
+        document.getElementById('mpBlock').value       = '';
+        document.getElementById('mpMonth').value       = '';
+    }
+
+    save(STORAGE_KEYS.maintClaims, maintClaims);
+    renderMaintProgressTables();
+
+    if (mpSaveBtn) {
+        const orig = mpSaveBtn.textContent;
+        mpSaveBtn.textContent = '✅ Saved!'; mpSaveBtn.style.background = '#15803d';
+        setTimeout(() => { mpSaveBtn.textContent = orig; mpSaveBtn.style.background = ''; }, 1500);
+    }
+    });
+}
+
+/** Pre-fill the claim form for editing */
+function startEditMaintClaim(id) {
+    const c = maintClaims.find(x => String(x.id) === String(id));
+    if (!c) return;
+    renderMaintProgressDropdowns(); // ensure dropdowns are populated
+    document.getElementById('mpEditId').value          = c.id;
+    document.getElementById('mpRound').value           = String(c.roundId);
+    updateMpBlocksByRound();
+    document.getElementById('mpBlock').value           = c.blockName;
+    document.getElementById('mpClaimedArea').value     = c.claimedArea;
+    document.getElementById('mpMonth').value           = c.month;
+    document.getElementById('mpFormTitle').textContent = '✏️ Edit Maintenance Claim';
+    document.getElementById('mpSaveBtn').textContent   = 'Update Claim';
+    document.getElementById('mpCancelBtn').classList.remove('hidden');
+    document.getElementById('mpFormTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+/** Reset the claim form back to Add mode */
+function cancelEditMaintClaim() {
+    document.getElementById('mpEditId').value          = '';
+    document.getElementById('mpRound').value           = '';
+    document.getElementById('mpBlock').value           = '';
+    document.getElementById('mpClaimedArea').value     = '';
+    document.getElementById('mpMonth').value           = '';
+    document.getElementById('mpFormTitle').textContent = '➕ Add Maintenance Claim';
+    document.getElementById('mpSaveBtn').textContent   = 'Save Claim';
+    document.getElementById('mpCancelBtn').classList.add('hidden');
+}
+
+/** Delete a maintenance claim */
+function deleteMaintClaim(id) {
+    const c = maintClaims.find(x => String(x.id) === String(id));
+    if (!c || !confirm(`Delete claim for "${c.roundName}" / "${c.blockName}" (${c.month})?`)) return;
+    maintClaims = maintClaims.filter(x => String(x.id) !== String(id));
+    save(STORAGE_KEYS.maintClaims, maintClaims);
+    renderMaintProgressTables();
+}
+
+// ── Chemical Ingredient ──────────────────────────────────────────
+
+/** Save (create or update) a chemical ingredient definition */
+function saveChemIngredient() {
+    const editId    = document.getElementById('ciEditId').value;
+    const name      = document.getElementById('ciName').value.trim();
+    const itemId    = document.getElementById('ciItem').value;
+    const unit      = document.getElementById('ciUnit').value;
+    const maxDosage = parseFloat(document.getElementById('ciMaxDosage').value);
+    const density   = parseFloat(document.getElementById('ciDensity').value) || null;
+
+    if (!name)    { alert('Please enter an Ingredient Name.'); return; }
+    if (!itemId)  { alert('Please select a Chemical Item.'); return; }
+
+    const item = items.find(i => String(i.id) === String(itemId));
+    if (!item) { alert('Selected chemical not found.'); return; }
+
+    const ciSaveBtn = document.getElementById('ciSaveBtn');
+
+    if (editId) {
+        const idx = chemIngredients.findIndex(c => String(c.id) === String(editId));
+        if (idx < 0) { cancelEditChemIngredient(); return; }
+    }
+
+    btnLoadThen(ciSaveBtn, () => {
+    if (editId) {
+        // ── UPDATE existing ingredient ──
+        const idx = chemIngredients.findIndex(c => String(c.id) === String(editId));
+        chemIngredients[idx] = {
+            ...chemIngredients[idx],
+            name, itemId: item.id, itemName: item.name, unit, maxDosage, density
+        };
+        btnDone(ciSaveBtn);
+        cancelEditChemIngredient();
+    } else {
+        // ── CREATE new ingredient ──
+        chemIngredients.push({ id: Date.now(), name, itemId: item.id, itemName: item.name,
+                               unit, maxDosage, density });
+        btnDone(ciSaveBtn);
+        document.getElementById('ciName').value      = '';
+        document.getElementById('ciItem').value      = '';
+        document.getElementById('ciMaxDosage').value = '';
+        document.getElementById('ciDensity').value   = '';
+    }
+
+    save(STORAGE_KEYS.chemIngredients, chemIngredients);
+    renderCiTable();
+    renderMaintProgressTables();
+    showChemListPanel();
+    });
+}
+
+function showAddChemPanel(isEdit) {
+    document.getElementById('ciListPanel').classList.add('hidden');
+    document.getElementById('ciFormPanel').classList.remove('hidden');
+    if (!isEdit) {
+        document.getElementById('ciFormTitle').textContent = '🧪 Add Chemical Ingredient';
+        document.getElementById('ciSaveBtn').textContent   = 'Save Ingredient';
+    }
+}
+function showChemListPanel() {
+    document.getElementById('ciFormPanel').classList.add('hidden');
+    document.getElementById('ciListPanel').classList.remove('hidden');
+}
+
+/** Pre-fill the chemical ingredient form for editing */
+function startEditChemIngredient(id) {
+    const ci = chemIngredients.find(x => String(x.id) === String(id));
+    if (!ci) return;
+    document.getElementById('ciEditId').value          = ci.id;
+    document.getElementById('ciName').value            = ci.name;
+    document.getElementById('ciItem').value            = String(ci.itemId);
+    document.getElementById('ciUnit').value            = ci.unit;
+    document.getElementById('ciMaxDosage').value       = ci.maxDosage;
+    document.getElementById('ciDensity').value         = ci.density || '';
+    document.getElementById('ciFormTitle').textContent = '✏️ Edit Chemical Ingredient';
+    document.getElementById('ciSaveBtn').textContent   = 'Update Ingredient';
+    showAddChemPanel(true);
+}
+
+/** Reset the chemical ingredient form back to Add mode */
+function cancelEditChemIngredient() {
+    document.getElementById('ciEditId').value          = '';
+    document.getElementById('ciName').value            = '';
+    document.getElementById('ciItem').value            = '';
+    document.getElementById('ciMaxDosage').value       = '';
+    document.getElementById('ciDensity').value         = '';
+    document.getElementById('ciFormTitle').textContent = '🧪 Add Chemical Ingredient';
+    document.getElementById('ciSaveBtn').textContent   = 'Save Ingredient';
+    showChemListPanel();
+}
+
+/** Delete a chemical ingredient */
+function deleteChemIngredient(id) {
+    const ci = chemIngredients.find(x => String(x.id) === String(id));
+    if (!ci || !confirm(`Delete ingredient "${ci.name}"?`)) return;
+    chemIngredients = chemIngredients.filter(c => String(c.id) !== String(id));
+    save(STORAGE_KEYS.chemIngredients, chemIngredients);
+    renderCiTable();
+    renderMaintProgressTables();
+}
+
+/** Render the chemical ingredient setup table */
+function renderCiTable() {
+    const body = document.getElementById('ciTableBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (chemIngredients.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="px-3 py-3 text-center text-gray-400">No ingredients defined yet.</td></tr>';
+        return;
+    }
+    chemIngredients.forEach(ci => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-blue-50 hover:bg-blue-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2 font-semibold">${ci.name}</td>
+            <td class="px-3 py-2">${ci.itemName}</td>
+            <td class="px-3 py-2">${ci.unit}${ci.density ? ` <span class="text-gray-400 text-xs">(d=${ci.density})</span>` : ''}</td>
+            <td class="px-3 py-2 text-right font-bold">${ci.maxDosage}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded mr-1"
+                    onclick="startEditChemIngredient('${ci.id}')">✏️ Edit</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteChemIngredient('${ci.id}')">🗑 Delete</button>
+            </td>`;
+        body.appendChild(tr);
+    });
+}
+
+// ── Progress bar helper ────────────────────────────────────────────
+function progressBar(pct) {
+    const clamped = Math.min(100, pct);
+    const colour  = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
+    return `
+        <div style="display:flex;align-items:center;gap:6px;min-width:110px;">
+            <div style="flex:1;background:#e5e7eb;border-radius:99px;height:8px;overflow:hidden;">
+                <div style="width:${clamped.toFixed(1)}%;background:${colour};height:100%;border-radius:99px;"></div>
+            </div>
+            <span style="color:${colour};font-weight:700;white-space:nowrap;font-size:0.8rem;">${Math.round(pct)}%</span>
+        </div>`;
+}
+
+function statusBadge(used, max) {
+    if (!max || max <= 0) return '<span class="text-gray-400 text-xs">—</span>';
+    if (used > max) return '<span class="inline-block bg-red-100 text-red-700 text-xs font-bold px-2 py-0.5 rounded-full">⚠️ Exceeded</span>';
+    return '<span class="inline-block bg-green-100 text-green-700 text-xs font-bold px-2 py-0.5 rounded-full">✅ OK</span>';
+}
+
+// ── Render all 4 tables ────────────────────────────────────────────
+function renderMaintProgressTables() {
+    renderMpByRound();
+    renderMpByBlock();
+    renderChemByRound();
+    renderChemByBlock();
+    populateMpFilters();
+    populateChemFilters();
+}
+
+/** a) Maintenance Progress by Round */
+function renderMpByRound() {
+    const body = document.getElementById('mpByRoundBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (fieldMaintRounds.length === 0 || maintClaims.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="px-3 py-3 text-center text-gray-400">No data yet. Add maintenance rounds and claims above.</td></tr>';
+        return;
+    }
+
+    // Group claims by roundId only (aggregate across ALL months)
+    const grouped = {};
+    maintClaims.forEach(c => {
+        const key = String(c.roundId);
+        if (!grouped[key]) grouped[key] = { roundId: c.roundId, roundName: c.roundName, totalClaimed: 0 };
+        grouped[key].totalClaimed += parseFloat(c.claimedArea) || 0;
+    });
+
+    // Sort by targetPeriod of the linked round ascending; no targetPeriod goes last
+    const rows = Object.values(grouped).sort((a, b) => {
+        const rA = fieldMaintRounds.find(r => String(r.id) === String(a.roundId));
+        const rB = fieldMaintRounds.find(r => String(r.id) === String(b.roundId));
+        const tpA = (rA && (rA.targetPeriod || rA.targetperiod)) || '';
+        const tpB = (rB && (rB.targetPeriod || rB.targetperiod)) || '';
+        if (!tpA && !tpB) return 0;
+        if (!tpA) return 1;
+        if (!tpB) return -1;
+        return tpA.localeCompare(tpB);
+    });
+
+    rows.forEach(g => {
+        const round       = fieldMaintRounds.find(r => String(r.id) === String(g.roundId));
+        const roundBlocks = round && round.blocks && round.blocks.length > 0 ? round.blocks : locations.map(l => l.name);
+        const totalArea   = roundBlocks.reduce((s, b) => {
+            const loc = locations.find(l => l.name === b);
+            return s + (loc ? parseFloat(loc.area) || 0 : 0);
+        }, 0);
+        const pct    = totalArea > 0 ? (g.totalClaimed / totalArea) * 100 : 0;
+        const colour = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
+        const barCol = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
+        const barW   = Math.min(100, pct).toFixed(1);
+        const pctCell = `<div style="display:flex;align-items:center;gap:8px;min-width:120px;">
+            <div style="flex:1;background:#e5e7eb;border-radius:99px;height:8px;overflow:hidden;">
+                <div style="width:${barW}%;background:${barCol};height:100%;border-radius:99px;"></div>
+            </div>
+            <span class="${colour} font-bold" style="white-space:nowrap;">${Math.round(pct)}%</span>
+        </div>`;
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2 font-semibold">🔧 ${g.roundName}</td>
+            <td class="px-3 py-2 text-right">${totalArea.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right font-bold text-green-700">${g.totalClaimed.toFixed(2)}</td>
+            <td class="px-3 py-2">${pctCell}</td>`;
+        body.appendChild(tr);
+    });
+}
+
+/** b) Maintenance Progress by Block */
+function renderMpByBlock() {
+    const body = document.getElementById('mpByBlockBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (maintClaims.length === 0) {
+        body.innerHTML = '<tr><td colspan="6" class="px-3 py-3 text-center text-gray-400">No claims recorded yet.</td></tr>';
+        return;
+    }
+
+    // Group claims by roundId + blockName (aggregate across ALL months)
+    const grouped = {};
+    maintClaims.forEach(c => {
+        const key = `${c.roundId}||${c.blockName}`;
+        if (!grouped[key]) grouped[key] = { roundId: c.roundId, roundName: c.roundName, blockName: c.blockName, totalClaimed: 0, lastId: c.id };
+        grouped[key].totalClaimed += parseFloat(c.claimedArea) || 0;
+        grouped[key].lastId = c.id;
+    });
+
+    // Sort by round targetPeriod ascending, then by blockName
+    const rows = Object.values(grouped).sort((a, b) => {
+        const rA = fieldMaintRounds.find(r => String(r.id) === String(a.roundId));
+        const rB = fieldMaintRounds.find(r => String(r.id) === String(b.roundId));
+        const tpA = (rA && (rA.targetPeriod || rA.targetperiod)) || '';
+        const tpB = (rB && (rB.targetPeriod || rB.targetperiod)) || '';
+        if (tpA !== tpB) {
+            if (!tpA) return 1;
+            if (!tpB) return -1;
+            return tpA.localeCompare(tpB);
+        }
+        return a.blockName.localeCompare(b.blockName);
+    });
+
+    rows.forEach(g => {
+        const loc       = locations.find(l => l.name === g.blockName);
+        const blockArea = loc ? parseFloat(loc.area) || 0 : 0;
+        const pct       = blockArea > 0 ? (g.totalClaimed / blockArea) * 100 : 0;
+        const colour    = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
+        const barCol    = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
+        const barW      = Math.min(100, pct).toFixed(1);
+        const pctCell   = `<div style="display:flex;align-items:center;gap:8px;min-width:120px;">
+            <div style="flex:1;background:#e5e7eb;border-radius:99px;height:8px;overflow:hidden;">
+                <div style="width:${barW}%;background:${barCol};height:100%;border-radius:99px;"></div>
+            </div>
+            <span class="${colour} font-bold" style="white-space:nowrap;">${Math.round(pct)}%</span>
+        </div>`;
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.innerHTML = `
+            <td class="px-3 py-2 font-semibold">🔧 ${g.roundName}</td>
+            <td class="px-3 py-2">
+                <span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">${g.blockName}</span>
+            </td>
+            <td class="px-3 py-2 text-right">${blockArea.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right font-bold text-green-700">${g.totalClaimed.toFixed(2)}</td>
+            <td class="px-3 py-2">${pctCell}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded mr-1"
+                    onclick="startEditMaintClaim('${g.lastId}')">✏️ Edit</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteMaintClaim('${g.lastId}')">🗑 Delete</button>
+            </td>`;
+        body.appendChild(tr);
+    });
+}
+
+/** c) Chemical Usage per HA by Round */
+function renderChemByRound() {
+    const body = document.getElementById('chemByRoundBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (chemIngredients.length === 0 || maintClaims.length === 0) {
+        body.innerHTML = '<tr><td colspan="8" class="px-3 py-3 text-center text-gray-400">No data yet. Add ingredient definitions and maintenance claims.</td></tr>';
+        return;
+    }
+
+    // Group claims by round only (no month)
+    const rounds = {};
+    maintClaims.forEach(c => {
+        const key = String(c.roundId);
+        if (!rounds[key]) rounds[key] = { roundId: c.roundId, roundName: c.roundName, totalClaimed: 0, blocks: [] };
+        rounds[key].totalClaimed += parseFloat(c.claimedArea) || 0;
+        rounds[key].blocks.push(c.blockName);
+    });
+
+    // Sort by linked round's targetPeriod ascending; rounds without targetPeriod go last
+    const sortedRounds = Object.values(rounds).sort((a, b) => {
+        const rA = fieldMaintRounds.find(r => String(r.id) === String(a.roundId));
+        const rB = fieldMaintRounds.find(r => String(r.id) === String(b.roundId));
+        const tpA = (rA && (rA.targetPeriod || rA.targetperiod)) || '';
+        const tpB = (rB && (rB.targetPeriod || rB.targetperiod)) || '';
+        if (!tpA && !tpB) return 0;
+        if (!tpA) return 1;
+        if (!tpB) return -1;
+        return tpA.localeCompare(tpB);
+    });
+
+    let hasRows = false;
+    const ciGroupsByRound = groupChemIngredientsByName();
+    sortedRounds.forEach(rm => {
+        ciGroupsByRound.forEach(group => {
+            // Sum ALL Out transactions across every chemical item sharing this ingredient name
+            let totalQty = 0;
+            const breakdown = [];
+            group.items.forEach(ciRow => {
+                const rawQty = transactions.filter(t =>
+                    t.type === 'Out' &&
+                    String(t.itemId) === String(ciRow.itemId) &&
+                    t.maintRoundId &&
+                    fieldMaintRounds.some(r => String(r.id) === String(t.maintRoundId) && String(r.id) === String(rm.roundId))
+                ).reduce((s, t) => s + (parseFloat(t.qty) || 0), 0);
+                if (rawQty <= 0) return;
+                // Convert from THIS item's own stock unit into the group's reporting unit
+                const ciItem = items.find(i => String(i.id) === String(ciRow.itemId));
+                const fromUnit = ciItem && (ciItem.baseUnit || ciItem.unit);
+                const converted = convertChemQtyToCiUnit(rawQty, fromUnit, { unit: group.unit, density: ciRow.density });
+                totalQty += converted;
+                breakdown.push(`${ciRow.itemName}: ${rawQty} ${fromUnit || '?'} → ${converted.toFixed(2)} ${group.unit}${(fromUnit && String(fromUnit).toLowerCase() !== String(group.unit).toLowerCase() && converted === rawQty) ? ' (⚠ not converted — check unit spelling or set Density)' : ''}`);
+            });
+
+            if (totalQty === 0) return;
+            hasRows = true;
+
+            const linkedItemNames = group.items.map(r => r.itemName).filter(Boolean).join(', ');
+            const usagePerHa = rm.totalClaimed > 0 ? totalQty / rm.totalClaimed : 0;
+            const tr = document.createElement('tr');
+            tr.className = 'border-b border-orange-50 hover:bg-orange-50';
+            tr.innerHTML = `
+                <td class="px-3 py-2 font-semibold">🔧 ${rm.roundName}</td>
+                <td class="px-3 py-2 font-semibold text-blue-700">${group.name}</td>
+                <td class="px-3 py-2">${linkedItemNames}</td>
+                <td class="px-3 py-2 text-right">${totalQty.toFixed(2)} ${group.unit}</td>
+                <td class="px-3 py-2 text-right">${rm.totalClaimed.toFixed(2)} Ha</td>
+                <td class="px-3 py-2 text-right font-bold">${usagePerHa.toFixed(2)} ${group.unit}/Ha</td>
+                <td class="px-3 py-2 text-right">${group.maxDosage} ${group.unit}/Ha</td>
+                <td class="px-3 py-2">${statusBadge(usagePerHa, group.maxDosage)}</td>`;
+            body.appendChild(tr);
+        });
+    });
+
+    if (!hasRows) {
+        body.innerHTML = '<tr><td colspan="8" class="px-3 py-3 text-center text-gray-400">No chemical Out transactions linked to maintenance rounds found.</td></tr>';
+    }
+}
+
+/** d) Chemical Usage per HA by Block */
+function renderChemByBlock() {
+    const body = document.getElementById('chemByBlockBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (chemIngredients.length === 0 || maintClaims.length === 0) {
+        body.innerHTML = '<tr><td colspan="9" class="px-3 py-3 text-center text-gray-400">No data yet. Add ingredient definitions and maintenance claims.</td></tr>';
+        return;
+    }
+
+    // Group claims by round+block (aggregate across all months)
+    const claimsByRoundBlock = {};
+    maintClaims.forEach(c => {
+        const key = `${c.roundId}||${c.blockName}`;
+        if (!claimsByRoundBlock[key]) {
+            claimsByRoundBlock[key] = { roundId: c.roundId, roundName: c.roundName, blockName: c.blockName, totalClaimed: 0 };
+        }
+        claimsByRoundBlock[key].totalClaimed += parseFloat(c.claimedArea) || 0;
+    });
+
+    // Sort by linked round's targetPeriod ascending, then by blockName
+    const sortedRoundBlocks = Object.values(claimsByRoundBlock).sort((a, b) => {
+        const rA = fieldMaintRounds.find(r => String(r.id) === String(a.roundId));
+        const rB = fieldMaintRounds.find(r => String(r.id) === String(b.roundId));
+        const tpA = (rA && (rA.targetPeriod || rA.targetperiod)) || '';
+        const tpB = (rB && (rB.targetPeriod || rB.targetperiod)) || '';
+        if (tpA !== tpB) {
+            if (!tpA) return 1;
+            if (!tpB) return -1;
+            return tpA.localeCompare(tpB);
+        }
+        return a.blockName.localeCompare(b.blockName);
+    });
+
+    let hasRows = false;
+    const ciGroupsByBlock = groupChemIngredientsByName();
+    sortedRoundBlocks.forEach(c => {
+        ciGroupsByBlock.forEach(group => {
+            // Sum ALL Out transactions across every chemical item sharing this ingredient name
+            let totalQty = 0;
+            const breakdown = [];
+            group.items.forEach(ciRow => {
+                const rawQty = transactions.filter(t =>
+                    t.type === 'Out' &&
+                    String(t.itemId) === String(ciRow.itemId) &&
+                    t.location === c.blockName &&
+                    t.maintRoundId &&
+                    fieldMaintRounds.some(r => String(r.id) === String(t.maintRoundId) && String(r.id) === String(c.roundId))
+                ).reduce((s, t) => s + (parseFloat(t.qty) || 0), 0);
+                if (rawQty <= 0) return;
+                // Convert from THIS item's own stock unit into the group's reporting unit
+                const ciItem = items.find(i => String(i.id) === String(ciRow.itemId));
+                const fromUnit = ciItem && (ciItem.baseUnit || ciItem.unit);
+                const converted = convertChemQtyToCiUnit(rawQty, fromUnit, { unit: group.unit, density: ciRow.density });
+                totalQty += converted;
+                breakdown.push(`${ciRow.itemName}: ${rawQty} ${fromUnit || '?'} → ${converted.toFixed(2)} ${group.unit}${(fromUnit && String(fromUnit).toLowerCase() !== String(group.unit).toLowerCase() && converted === rawQty) ? ' (⚠ not converted — check unit spelling or set Density)' : ''}`);
+            });
+
+            if (totalQty === 0) return;
+            hasRows = true;
+
+            const linkedItemNames = group.items.map(r => r.itemName).filter(Boolean).join(', ');
+            const claimed    = parseFloat(c.totalClaimed) || 0;
+            const usagePerHa = claimed > 0 ? totalQty / claimed : 0;
+
+            const tr = document.createElement('tr');
+            tr.className = 'border-b border-orange-50 hover:bg-orange-50';
+            tr.innerHTML = `
+                <td class="px-3 py-2 font-semibold">🔧 ${c.roundName}</td>
+                <td class="px-3 py-2">
+                    <span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">${c.blockName}</span>
+                </td>
+                <td class="px-3 py-2 font-semibold text-blue-700">${group.name}</td>
+                <td class="px-3 py-2">${linkedItemNames}</td>
+                <td class="px-3 py-2 text-right">${totalQty.toFixed(2)} ${group.unit}</td>
+                <td class="px-3 py-2 text-right">${claimed.toFixed(2)} Ha</td>
+                <td class="px-3 py-2 text-right font-bold">${usagePerHa.toFixed(2)} ${group.unit}/Ha</td>
+                <td class="px-3 py-2 text-right">${group.maxDosage} ${group.unit}/Ha</td>
+                <td class="px-3 py-2">${statusBadge(usagePerHa, group.maxDosage)}</td>`;
+            body.appendChild(tr);
+        });
+    });
+
+    if (!hasRows) {
+        body.innerHTML = '<tr><td colspan="9" class="px-3 py-3 text-center text-gray-400">No chemical Out transactions linked to maintenance rounds found.</td></tr>';
+    }
+}
+
+/* =================================================================
+   FERTILIZER APPLICATION RECORD
+   ================================================================= */
+
+function renderFertRecord() {
+    const d = I18N[currentLang] || I18N['en'];
+
+    // Populate round dropdown
+    const roundSel = document.getElementById('fertRecordRound');
+    if (roundSel) {
+        const cur = roundSel.value;
+        roundSel.innerHTML = `<option value="">${d.fr_select_round || '-- Select a Round --'}</option>` +
+            [...manuringRounds].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })).map(r =>
+                `<option value="${r.id}"${String(r.id) === String(cur) ? ' selected' : ''}>${r.name}</option>`
+            ).join('');
+        // Auto-select the round with the most recent Out transaction; fall back to first
+        if (!roundSel.value && roundSel.options.length > 1) {
+            const latestByRound = {};
+            transactions.forEach(t => {
+                if (t.type === 'Out' && t.manuringRoundId && t.date) {
+                    const rid = String(t.manuringRoundId);
+                    if (!latestByRound[rid] || t.date > latestByRound[rid]) latestByRound[rid] = t.date;
+                }
+            });
+            let bestRound = '', bestDate = '';
+            Array.from(roundSel.options).forEach(opt => {
+                if (!opt.value) return;
+                const d = latestByRound[opt.value];
+                if (d && (!bestDate || d > bestDate)) { bestDate = d; bestRound = opt.value; }
+            });
+            roundSel.value = bestRound || roundSel.options[1].value;
+        }
+    }
+
+    const container = document.getElementById('fertRecordReport');
+    if (!container) return;
+
+    const roundId    = roundSel ? roundSel.value : '';
+    const fromFilter = (document.getElementById('fertRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('fertRecordTo')   || {}).value || '';
+
+    if (!roundId) {
+        container.innerHTML = `<div class="bg-white p-8 rounded-xl shadow text-center text-gray-400">
+            <p class="text-base">${d.fr_select_round_prompt || 'Please select a Manuring Round above to view the fertilizer application report.'}</p>
+        </div>`;
+        return;
+    }
+
+    const round = manuringRounds.find(r => String(r.id) === String(roundId));
+    if (!round) { container.innerHTML = ''; return; }
+
+    const kgPerUnit   = getKgPerUnit(round);
+    const pkgUnit     = getRoundPkgUnit(round);
+    const fertItem    = items.find(i => String(i.id) === String(round.fertilizerItemId));
+    const itemId      = round.fertilizerItemId;
+
+    // Blocks for this round — sorted in natural numeric order
+    const roundBlocks = ((round.blocks && round.blocks.length > 0)
+        ? round.blocks
+        : locations.map(l => l.name))
+        .slice()
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    // ── Summary stats per block ────────────────────────────────────
+    const blockSummary = roundBlocks.map(bName => {
+        const appliedKg  = calcBlockApplied(round.id, bName);
+        const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
+        const budgetPkg  = calcBlockBudget(round, bName);
+        const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
+        const loc        = locations.find(l => l.name === bName);
+        const palms      = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        return { bName, appliedPkg, budgetPkg, pct, palms };
+    });
+    const totalApplied = blockSummary.reduce((s, b) => s + b.appliedPkg, 0);
+    const totalBudget  = blockSummary.reduce((s, b) => s + b.budgetPkg,  0);
+    const totalPct     = totalBudget > 0 ? (totalApplied / totalBudget) * 100 : 0;
+    const totalPalms   = blockSummary.reduce((s, b) => s + b.palms, 0);
+
+    // ── All item txns with cumulative running balance (all rounds, all time) ──
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    // ── Bring Forward = balance just before this round's earliest tagged transaction ──
+    const roundFirstDate = txnWithBal
+        .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
+        .reduce((min, t) => !min || t.date < min ? t.date : min, '');
+    const bfCutoff = fromFilter || roundFirstDate;
+    let bfQty = 0;
+    if (bfCutoff) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < bfCutoff);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+    const bfPkg = kgPerUnit > 0 ? bfQty / kgPerUnit : bfQty;
+
+    // ── Filter display: In/Adj tagged to this round + Out for this round only ──
+    let display = txnWithBal.filter(t => {
+        if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
+        // In / Adj: only show if explicitly tagged to this round
+        return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
+    });
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    // Group by date
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) {
+            dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
+            roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
+        }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
+        if (t.type === 'Out') {
+            const b = t.location || '';
+            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b)) {
+                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
+            }
+        }
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+
+    // ── Build HTML ─────────────────────────────────────────────────
+
+    // Header info
+    const headerHtml = `
+        <div style="margin-bottom:12px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 16px;margin-bottom:6px;">
+                <div style="flex:1;min-width:0;">
+                    <div style="font-size:12px;font-weight:600;color:#555;">${d.fr_lbl_round || 'Manuring Round'}:</div>
+                    <div style="font-size:13px;font-weight:700;word-break:break-word;">${round.name}</div>
+                </div>
+                <div style="flex-shrink:0;text-align:right;">
+                    <div style="font-size:12px;font-weight:600;color:#555;">${d.fr_lbl_kgperpalm || 'kg Per Palm'}:</div>
+                    <div style="font-size:13px;font-weight:700;">${round.kgPerPalm || 0} Kg</div>
+                </div>
+            </div>
+            <div>
+                <span style="font-size:12px;font-weight:600;color:#555;">Item: </span>
+                <span style="font-size:13px;font-weight:700;word-break:break-word;">${round.fertilizerName || (fertItem && fertItem.name) || '-'}</span>
+            </div>
+        </div>`;
+
+    // Summary pivot
+    const sumColHdrs = blockSummary.map(b =>
+        `<th style="padding:6px 10px;text-align:right;background:#f0fdf4;color:#166534;border:1px solid #dcfce7;">${b.bName}</th>`
+    ).join('');
+    const appliedCells = blockSummary.map(b =>
+        `<td style="padding:5px 10px;text-align:right;border:1px solid #f0f0f0;">${b.appliedPkg.toFixed(2)}</td>`
+    ).join('');
+    const budgetCells = blockSummary.map(b =>
+        `<td style="padding:5px 10px;text-align:right;background:#f9fafb;border:1px solid #f0f0f0;">${b.budgetPkg.toFixed(2)}</td>`
+    ).join('');
+    const pctCells = blockSummary.map(b => {
+        const clr = b.pct >= 95 ? '#166534' : b.pct >= 50 ? '#b45309' : '#dc2626';
+        return `<td style="padding:5px 10px;text-align:right;font-weight:600;color:${clr};border:1px solid #f0f0f0;">${b.pct.toFixed(2)}%</td>`;
+    }).join('');
+    const totalPctClr = totalPct >= 95 ? '#166534' : totalPct >= 50 ? '#b45309' : '#dc2626';
+
+    const summaryHtml = `
+        <div style="overflow-x:auto;margin-bottom:12px;">
+            <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
+                <thead>
+                    <tr>
+                        <th style="padding:6px 10px;text-align:left;background:#f0fdf4;color:#166534;border:1px solid #dcfce7;"></th>
+                        ${sumColHdrs}
+                        <th style="padding:6px 10px;text-align:right;background:#f0fdf4;color:#166534;border:1px solid #dcfce7;font-weight:700;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_applied || 'Total Applied'}</td>
+                        ${appliedCells}
+                        <td style="padding:5px 10px;text-align:right;font-weight:700;border:1px solid #f0f0f0;">${totalApplied.toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:5px 10px;font-weight:600;background:#f9fafb;border:1px solid #f0f0f0;">${d.fr_row_budgeted || 'Budgeted Fertilizer Needed'}</td>
+                        ${budgetCells}
+                        <td style="padding:5px 10px;text-align:right;font-weight:700;background:#f9fafb;border:1px solid #f0f0f0;">${totalBudget.toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_pct || '% Applied'}</td>
+                        ${pctCells}
+                        <td style="padding:5px 10px;text-align:right;font-weight:700;color:${totalPctClr};border:1px solid #f0f0f0;">${totalPct.toFixed(2)}%</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>`;
+
+    // Status line with Bring Forward
+    const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
+        <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfPkg.toFixed(2)}</strong></p>
+    </div>`;
+
+    // Detail pivot table
+    const nCols   = 2 + roundBlocks.length + 2; // Date + QtyIn + blocks + TotalOut + Balance
+    const blockHdrs = roundBlocks.map(b => {
+        const loc   = locations.find(l => l.name === b);
+        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        return `<th style="padding:5px 8px;text-align:right;border:1px solid #dcfce7;min-width:80px;background:#dcfce7;">${b}<br/><span style="font-weight:400;font-size:11px;">${palms.toLocaleString()} palms</span></th>`;
+    }).join('');
+    const totalPalmsStr = totalPalms.toLocaleString() + ' palms';
+
+    let detailRows = '';
+    if (dateRows.length === 0) {
+        detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.fr_no_data || 'No records found.'}</td></tr>`;
+    } else {
+        detailRows = dateRows.map(row => {
+            const qtyInPkg   = kgPerUnit > 0 ? row.qtyInKg / kgPerUnit : row.qtyInKg;
+            const blockCells = roundBlocks.map(b => {
+                const outKg  = row.blockOuts[b] || 0;
+                const outPkg = kgPerUnit > 0 ? outKg / kgPerUnit : outKg;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? outPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+            }).join('');
+            const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+            const totalOutPkg = kgPerUnit > 0 ? totalOutKg / kgPerUnit : totalOutKg;
+            const balPkg      = kgPerUnit > 0 ? row.lastBal / kgPerUnit : row.lastBal;
+            const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
+            return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? qtyInPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                ${blockCells}
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? totalOutPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${balPkg.toFixed(2)}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    const detailHtml = `
+        <div style="overflow:auto;max-height:420px;">
+            <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
+                <thead style="position:sticky;top:0;z-index:3;background:#dcfce7;color:#166534;">
+                    <tr>
+                        <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;position:sticky;left:0;z-index:4;background:#dcfce7;">${d.col_date || 'Date'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'}</th>
+                        <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'}</th>
+                    </tr>
+                    <tr>
+                        ${blockHdrs}
+                    </tr>
+                </thead>
+                <tbody>${detailRows}</tbody>
+            </table>
+        </div>`;
+
+    container.innerHTML = `<div class="bg-white p-6 rounded-xl shadow">${headerHtml}${summaryHtml}${statusHtml}${detailHtml}</div>`;
+}
+
+// Store pivot data for export
+function _getFertRecordPivotData() {
+    const roundSel = document.getElementById('fertRecordRound');
+    const roundId  = roundSel ? roundSel.value : '';
+    if (!roundId) return null;
+    const round = manuringRounds.find(r => String(r.id) === String(roundId));
+    if (!round) return null;
+    const kgPerUnit   = getKgPerUnit(round);
+    const pkgUnit     = getRoundPkgUnit(round);
+    const itemId      = round.fertilizerItemId;
+    const roundBlocks = (round.blocks && round.blocks.length > 0)
+        ? round.blocks : locations.map(l => l.name);
+    const fromFilter = (document.getElementById('fertRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('fertRecordTo')   || {}).value || '';
+
+    const blockSummary = roundBlocks.map(bName => {
+        const appliedKg  = calcBlockApplied(round.id, bName);
+        const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
+        const budgetPkg  = calcBlockBudget(round, bName);
+        const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
+        return { bName, appliedPkg, budgetPkg, pct };
+    });
+    const totalApplied = blockSummary.reduce((s, b) => s + b.appliedPkg, 0);
+    const totalBudget  = blockSummary.reduce((s, b) => s + b.budgetPkg, 0);
+    const totalPct     = totalBudget > 0 ? (totalApplied / totalBudget) * 100 : 0;
+
+    let runBal = 0;
+    const txnWithBal = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date||'') < (b.date||'') ? -1 : (a.date||'') > (b.date||'') ? 1 : 0))
+        .map(t => {
+            const q = parseFloat(t.qty) || 0;
+            if (t.type === 'In')  runBal += q;
+            if (t.type === 'Out') runBal -= q;
+            if (t.type === 'Adj') runBal += q;
+            return Object.assign({}, t, { _bal: runBal });
+        });
+
+    // ── Bring Forward = balance just before this round's earliest tagged transaction ──
+    const _roundFirstDate = txnWithBal
+        .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
+        .reduce((min, t) => !min || t.date < min ? t.date : min, '');
+    const _bfCutoff = fromFilter || _roundFirstDate;
+    let _bfQty = 0;
+    if (_bfCutoff) {
+        const _bfRows = txnWithBal.filter(t => (t.date||'') < _bfCutoff);
+        _bfQty = _bfRows.length > 0 ? _bfRows[_bfRows.length - 1]._bal : 0;
+    }
+    const bfPkg = kgPerUnit > 0 ? _bfQty / kgPerUnit : _bfQty;
+
+    // ── Filter display: In/Adj tagged to this round + Out for this round only ──
+    let display = txnWithBal.filter(t => {
+        if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
+        return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
+    });
+    if (fromFilter) display = display.filter(t => (t.date||'') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date||'') <= toFilter);
+
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) {
+            dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
+            roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
+        }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
+        if (t.type === 'Out') {
+            const b = t.location || '';
+            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b)) {
+                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
+            }
+        }
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+
+    return { round, kgPerUnit, pkgUnit, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg };
+}
+
+function clearFertRecord() {
+    const roundSel = document.getElementById('fertRecordRound');
+    if (roundSel) roundSel.value = '';
+    renderFertRecord();
+}
+
+function exportFertRecord() {
+    if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
+    const data = _getFertRecordPivotData();
+    if (!data) { alert('Please select a Manuring Round first.'); return; }
+    const { round, kgPerUnit, pkgUnit, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg } = data;
+
+    if (dateRows.length === 0) { alert('No data to export.'); return; }
+
+    const wsRows = [];
+    // Title
+    wsRows.push(['Fertilizer Issuance Record']);
+    wsRows.push([]);
+    // Header info
+    wsRows.push(['Manuring Round:', round.name, '', '', '', 'kg Per Palm:', round.kgPerPalm + ' Kg']);
+    wsRows.push(['Item:', round.fertilizerName || '']);
+    wsRows.push([]);
+
+    // Summary headers
+    wsRows.push(['', ...roundBlocks, 'Total']);
+    wsRows.push(['Total Applied (' + pkgUnit + ')', ...blockSummary.map(b => parseFloat(b.appliedPkg.toFixed(2))), parseFloat(totalApplied.toFixed(2))]);
+    wsRows.push(['Budgeted Fertilizer Needed (' + pkgUnit + ')', ...blockSummary.map(b => parseFloat(b.budgetPkg.toFixed(2))), parseFloat(totalBudget.toFixed(2))]);
+    wsRows.push(['% Applied', ...blockSummary.map(b => parseFloat(b.pct.toFixed(2)) + '%'), parseFloat(totalPct.toFixed(2)) + '%']);
+    wsRows.push([]);
+
+    // Bring Forward
+    wsRows.push(['', '', 'Bring Forward :', parseFloat((bfPkg || 0).toFixed(2))]);
+    wsRows.push([]);
+
+    // Detail headers
+    const blockCols = roundBlocks.length;
+    wsRows.push(['Date', 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
+        const loc = locations.find(l => l.name === b);
+        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        return b + '\n(' + palms.toLocaleString() + ' palms)';
+    }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + pkgUnit + ')']);
+
+    // Detail rows
+    dateRows.forEach(row => {
+        const qtyInPkg   = kgPerUnit > 0 ? row.qtyInKg / kgPerUnit : row.qtyInKg;
+        const blockVals  = roundBlocks.map(b => {
+            const outKg  = row.blockOuts[b] || 0;
+            const outPkg = kgPerUnit > 0 ? outKg / kgPerUnit : outKg;
+            return outPkg > 0 ? parseFloat(outPkg.toFixed(2)) : '';
+        });
+        const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+        const totalOutPkg = kgPerUnit > 0 ? totalOutKg / kgPerUnit : totalOutKg;
+        const balPkg      = kgPerUnit > 0 ? row.lastBal / kgPerUnit : row.lastBal;
+        wsRows.push([row.dt, qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(wsRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Fertilizer Application');
+    XLSX.writeFile(wb, 'FertilizerApplicationRecord.xlsx');
+}
+
+function printFertRecord() {
+    const reportEl = document.getElementById('fertRecordReport');
+    if (!reportEl || !reportEl.innerHTML.trim()) {
+        alert('Please select a Manuring Round first.');
+        return;
+    }
+
+    // Gather context for the page header
+    const roundSel   = document.getElementById('fertRecordRound');
+    const roundName  = roundSel ? (roundSel.options[roundSel.selectedIndex] || {}).text || '' : '';
+    const fromVal    = (document.getElementById('fertRecordFrom') || {}).value || '';
+    const toVal      = (document.getElementById('fertRecordTo')   || {}).value || '';
+    const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
+    const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
+    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+    const win = window.open('', '_blank');
+    if (!win) { alert('Pop-up blocked. Please allow pop-ups for this page.'); return; }
+
+    win.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Fertilizer Issuance Record</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; background: #fff; padding: 20px 24px; }
+  h1 { font-size: 16px; font-weight: 700; margin-bottom: 2px; }
+  .sub { font-size: 11px; color: #555; margin-bottom: 12px; }
+  .meta { display: flex; justify-content: space-between; font-size: 11px; color: #444; border-bottom: 1px solid #ccc; padding-bottom: 6px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11.5px; }
+  th, td { border: 1px solid #ccc; padding: 4px 7px; }
+  th { background: #e8f5e9; font-weight: 700; }
+  td { vertical-align: middle; }
+  .text-right { text-align: right; }
+  .text-center { text-align: center; }
+  .summary-section { margin-bottom: 14px; }
+  .status-bar { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; border-bottom: 1px solid #ddd; padding: 5px 2px 8px; margin-bottom: 10px; }
+  @media print {
+    body { padding: 10px 14px; }
+    @page { margin: 12mm 10mm; size: A4 landscape; }
+  }
+</style>
+</head>
+<body>
+<h1>&#128203; Fertilizer Issuance Record</h1>
+${estateName ? `<div class="sub">${estateName}</div>` : ''}
+<div class="meta">
+  <span><strong>Round:</strong> ${roundName}</span>
+  <span><strong>Period:</strong> ${dateRange}</span>
+  <span><strong>Printed:</strong> ${printDate}</span>
+</div>
+${reportEl.innerHTML}
+<script>
+  // Remove interactive elements not needed in print
+  document.querySelectorAll('button, input, select').forEach(el => el.remove());
+  window.onload = function() { window.print(); };
+<\/script>
+</body>
+</html>`);
+    win.document.close();
+}
+
+/* =================================================================
+   CHEMICAL APPLICATION RECORD
+   ================================================================= */
+
+function renderChemRecord() {
+    const d = I18N[currentLang] || I18N['en'];
+
+    // Populate item dropdown (Chemical items only)
+    const itemSel = document.getElementById('chemRecordItem');
+    if (itemSel) {
+        const cur = itemSel.value;
+        const chemItems = items.filter(i => i.category === 'Chemical').sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+        itemSel.innerHTML = `<option value="">${d.cr_select_item || '-- Select a Chemical Item --'}</option>` +
+            chemItems.map(i =>
+                `<option value="${i.id}"${String(i.id) === String(cur) ? ' selected' : ''}>${i.name}</option>`
+            ).join('');
+        // Auto-select first item if none selected
+        if (!itemSel.value && itemSel.options.length > 1) itemSel.value = itemSel.options[1].value;
+    }
+
+    const container = document.getElementById('chemRecordReport');
+    if (!container) return;
+
+    const itemId     = itemSel ? itemSel.value : '';
+    const fromFilter = (document.getElementById('chemRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('chemRecordTo')   || {}).value || '';
+
+    if (!itemId) {
+        container.innerHTML = `<div class="bg-white p-8 rounded-xl shadow text-center text-gray-400">
+            <p class="text-base">${d.cr_select_item_prompt || 'Please select a Chemical Item above to view the application record.'}</p>
+        </div>`;
+        return;
+    }
+
+    const item = items.find(i => String(i.id) === String(itemId));
+    if (!item) { container.innerHTML = ''; return; }
+
+    const unit = item.unit || '';
+
+    // All txns for this item with running balance
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    // Dynamic block columns from Out transactions
+    const blockSet = new Set();
+    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
+        .forEach(t => blockSet.add(t.location));
+    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    // Bring Forward = balance just before fromFilter (0 if no date filter)
+    let bfQty = 0;
+    if (fromFilter) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < fromFilter);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+
+    // Filter display
+    let display = [...txnWithBal];
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    // Group by date
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) {
+            dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 };
+            dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
+        }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'Out') {
+            const b = t.location || '';
+            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b))
+                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
+        }
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+
+    // Header
+    const headerHtml = `
+        <div style="margin-bottom:12px;">
+            <span style="font-size:12px;font-weight:600;color:#555;">Item: </span>
+            <span style="font-size:13px;font-weight:700;word-break:break-word;">${item.name}</span>
+        </div>`;
+
+    // Status / BF line
+    const statusHtml = `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfQty.toFixed(2)}</strong></p>
+    </div>`;
+
+    // Detail pivot table
+    const nCols = 2 + dynamicBlocks.length + 2;
+    const totalHa = dynamicBlocks.reduce((s, b) => {
+        const loc = locations.find(l => l.name === b);
+        return s + (loc ? (parseFloat(loc.area) || 0) : 0);
+    }, 0);
+    const blockHdrs = dynamicBlocks.map(b => {
+        const loc  = locations.find(l => l.name === b);
+        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        return `<th style="padding:5px 8px;text-align:right;border:1px solid #dbeafe;min-width:80px;background:#dbeafe;">${b}<br/><span style="font-weight:400;font-size:11px;">${area} Ha</span></th>`;
+    }).join('');
+
+    let detailRows = '';
+    if (dateRows.length === 0) {
+        detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.fr_no_data || 'No records found.'}</td></tr>`;
+    } else {
+        detailRows = dateRows.map(row => {
+            const blockCells = dynamicBlocks.map(b => {
+                const outQty = row.blockOuts[b] || 0;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #eff6ff;font-size:13px;">${outQty > 0 ? outQty.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+            }).join('');
+            const totalOut = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+            const bal = row.lastBal;
+            const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
+            return `<tr style="border-bottom:1px solid #eff6ff;" onmouseover="this.style.background='#eff6ff';this.cells[0].style.background='#eff6ff'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                ${blockCells}
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${bal.toFixed(2)}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    const detailHtml = `
+        <div style="overflow:auto;max-height:420px;">
+            <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
+                <thead style="position:sticky;top:0;z-index:3;background:#dbeafe;color:#1e40af;">
+                    <tr>
+                        <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bfdbfe;position:sticky;left:0;z-index:4;background:#dbeafe;">${d.col_date || 'Date'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bfdbfe;background:#dbeafe;">${d.fr_col_qty_in || 'Quantity In'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th colspan="${dynamicBlocks.length || 1}" style="padding:6px 8px;text-align:center;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bfdbfe;background:#dbeafe;">${d.fr_col_total_out || 'Total Quantity Out'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bfdbfe;background:#dbeafe;">${d.col_balance || 'Balance'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                    </tr>
+                    <tr>${dynamicBlocks.length ? blockHdrs : '<th style="border:1px solid #dbeafe;padding:5px 8px;background:#dbeafe;">—</th>'}</tr>
+                </thead>
+                <tbody>${detailRows}</tbody>
+            </table>
+        </div>`;
+
+    container.innerHTML = `<div class="bg-white p-6 rounded-xl shadow">
+        ${headerHtml}
+        ${statusHtml}
+        ${detailHtml}
+    </div>`;
+}
+
+function clearChemRecord() {
+    const itemSel = document.getElementById('chemRecordItem');
+    if (itemSel) itemSel.value = '';
+    renderChemRecord();
+}
+
+function exportChemRecord() {
+    if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
+    const itemSel = document.getElementById('chemRecordItem');
+    const itemId  = itemSel ? itemSel.value : '';
+    if (!itemId) { alert('Please select a Chemical Item first.'); return; }
+
+    const item       = items.find(i => String(i.id) === String(itemId));
+    const fromFilter = (document.getElementById('chemRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('chemRecordTo')   || {}).value || '';
+    const unit       = item ? item.unit || '' : '';
+
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : 1));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    const blockSet = new Set();
+    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
+        .forEach(t => blockSet.add(t.location));
+    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    let bfQty = 0;
+    if (fromFilter) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < fromFilter);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+
+    let display = [...txnWithBal];
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) { dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 }; dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; }); }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, t.location || ''))
+            dateMap[dt].blockOuts[t.location] += parseFloat(t.qty) || 0;
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : 1);
+
+    if (dateRows.length === 0) { alert('No data to export.'); return; }
+
+    const wsRows = [];
+    wsRows.push(['Chemical Issuance Record']);
+    wsRows.push([]);
+    wsRows.push(['Item:', item ? item.name : '']);
+    wsRows.push([]);
+    wsRows.push(['', '', 'Bring Forward :', parseFloat(bfQty.toFixed(2))]);
+    wsRows.push([]);
+
+    const blockAreaLabels = dynamicBlocks.map(b => {
+        const loc  = locations.find(l => l.name === b);
+        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        return `${b}\n(${area} Ha)`;
+    });
+    wsRows.push([`Date`, `Quantity In (${unit})`, ...blockAreaLabels, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
+
+    dateRows.forEach(row => {
+        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
+        const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(wsRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Chemical Application');
+    XLSX.writeFile(wb, 'ChemicalApplicationRecord.xlsx');
+}
+
+function printChemRecord() {
+    const reportEl = document.getElementById('chemRecordReport');
+    if (!reportEl || !reportEl.innerHTML.trim()) { alert('Please select a Chemical Item first.'); return; }
+
+    const itemSel    = document.getElementById('chemRecordItem');
+    const itemName   = itemSel ? (itemSel.options[itemSel.selectedIndex] || {}).text || '' : '';
+    const fromVal    = (document.getElementById('chemRecordFrom') || {}).value || '';
+    const toVal      = (document.getElementById('chemRecordTo')   || {}).value || '';
+    const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
+    const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
+    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+    const win = window.open('', '_blank');
+    if (!win) { alert('Pop-up blocked. Please allow pop-ups for this page.'); return; }
+
+    win.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Chemical Issuance Record</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; background: #fff; padding: 20px 24px; }
+  h1 { font-size: 16px; font-weight: 700; margin-bottom: 2px; }
+  .sub { font-size: 11px; color: #555; margin-bottom: 12px; }
+  .meta { display: flex; justify-content: space-between; font-size: 11px; color: #444; border-bottom: 1px solid #ccc; padding-bottom: 6px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11.5px; }
+  th, td { border: 1px solid #ccc; padding: 4px 7px; }
+  th { background: #dbeafe; font-weight: 700; }
+  .text-right { text-align: right; }
+  @media print { body { padding: 10px 14px; } @page { margin: 12mm 10mm; size: A4 landscape; } }
+</style>
+</head>
+<body>
+<h1>&#9879;&#65039; Chemical Issuance Record</h1>
+${estateName ? `<div class="sub">${estateName}</div>` : ''}
+<div class="meta">
+  <span><strong>Item:</strong> ${itemName}</span>
+  <span><strong>Period:</strong> ${dateRange}</span>
+  <span><strong>Printed:</strong> ${printDate}</span>
+</div>
+${reportEl.innerHTML}
+<script>
+  document.querySelectorAll('button, input, select').forEach(el => el.remove());
+  window.onload = function() { window.print(); };
+<\/script>
+</body>
+</html>`);
+    win.document.close();
+}
+
+/* =================================================================
+   FIELD PLANTING RECORD
+   ================================================================= */
+
+function renderPlantRecord() {
+    const d = I18N[currentLang] || I18N['en'];
+
+    // Populate item dropdown (Oil Palm Seedling items only)
+    const itemSel = document.getElementById('plantRecordItem');
+    if (itemSel) {
+        const cur = itemSel.value;
+        const seedlingItems = items.filter(i => i.category === 'Oil Palm Seedling');
+        itemSel.innerHTML = `<option value="">${d.pr_select_item || '-- Select a Seedling Item --'}</option>` +
+            seedlingItems.map(i =>
+                `<option value="${i.id}"${String(i.id) === String(cur) ? ' selected' : ''}>${i.name}</option>`
+            ).join('');
+        // Auto-select first item if none selected
+        if (!itemSel.value && itemSel.options.length > 1) itemSel.value = itemSel.options[1].value;
+    }
+
+    const container = document.getElementById('plantRecordReport');
+    if (!container) return;
+
+    const itemId     = itemSel ? itemSel.value : '';
+    const fromFilter = (document.getElementById('plantRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('plantRecordTo')   || {}).value || '';
+
+    if (!itemId) {
+        container.innerHTML = `<div class="bg-white p-8 rounded-xl shadow text-center text-gray-400">
+            <p class="text-base">${d.pr_select_item_prompt || 'Please select a Seedling Item above to view the planting record.'}</p>
+        </div>`;
+        return;
+    }
+
+    const item = items.find(i => String(i.id) === String(itemId));
+    if (!item) { container.innerHTML = ''; return; }
+
+    const unit = item.unit || '';
+
+    // All txns for this item with running balance
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    // Dynamic block columns from Out transactions
+    const blockSet = new Set();
+    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
+        .forEach(t => blockSet.add(t.location));
+    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    // Bring Forward = balance just before fromFilter (0 if no date filter)
+    let bfQty = 0;
+    if (fromFilter) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < fromFilter);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+
+    // Filter display
+    let display = [...txnWithBal];
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    // Group by date
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) {
+            dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 };
+            dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
+        }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'Out') {
+            const b = t.location || '';
+            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b))
+                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
+        }
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+
+    // Header
+    const headerHtml = `
+        <div style="margin-bottom:12px;">
+            <span style="font-size:12px;font-weight:600;color:#555;">Item: </span>
+            <span style="font-size:13px;font-weight:700;word-break:break-word;">${item.name}</span>
+        </div>`;
+
+    // Bring Forward line
+    const statusHtml = `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfQty.toFixed(2)}</strong></p>
+    </div>`;
+
+    // Pivot table
+    const nCols = 2 + dynamicBlocks.length + 2;
+    const blockHdrs = dynamicBlocks.map(b =>
+        `<th style="padding:5px 8px;text-align:right;border:1px solid #fde68a;min-width:80px;background:#fef3c7;">${b}</th>`
+    ).join('');
+
+    let detailRows = '';
+    if (dateRows.length === 0) {
+        detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.pr_no_data || 'No records found.'}</td></tr>`;
+    } else {
+        detailRows = dateRows.map(row => {
+            const blockCells = dynamicBlocks.map(b => {
+                const outQty = row.blockOuts[b] || 0;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #fef9c3;font-size:13px;">${outQty > 0 ? outQty.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+            }).join('');
+            const totalOut = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+            const bal = row.lastBal;
+            const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
+            return `<tr style="border-bottom:1px solid #fef9c3;" onmouseover="this.style.background='#fefce8';this.cells[0].style.background='#fefce8'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#b45309;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                ${blockCells}
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${bal.toFixed(2)}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    const detailHtml = `
+        <div style="overflow:auto;max-height:420px;">
+            <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
+                <thead style="position:sticky;top:0;z-index:3;background:#fef3c7;color:#92400e;">
+                    <tr>
+                        <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #fde68a;position:sticky;left:0;z-index:4;background:#fef3c7;">${d.col_date || 'Date'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #fde68a;background:#fef3c7;">${d.pr_col_penerimaan || 'Quantity In'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th colspan="${dynamicBlocks.length || 1}" style="padding:6px 8px;text-align:center;background:#d97706;color:#fff;border:1px solid #b45309;">${d.pr_col_pengeluaran || 'Quantity Out'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #fde68a;background:#fef3c7;">${d.pr_col_jumlah || 'Total Quantity Out'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #fde68a;background:#fef3c7;">${d.col_balance || 'Balance'}<br/><span style="font-weight:400;font-size:11px;">(${unit})</span></th>
+                    </tr>
+                    <tr>${dynamicBlocks.length ? blockHdrs : '<th style="border:1px solid #fde68a;padding:5px 8px;background:#fef3c7;">—</th>'}</tr>
+                </thead>
+                <tbody>${detailRows}</tbody>
+            </table>
+        </div>`;
+
+    container.innerHTML = `<div class="bg-white p-6 rounded-xl shadow">
+        ${headerHtml}
+        ${statusHtml}
+        ${detailHtml}
+    </div>`;
+}
+
+function clearPlantRecord() {
+    const itemSel = document.getElementById('plantRecordItem');
+    if (itemSel) itemSel.value = '';
+    renderPlantRecord();
+}
+
+function exportPlantRecord() {
+    if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
+    const itemSel = document.getElementById('plantRecordItem');
+    const itemId  = itemSel ? itemSel.value : '';
+    if (!itemId) { alert('Please select a Seedling Item first.'); return; }
+
+    const item       = items.find(i => String(i.id) === String(itemId));
+    const fromFilter = (document.getElementById('plantRecordFrom') || {}).value || '';
+    const toFilter   = (document.getElementById('plantRecordTo')   || {}).value || '';
+    const unit       = item ? item.unit || '' : '';
+
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : 1));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    const blockSet = new Set();
+    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
+        .forEach(t => blockSet.add(t.location));
+    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    let bfQty = 0;
+    if (fromFilter) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < fromFilter);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+
+    let display = [...txnWithBal];
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) { dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 }; dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; }); }
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, t.location || ''))
+            dateMap[dt].blockOuts[t.location] += parseFloat(t.qty) || 0;
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : 1);
+
+    if (dateRows.length === 0) { alert('No data to export.'); return; }
+
+    const wsRows = [];
+    wsRows.push(['Field Planting Record']);
+    wsRows.push([]);
+    wsRows.push(['Item:', item ? item.name : '']);
+    wsRows.push([]);
+    wsRows.push(['', '', 'Bring Forward :', parseFloat(bfQty.toFixed(2))]);
+    wsRows.push([]);
+    wsRows.push([`Date`, `Quantity In (${unit})`, ...dynamicBlocks, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
+
+    dateRows.forEach(row => {
+        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
+        const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(wsRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Field Planting Record');
+    XLSX.writeFile(wb, 'FieldPlantingRecord.xlsx');
+}
+
+function printPlantRecord() {
+    const reportEl = document.getElementById('plantRecordReport');
+    if (!reportEl || !reportEl.innerHTML.trim()) { alert('Please select a Seedling Item first.'); return; }
+
+    const itemSel    = document.getElementById('plantRecordItem');
+    const itemName   = itemSel ? (itemSel.options[itemSel.selectedIndex] || {}).text || '' : '';
+    const fromVal    = (document.getElementById('plantRecordFrom') || {}).value || '';
+    const toVal      = (document.getElementById('plantRecordTo')   || {}).value || '';
+    const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
+    const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
+    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+    const win = window.open('', '_blank');
+    if (!win) { alert('Pop-up blocked. Please allow pop-ups for this page.'); return; }
+
+    win.document.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Field Planting Record</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; background: #fff; padding: 20px 24px; }
+  h1 { font-size: 16px; font-weight: 700; margin-bottom: 2px; }
+  .sub { font-size: 11px; color: #555; margin-bottom: 12px; }
+  .meta { display: flex; justify-content: space-between; font-size: 11px; color: #444; border-bottom: 1px solid #ccc; padding-bottom: 6px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11.5px; }
+  th, td { border: 1px solid #ccc; padding: 4px 7px; }
+  th { background: #fef3c7; font-weight: 700; }
+  .text-right { text-align: right; }
+  @media print { body { padding: 10px 14px; } @page { margin: 12mm 10mm; size: A4 landscape; } }
+</style>
+</head>
+<body>
+<h1>&#127807; Field Planting Record</h1>
+${estateName ? `<div class="sub">${estateName}</div>` : ''}
+<div class="meta">
+  <span><strong>Item:</strong> ${itemName}</span>
+  <span><strong>Period:</strong> ${dateRange}</span>
+  <span><strong>Printed:</strong> ${printDate}</span>
+</div>
+${reportEl.innerHTML}
+<script>
+  document.querySelectorAll('button, input, select').forEach(el => el.remove());
+  window.onload = function() { window.print(); };
+<\/script>
+</body>
+</html>`);
+    win.document.close();
+}
+
+/* =================================================================
+   TRANSACTION PICTURE HELPERS
+   ================================================================= */
+
+/** Called when the user selects a file — shows thumbnail preview */
+function previewTxnPicture(input) {
+    if (!input.files || !input.files[0]) return;
+    const file = input.files[0];
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        document.getElementById('txnPicturePreview').src = e.target.result;
+        const _wrap = document.getElementById('txnPicturePreviewWrap');
+        if (_wrap) { _wrap.style.display = 'flex'; _wrap.classList.remove('hidden'); }
+        const fn = document.getElementById('txnPictureFilename');
+        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
+    };
+    reader.readAsDataURL(file);
+}
+
+/** Returns the base64 data URL of the selected picture, or null if none */
+function getTxnPictureBase64() {
+    const preview = document.getElementById('txnPicturePreview');
+    if (!preview || !preview.src || preview.src === window.location.href) return null;
+    return preview.src.startsWith('data:') ? preview.src : null;
+}
+
+/** Clears the picture upload field and preview */
+function clearTxnPicture() {
+    const input1  = document.getElementById('txnPicture');
+    const input2  = document.getElementById('txnPictureCamera');
+    const input3  = document.getElementById('txnPictureFile');
+    const preview = document.getElementById('txnPicturePreview');
+    const wrap    = document.getElementById('txnPicturePreviewWrap');
+    const fn      = document.getElementById('txnPictureFilename');
+    if (input1)  input1.value  = '';
+    if (input2)  input2.value  = '';
+    if (input3)  input3.value  = '';
+    if (preview) preview.src   = '';
+    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
+    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+}
+
+/* =================================================================
+   VIEW TRANSACTION PICTURE
+   ================================================================= */
+function viewTxnPicture(id) {
+    const txn = transactions.find(t => String(t.id) === String(id));
+    if (!txn || !txn.picture) { alert('No picture available for this transaction.'); return; }
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.onclick = () => overlay.remove();
+    const img = document.createElement('img');
+    img.src = txn.picture;
+    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
+    const close = document.createElement('button');
+    close.textContent = '✕';
+    close.style.cssText = 'position:absolute;top:16px;right:20px;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:40px;height:40px;border-radius:50%;cursor:pointer;';
+    close.onclick = () => overlay.remove();
+    overlay.appendChild(img);
+    overlay.appendChild(close);
+    document.body.appendChild(overlay);
+}
+
+/* =================================================================
+   TABLE FILTER / SEARCH HELPERS
+   ================================================================= */
+
+/** Generic: filter tbody rows by hiding non-matching ones */
+function filterTableRows(tbodyId, query) {
+    const q = query.trim().toLowerCase();
+    const rows = document.querySelectorAll('#' + tbodyId + ' tr');
+    let visible = 0;
+    rows.forEach(tr => {
+        const text = tr.textContent.toLowerCase();
+        const show = !q || text.includes(q);
+        tr.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    return visible;
+}
+
+/* -- Manuring Progress -- */
+function applyFilterRpRound() {
+    const roundSel = (document.getElementById('filterRpRound') || {}).value || '';
+    const fertSel  = (document.getElementById('filterRpFertilizer') || {}).value || '';
+    document.querySelectorAll('#roundProgressBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        const fertCell  = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
+        const roundOk = !roundSel || roundCell.includes(roundSel);
+        const fertOk  = !fertSel  || fertCell.includes(fertSel);
+        tr.style.display = (roundOk && fertOk) ? '' : 'none';
+    });
+}
+function applyFilterRpBlock() {
+    const roundSel = (document.getElementById('filterRpBlockRound') || {}).value || '';
+    const fertSel  = (document.getElementById('filterRpBlockFertilizer') || {}).value || '';
+    const blockSel = (document.getElementById('filterRpBlock') || {}).value || '';
+    document.querySelectorAll('#roundProgressBlockBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        const fertCell  = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
+        const blockCell = tr.cells && tr.cells[2] ? tr.cells[2].textContent.trim() : '';
+        const roundOk = !roundSel || roundCell.includes(roundSel);
+        const fertOk  = !fertSel  || fertCell.includes(fertSel);
+        const blockOk = !blockSel || blockCell.includes(blockSel);
+        tr.style.display = (roundOk && fertOk && blockOk) ? '' : 'none';
+    });
+}
+function populateRpFilters() {
+    const roundNames = [...new Set(manuringRounds.map(r => r.name).filter(Boolean))]
+        .sort(compareRoundNames);
+    const fertNames  = [...new Set(manuringRounds.map(r => {
+        const it = items.find(i => String(i.id) === String(r.fertilizerItemId));
+        return it ? it.name : null;
+    }).filter(Boolean))].sort();
+    const blockNames = [...new Set(
+        manuringRounds.flatMap(r => (r.blocks || []).map(b => b.blockName || b.name || b).filter(Boolean))
+    )].sort();
+
+    function repopulateSelect(elId, placeholder, opts) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = `<option value="">${placeholder}</option>` +
+            opts.map(n => `<option value="${n}"${n === prev ? ' selected' : ''}>${n}</option>`).join('');
+    }
+
+    repopulateSelect('filterRpRound',           '— All Rounds —',      roundNames);
+    repopulateSelect('filterRpFertilizer',       '— All Fertilizers —', fertNames);
+    repopulateSelect('filterRpBlockRound',       '— All Rounds —',      roundNames);
+    repopulateSelect('filterRpBlockFertilizer',  '— All Fertilizers —', fertNames);
+    repopulateSelect('filterRpBlock',            '— All Blocks —',      blockNames);
+}
+
+/* -- Maintenance Progress -- */
+function applyFilterMpRound() {
+    const sel = (document.getElementById('filterMpRound') || {}).value || '';
+    document.querySelectorAll('#mpByRoundBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        tr.style.display = (!sel || roundCell.includes(sel)) ? '' : 'none';
+    });
+}
+function applyFilterMpBlock() {
+    const roundSel = (document.getElementById('filterMpBlockRound') || {}).value || '';
+    const blockSel = (document.getElementById('filterMpBlock') || {}).value || '';
+    document.querySelectorAll('#mpByBlockBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        const blockCell = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
+        const roundOk = !roundSel || roundCell.includes(roundSel);
+        const blockOk = !blockSel || blockCell.includes(blockSel);
+        tr.style.display = (roundOk && blockOk) ? '' : 'none';
+    });
+}
+function populateMpFilters() {
+    // Table a: round dropdown
+    const roundSel = document.getElementById('filterMpRound');
+    if (roundSel) {
+        const prevR = roundSel.value;
+        const roundNames = [...new Set(maintClaims.map(c => c.roundName).filter(Boolean))].sort();
+        roundSel.innerHTML = '<option value="">— All Rounds —</option>' +
+            roundNames.map(n => `<option value="${n}"${n === prevR ? ' selected' : ''}>${n}</option>`).join('');
+    }
+    // Table b: round + block dropdowns
+    const roundSelB = document.getElementById('filterMpBlockRound');
+    const blockSelB = document.getElementById('filterMpBlock');
+    if (roundSelB) {
+        const prevRB = roundSelB.value;
+        const roundNamesB = [...new Set(maintClaims.map(c => c.roundName).filter(Boolean))].sort();
+        roundSelB.innerHTML = '<option value="">— All Rounds —</option>' +
+            roundNamesB.map(n => `<option value="${n}"${n === prevRB ? ' selected' : ''}>${n}</option>`).join('');
+    }
+    if (blockSelB) {
+        const prevB = blockSelB.value;
+        const blockNames = [...new Set(maintClaims.map(c => c.blockName).filter(Boolean))].sort();
+        blockSelB.innerHTML = '<option value="">— All Blocks —</option>' +
+            blockNames.map(n => `<option value="${n}"${n === prevB ? ' selected' : ''}>${n}</option>`).join('');
+    }
+}
+
+/* -- Chemical Usage -- */
+function applyFilterChemRound() {
+    const roundSel = (document.getElementById('filterChemRound') || {}).value || '';
+    const ingrSel  = (document.getElementById('filterChemIngredient') || {}).value || '';
+    document.querySelectorAll('#chemByRoundBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        const ingrCell  = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
+        const roundOk = !roundSel || roundCell.includes(roundSel);
+        const ingrOk  = !ingrSel  || ingrCell.includes(ingrSel);
+        tr.style.display = (roundOk && ingrOk) ? '' : 'none';
+    });
+}
+function applyFilterChemBlock() {
+    const roundSel = (document.getElementById('filterChemBlockRound') || {}).value || '';
+    const blockSel = (document.getElementById('filterChemBlock') || {}).value || '';
+    const ingrSel  = (document.getElementById('filterChemBlockIngredient') || {}).value || '';
+    document.querySelectorAll('#chemByBlockBody tr').forEach(tr => {
+        const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+        const blockCell = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
+        const ingrCell  = tr.cells && tr.cells[2] ? tr.cells[2].textContent.trim() : '';
+        const roundOk = !roundSel || roundCell.includes(roundSel);
+        const blockOk = !blockSel || blockCell.includes(blockSel);
+        const ingrOk  = !ingrSel  || ingrCell.includes(ingrSel);
+        tr.style.display = (roundOk && blockOk && ingrOk) ? '' : 'none';
+    });
+}
+function populateChemFilters() {
+    const roundNames = [...new Set(maintClaims.map(c => c.roundName).filter(Boolean))].sort();
+    const blockNames = [...new Set(maintClaims.map(c => c.blockName).filter(Boolean))].sort();
+    const ingrNames  = [...new Set(chemIngredients.map(i => i.name || i.itemName).filter(Boolean))].sort();
+
+    function repopulateSelect(elId, placeholder, opts) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = `<option value="">${placeholder}</option>` +
+            opts.map(n => `<option value="${n}"${n === prev ? ' selected' : ''}>${n}</option>`).join('');
+    }
+
+    repopulateSelect('filterChemRound',          '— All Rounds —',      roundNames);
+    repopulateSelect('filterChemIngredient',      '— All Ingredients —', ingrNames);
+    repopulateSelect('filterChemBlockRound',      '— All Rounds —',      roundNames);
+    repopulateSelect('filterChemBlock',           '— All Blocks —',      blockNames);
+    repopulateSelect('filterChemBlockIngredient', '— All Ingredients —', ingrNames);
+}
+(function(){
+    function toggleSidebarCollapse(){
+        var layout = document.getElementById('appLayout');
+        if(!layout) return;
+        layout.classList.toggle('sidebar-collapsed');
+        var isCollapsed = layout.classList.contains('sidebar-collapsed');
+        var btn1 = document.getElementById('sidebarCollapseBtn');
+        if(btn1){
+            btn1.innerHTML = isCollapsed ? '&#8250;' : '&#8249;';
+            btn1.title = isCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+        }
+        try { localStorage.setItem('opp_sidebar_collapsed', isCollapsed ? '1' : '0'); } catch(e){}
+    }
+    // Restore the user's last collapse preference on page load (desktop only —
+    // mobile always uses the slide-out overlay sidebar, never the collapsed rail)
+    try {
+        if (localStorage.getItem('opp_sidebar_collapsed') === '1') {
+            var layoutInit = document.getElementById('appLayout');
+            var btnInit = document.getElementById('sidebarCollapseBtn');
+            if (layoutInit) layoutInit.classList.add('sidebar-collapsed');
+            if (btnInit) { btnInit.innerHTML = '&#8250;'; btnInit.title = 'Expand sidebar'; }
+        }
+    } catch(e){}
+    function updateTopHeaderTitle(target){
+        // topHeaderTitle removed; estate label and welcome msg handled by bootApp/onSidebarEstateChange
+    }
+    function resizeTopEstateSelect(sel) {
+        if (!sel || sel.tagName !== 'SELECT') return;
+        var opt = sel.options[sel.selectedIndex];
+        if (!opt) { sel.style.width = ''; return; }
+        var span = document.getElementById('_estateSelectMeasure');
+        if (!span) {
+            span = document.createElement('span');
+            span.id = '_estateSelectMeasure';
+            span.style.cssText = 'position:fixed;visibility:hidden;font-size:13px;font-weight:600;font-family:Inter,sans-serif;white-space:nowrap;top:-999px;left:-999px;pointer-events:none;';
+            document.body.appendChild(span);
+        }
+        span.textContent = opt.text;
+        // 28px horizontal padding + ~28px for native select arrow indicator
+        sel.style.width = Math.min(span.offsetWidth + 56, window.innerWidth - 160) + 'px';
+    }
+    window.resizeTopEstateSelect = resizeTopEstateSelect;
+    function updateTopEstateLabel(estate){
+        var el = document.getElementById('topEstateLabel');
+        if(el && el.tagName === 'SELECT'){
+            el.value = estate || '';
+            resizeTopEstateSelect(el);
+        }
+        // Sync visible portal-style estate button
+        var btn = document.getElementById('topEstateBtn');
+        if(btn) btn.textContent = estate || '— Location —';
+        // Update active state in estate menu
+        var menu = document.getElementById('topEstateMenu');
+        if(menu) menu.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', b.dataset.es === estate); });
+    }
+    function updateTopWelcome(name){
+        var el = document.getElementById('topWelcomeMsg');
+        if(el) el.textContent = name ? 'Welcome back, ' + name : '';
+    }
+    // Patch bootApp to update welcome + estate on login
+    var _origBootApp = window.bootApp;
+    window.bootApp = function(session){
+        _origBootApp(session);
+        // activeEstate is now auto-selected on login (the user's first
+        // permitted estate) rather than always starting blank, so reflect
+        // whatever was actually selected instead of forcing it empty.
+        var hidSel = document.getElementById('sidebarEstate');
+        updateTopEstateLabel(hidSel ? hidSel.value : '');
+        updateAvatarFromSession(session);
+    };
+    // Avatar helpers
+    function updateAvatarFromSession(session){
+        if(!session) return;
+        var name  = session.name  || '';
+        var email = session.email || '';
+        var role  = session.role  || '';
+        var initials = name ? (name.trim().split(' ')[0][0]||'').toUpperCase() : (email[0]||'?').toUpperCase();
+        var circle = document.getElementById('avatarCircle');
+        var aname  = document.getElementById('avatarName');
+        var aemail = document.getElementById('avatarEmail');
+        var cleanEmail = email.replace(/@psms\.app$/, '');
+        if(circle) circle.textContent = initials;
+        if(aname)  aname.textContent  = name || email;
+        if(aemail) aemail.textContent = cleanEmail;
+    }
+    window.toggleAvatarDropdown = function(e){
+        e.stopPropagation();
+        var dd = document.getElementById('avatarDropdown');
+        if(!dd) return;
+        dd.style.display = dd.style.display==='none'?'block':'none';
+    };
+    window.closeAvatarDropdown = function(){
+        var dd = document.getElementById('avatarDropdown');
+        if(dd) dd.style.display='none';
+    };
+    document.addEventListener('click', function(e){
+        var photoMenu = document.getElementById('txnPhotoMenu');
+        var photoBtn  = document.getElementById('txnPhotoMenuBtn');
+        if(photoMenu && photoBtn && !photoBtn.contains(e.target) && !photoMenu.contains(e.target)){
+            photoMenu.style.display='none';
+        }
+    });
+    window.showUserProfile = function(){
+        var session = window.loadSession ? loadSession() : null;
+        if(!session) return;
+        var name  = session.name  || '';
+        var email = session.email || '';
+        var role  = session.role  || '';
+        var roleLabel = role === 'superadmin' ? 'Super Admin' : (getRoleDef(role).label || role || 'User');
+        var initials = name ? name.trim().split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase() : (email[0]||'?').toUpperCase();
+        var el = function(id){return document.getElementById(id);};
+        if(el('profileAvatarCircle')) el('profileAvatarCircle').textContent = initials;
+        if(el('profileName'))        el('profileName').textContent        = name;
+        if(el('profileRole'))        el('profileRole').textContent        = roleLabel;
+        if(el('profileEmail'))       el('profileEmail').textContent       = email.replace(/@psms\.app$/, '');
+        if(el('profileRoleDetail'))  el('profileRoleDetail').textContent  = roleLabel;
+        var m = el('profileModal');
+        if(m){ m.style.display='flex'; }
+    };
+    window.showChangePassword = function(){
+        var m = document.getElementById('changePasswordModal');
+        if(!m) return;
+        ['cpCurrentPw','cpNewPw','cpConfirmPw'].forEach(function(id){
+            var f=document.getElementById(id); if(f) f.value='';
+        });
+        ['cpError','cpSuccess'].forEach(function(id){
+            var p=document.getElementById(id); if(p){p.style.display='none';p.textContent='';}
+        });
+        m.style.display='flex';
+    };
+    window.closeChangePasswordModal = function(){
+        var m = document.getElementById('changePasswordModal');
+        if(m) m.style.display='none';
+    };
+    window.submitChangePassword = async function(){
+        var errEl = document.getElementById('cpError');
+        var sucEl = document.getElementById('cpSuccess');
+        var showErr = function(msg){ if(errEl){errEl.textContent=msg;errEl.style.display='block';} if(sucEl)sucEl.style.display='none'; };
+        var cur  = (document.getElementById('cpCurrentPw')  ||{}).value||'';
+        var nw   = (document.getElementById('cpNewPw')      ||{}).value||'';
+        var conf = (document.getElementById('cpConfirmPw')  ||{}).value||'';
+        if(!cur)           return showErr('Please enter your current password.');
+        if(nw.length < 6)  return showErr('New password must be at least 6 characters.');
+        if(nw !== conf)    return showErr('New passwords do not match.');
+        var session = loadSession();
+        if(!session)       return showErr('Session expired. Please log in again.');
+
+        var saveBtn = document.getElementById('cpSaveBtn');
+        btnLoad(saveBtn, 'Saving…');
+
+        try {
+            if (session.role === 'superadmin') {
+                // Super Admin uses Supabase Auth
+                var verifyRes = await supabaseClient.auth.signInWithPassword({
+                    email: session.email, password: cur
+                });
+                if (verifyRes.error) { btnDone(saveBtn); return showErr('Current password is incorrect.'); }
+                var updateRes = await supabaseClient.auth.updateUser({ password: nw });
+                if (updateRes.error) throw updateRes.error;
+            } else {
+                // Regular users: password stored as SHA-256 hash in port_users
+                var curHash = await sha256Hex(cur);
+                var dbUser  = await fetchUserByEmail(session.email);
+                if (!dbUser || dbUser.passwordHash !== curHash) {
+                    btnDone(saveBtn);
+                    return showErr('Current password is incorrect.');
+                }
+                var newHash = await sha256Hex(nw);
+                await updateUserInSupabase({ ...dbUser, passwordHash: newHash });
+            }
+
+            if(errEl) errEl.style.display='none';
+            if(sucEl){ sucEl.textContent='Password changed successfully!'; sucEl.style.display='block'; }
+            setTimeout(function(){ closeChangePasswordModal(); }, 1500);
+        } catch (err) {
+            console.error('[Supabase] change password failed', err);
+            showErr('Could not change password — please check your connection and try again.');
+        } finally {
+            btnDone(saveBtn);
+        }
+    };
+    // Populate header from session — avatar synchronously; pickers + language
+    // after DOMContentLoaded (belt-and-suspenders in case bootApp didn't run).
+    (function(){
+        var KEY = 'opp_auth_session';
+        function _readSess() {
+            try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); return (s && s.via === 'intranet') ? s : null; } catch(e) { return null; }
+        }
+        function _initHeader() {
+            var s = _readSess(); if (!s) return;
+            updateAvatarFromSession(s);
+            if (typeof populateTopCompanyPicker === 'function') populateTopCompanyPicker(s);
+            if (typeof populateTopEstatePicker === 'function') {
+                var cid = s.company_id, ce = s.company_estates;
+                var locs = (cid && ce && Array.isArray(ce[cid])) ? ce[cid].filter(Boolean) : (Array.isArray(s.estates) ? s.estates : []);
+                var def = s.estate || (locs.length ? locs[0] : '');
+                populateTopEstatePicker(locs, def);
+            }
+            try { if (typeof setLang === 'function') setLang(localStorage.getItem('opp_lang') || 'en'); } catch(e) {}
+        }
+        var _s0 = _readSess(); if (_s0) updateAvatarFromSession(_s0);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function(){ setTimeout(_initHeader, 150); });
+        } else {
+            setTimeout(_initHeader, 0);
+        }
+    })();
+    // Patch onSidebarEstateChange to update estate label
+    var _origOnEstate = window.onSidebarEstateChange;
+    window.onSidebarEstateChange = function(){
+        // sync the hidden select from the visible one (in case called externally)
+        var vis = document.getElementById('sidebarEstateVisible');
+        var hid = document.getElementById('sidebarEstate');
+        var lbl = document.getElementById('topEstateLabel');
+        if(vis && hid && vis.value !== hid.value) hid.value = vis.value;
+        _origOnEstate();
+        var estate = hid ? hid.value : '';
+        updateTopEstateLabel(estate);
+        // keep all selects in sync
+        if(vis && estate) vis.value = estate;
+        if(lbl && lbl.tagName === 'SELECT' && estate) lbl.value = estate;
+    };
+    var colBtn = document.getElementById('sidebarCollapseBtn');
+    if(colBtn) colBtn.onclick = toggleSidebarCollapse;
+    var topBtn = document.getElementById('topCollapseBtn');
+    if(topBtn) topBtn.onclick = function(){
+        // Below the desktop breakpoint, this button acts as the mobile
+        // hamburger menu (slide-out sidebar) instead of the icon-rail
+        // collapse toggle, since mobile has no separate top bar anymore.
+        if (window.innerWidth < 768) { toggleSidebar(); }
+        else { toggleSidebarCollapse(); }
+    };
+    document.querySelectorAll('[data-target]').forEach(function(btn){
+        btn.addEventListener('click',function(){
+            updateTopHeaderTitle(btn.getAttribute('data-target'));
+        });
+    });
+    var active = document.querySelector('[data-target].active');
+    if(active) updateTopHeaderTitle(active.getAttribute('data-target'));
+    // Patch showSyncError to use new toast style
+    window.showSyncError = function(msg){
+        var t = document.createElement('div');
+        t.className = 'sync-toast';
+        t.innerHTML = '<span style="color:#F87171;font-size:15px;">&#9888;</span>' + msg;
+        t.onclick = function(){ t.remove(); };
+        document.body.appendChild(t);
+        setTimeout(function(){ t.remove(); }, 8000);
+    };
+})();
+
+// ══════════════════════════════════════════════════════════════════════
+// RAINFALL MODULE
+// ══════════════════════════════════════════════════════════════════════
+
+
+
+
+
+
+
+
+
+
+
+
+
+function _setTxnDateToday() {
+    var el = document.getElementById('txnDate'); if (el) el.valueAsDate = new Date();
+}
+
+
+
+
+
+
+
+
+
+
+// ══════════════════════════════════════════════════════════════════════
+// TOOLS / PERALATAN MODULE
+// ══════════════════════════════════════════════════════════════════════
+
+function renderToolsPage() {
+    rebuildToolsItemDropdown();
+    renderToolsTxns();
+    renderToolsStockSummary();
+}
+
+function renderToolsStockSummary() {
+    var el = document.getElementById('toolsStockSummary');
+    if (!el) return;
+    var _items = (typeof items !== 'undefined' ? items : (window.items || []));
+    if (!Array.isArray(_items)) _items = [];
+    var toolItems = _items.filter(function(i) { return i.category === 'Tools'; });
+    if (!toolItems.length) { el.innerHTML = ''; return; }
+    var d = (window.I18N && window.I18N[localStorage.getItem('opp_lang') || 'en']) || {};
+    var cards = toolItems.map(function(item) {
+        var bal = calcToolsBalance(item.name);
+        var isLow = bal <= 0;
+        var cardBg    = isLow ? '#FEF2F2' : '#F0FDF4';
+        var borderCol = isLow ? '#FCA5A5' : '#86EFAC';
+        var numCol    = isLow ? '#DC2626'  : '#15803D';
+        return '<div style="background:' + cardBg + ';border:1px solid ' + borderCol + ';border-radius:10px;padding:10px 14px;text-align:center;min-width:0;display:flex;flex-direction:column;align-items:center;">' +
+            '<div style="font-size:11px;color:#6B7280;font-weight:600;word-break:break-word;line-height:1.4;">' + item.name + '</div>' +
+            '<div style="flex:1;min-height:6px;"></div>' +
+            '<div style="font-size:20px;font-weight:800;color:' + numCol + ';line-height:1.2;">' + bal + '</div>' +
+            '<div style="font-size:11px;color:#9CA3AF;margin-top:2px;">' + (item.unit || '') + '</div>' +
+            '</div>';
+    }).join('');
+    el.innerHTML =
+        '<p style="font-size:12px;font-weight:700;color:#374151;margin-bottom:8px;">' + (d.tools_stock_balance || 'Current Stock Balance') + '</p>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;">' + cards + '</div>';
+}
+
+function selectToolsTxnType(type) {
+    var hidden = document.getElementById('toolsTxnType');
+    if (hidden) hidden.value = type;
+    var btnIn  = document.getElementById('toolsTypeBtnIn');
+    var btnOut = document.getElementById('toolsTypeBtnOut');
+    var activeStyle  = 'flex:1;padding:12px 8px;border-radius:10px;border:2px solid #16A34A;background:#F0FDF4;color:#166534;font-size:14px;font-weight:700;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;justify-content:center;gap:7px;transition:all .15s;';
+    var inactiveStyle = 'flex:1;padding:12px 8px;border-radius:10px;border:2px solid #E2E8F0;background:#F8FAFC;color:#374151;font-size:14px;font-weight:700;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;justify-content:center;gap:7px;transition:all .15s;';
+    if (btnIn)  btnIn.style.cssText  = type === 'In Store'  ? activeStyle : inactiveStyle;
+    if (btnOut) btnOut.style.cssText = type === 'Out Store' ? activeStyle : inactiveStyle;
+    var outPanel    = document.getElementById('toolsOutStorePanel');
+    var inPanel     = document.getElementById('toolsInStorePanel');
+    var workerField = document.getElementById('toolsWorkerField');
+    if (outPanel)    outPanel.style.display    = type === 'Out Store' ? '' : 'none';
+    if (inPanel)     inPanel.style.display     = type === 'In Store'  ? '' : 'none';
+    if (workerField) workerField.style.display = type === 'Out Store' ? '' : 'none';
+}
+
+function rebuildToolsItemDropdown() {
+    var _items = (typeof items !== 'undefined' ? items : (window.items || []));
+    if (!Array.isArray(_items)) _items = [];
+    var toolItems = _items.filter(function(i) { return i.category === 'Tools'; });
+    // Rebuild filter select for transactions list
+    var filterSel = document.getElementById('toolsFilterItem');
+    if (filterSel) {
+        var cur = filterSel.value;
+        filterSel.innerHTML = '<option value="">All Items</option>' + toolItems.map(function(i) {
+            return '<option value="' + i.name + '">' + i.name + '</option>';
+        }).join('');
+        if (cur) filterSel.value = cur;
+    }
+    // Rebuild In Store item select
+    var inStoreSel = document.getElementById('toolsInStoreItem');
+    if (inStoreSel) {
+        var curIn = inStoreSel.value;
+        inStoreSel.innerHTML = '<option value="">-- Select Item --</option>' + toolItems.map(function(i) {
+            return '<option value="' + i.name + '">' + i.name + '</option>';
+        }).join('');
+        if (curIn) inStoreSel.value = curIn;
+    }
+    // Rebuild checklist
+    var checklist = document.getElementById('toolsItemChecklist');
+    if (!checklist) return;
+    if (!toolItems.length) {
+        checklist.innerHTML = '<p class="text-xs text-gray-400 py-2">No tools items found. Please add Tools category items in Item Files.</p>';
+        return;
+    }
+    checklist.onchange = function() { if (typeof _updateToolsTxnTotal === 'function') _updateToolsTxnTotal(); };
+    checklist.innerHTML = toolItems.map(function(item) {
+        var safeId = 'toolsChk_' + item.name.replace(/[^a-zA-Z0-9]/g, '_');
+        var bal = calcToolsBalance(item.name);
+        var balColor = bal < 0 ? '#DC2626' : '#16a34a';
+        return '<label style="display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;border-bottom:1px solid #F1F5F9;font-size:14px;color:#1F2937;">' +
+            '<input type="checkbox" class="tools-item-chk" value="' + item.name + '" id="' + safeId + '" ' +
+            'style="width:17px;height:17px;accent-color:#16A34A;cursor:pointer;flex-shrink:0;" />' +
+            '<span style="flex:1;">' + item.name + '</span>' +
+            '<span style="font-size:11px;font-weight:600;color:' + balColor + ';">Baki: ' + bal + ' ' + (item.unit || '') + '</span>' +
+            '</label>';
+    }).join('');
+}
+
+function renderToolsTxns() {
+    rebuildToolsItemDropdown();
+    var body = document.getElementById('toolsTxnTableBody');
+    if (!body) return;
+    var d = (window.I18N && window.I18N[localStorage.getItem('opp_lang') || 'en']) || {};
+    var typeFilter   = (document.getElementById('toolsFilterType')   || {}).value || '';
+    var itemFilter   = (document.getElementById('toolsFilterItem')   || {}).value || '';
+    var workerFilter = (document.getElementById('toolsFilterWorker') || {}).value || '';
+
+    var _txns = (typeof transactions !== 'undefined' ? transactions : (window.transactions || []));
+    if (!Array.isArray(_txns)) _txns = [];
+    var toolsTxns = _txns.filter(function(t) {
+        return t.category === 'Tools';
+    });
+
+    // Rebuild worker filter
+    var workerSel = document.getElementById('toolsFilterWorker');
+    if (workerSel) {
+        var workers = [...new Set(toolsTxns.map(function(t) { return t.remarks || ''; }).filter(Boolean))].sort();
+        var curWorker = workerSel.value;
+        workerSel.innerHTML = '<option value="">' + (d.opt_all_workers || 'All Workers') + '</option>' +
+            workers.map(function(w) { return '<option value="' + w + '">' + w + '</option>'; }).join('');
+        if (curWorker) workerSel.value = curWorker;
+    }
+
+    var filtered = toolsTxns.filter(function(t) {
+        if (typeFilter   && t.type    !== typeFilter)   return false;
+        if (itemFilter   && t.itemName !== itemFilter)  return false;
+        if (workerFilter && (t.remarks || '') !== workerFilter) return false;
+        return true;
+    });
+
+    filtered.sort(function(a, b) {
+        var d = (b.date || '').localeCompare(a.date || '');
+        if (d !== 0) return d;
+        return Number(b.id) - Number(a.id); // same date → newer transaction first
+    });
+
+    if (!filtered.length) {
+        body.innerHTML = '<tr><td colspan="8" class="text-center text-gray-400 py-8">' + (d.tools_no_txn || 'No tools transactions yet.') + '</td></tr>';
+        return;
+    }
+    body.innerHTML = filtered.map(function(t) {
+        var typeBadge = t.type === 'In Store'
+            ? '<span style="background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">In Store</span>'
+            : '<span style="background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Out Store</span>';
+        var photoCell = t.picture
+            ? '<button onclick="viewToolsTxnPicture(\'' + t.id + '\')" style="background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;cursor:pointer;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;">📷 View</button>'
+            : '<span style="color:#9CA3AF;font-size:12px;">—</span>';
+        var bal = calcToolsBalanceUpTo(t.itemName, t);
+        var balColor = bal < 0 ? '#DC2626' : '#166534';
+        var balCell = '<span style="font-weight:600;color:' + balColor + ';">' + bal + ' ' + (t.unit || '') + '</span>';
+        return '<tr class="hover:bg-gray-50">' +
+            '<td class="px-3 py-2 border border-gray-100">' + (t.date || '') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + typeBadge + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + (t.itemName || '') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + (t.qty || '') + ' ' + (t.unit || '') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + (t.remarks || '-') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100 text-right">' + balCell + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100 text-center">' + photoCell + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100" style="white-space:nowrap;">' +
+                '<button onclick="editToolsTxn(\'' + t.id + '\')" style="background:#EFF6FF;color:#1d4ed8;border:none;cursor:pointer;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;margin-right:4px;">Edit</button>' +
+                '<button onclick="deleteToolsTxn(\'' + t.id + '\')" style="background:#FEF2F2;color:#dc2626;border:none;cursor:pointer;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;">Delete</button>' +
+            '</td></tr>';
+    }).join('');
+}
+
+function showToolsTxnForm(editId) {
+    document.getElementById('toolsTxnListPanel').classList.add('hidden');
+    var panel = document.getElementById('toolsTxnFormPanel');
+    panel.classList.remove('hidden');
+    var formHeader  = document.getElementById('toolsFormHeader');
+    var typeSection = document.getElementById('toolsTxnTypeSection');
+    var tabBar      = document.getElementById('toolsTabBar');
+    var secTitle    = document.getElementById('toolsSectionTitle');
+    var secSub      = document.getElementById('toolsSectionSubtitle');
+    if (formHeader)  formHeader.style.display  = '';
+    if (typeSection) typeSection.style.display = '';
+    if (tabBar)      tabBar.style.display      = '';
+    if (secTitle)    secTitle.style.display    = '';
+    if (secSub)      secSub.style.display      = '';
+    var cancelBtn = document.getElementById('toolsTxnCancelBtn');
+    var totalWrap = document.getElementById('toolsTxnTotal');
+    var saveBtn   = document.getElementById('toolsTxnSaveBtn');
+    if (cancelBtn) cancelBtn.style.display = '';
+    if (totalWrap) totalWrap.style.display = 'none';
+    if (saveBtn)   { var _d2 = (window.I18N && window.I18N[localStorage.getItem('opp_lang') || 'en']) || {}; saveBtn.textContent = _d2.btn_save || 'Save'; }
+    var d = (window.I18N && window.I18N[localStorage.getItem('opp_lang') || 'en']) || {};
+    rebuildToolsItemDropdown();
+    if (editId) {
+        document.getElementById('toolsTxnFormTitle').textContent = d.tools_form_edit_title || 'Edit Tools Transaction';
+        document.getElementById('toolsTxnEditId').value = editId;
+        var txn = transactions.find(function(t) { return String(t.id) === String(editId); });
+        if (txn) {
+            document.getElementById('toolsTxnDate').value   = txn.date   || '';
+            document.getElementById('toolsTxnWorker').value = txn.remarks || '';
+            selectToolsTxnType(txn.type || 'Out Store');
+            if (txn.type === 'In Store') {
+                var inSel = document.getElementById('toolsInStoreItem');
+                if (inSel) inSel.value = txn.itemName || '';
+                var inQtyEl = document.getElementById('toolsInStoreQty');
+                if (inQtyEl) inQtyEl.value = txn.qty || 1;
+            } else {
+                // Pre-check the item
+                document.querySelectorAll('.tools-item-chk').forEach(function(chk) {
+                    chk.checked = chk.value === (txn.itemName || '');
+                });
+            }
+            // Pre-populate photo
+            if (txn.picture) {
+                var prev = document.getElementById('toolsTxnPicPreview');
+                var wrap = document.getElementById('toolsTxnPicPreviewWrap');
+                if (prev) prev.src = txn.picture;
+                if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
+            } else {
+                clearToolsTxnPicture();
+            }
+        }
+    } else {
+        document.getElementById('toolsTxnFormTitle').textContent = d.tools_form_add_title || 'Add Tools Transaction';
+        document.getElementById('toolsTxnEditId').value = '';
+        var dateEl = document.getElementById('toolsTxnDate');
+        if (!dateEl.value) dateEl.valueAsDate = new Date();
+        document.getElementById('toolsTxnWorker').value = '';
+        selectToolsTxnType('Out Store');
+        document.querySelectorAll('.tools-item-chk').forEach(function(chk) { chk.checked = false; });
+        var inSelNew = document.getElementById('toolsInStoreItem');
+        if (inSelNew) inSelNew.value = '';
+        var inQtyNew = document.getElementById('toolsInStoreQty');
+        if (inQtyNew) inQtyNew.value = 1;
+        clearToolsTxnPicture();
+    }
+}
+
+function cancelToolsTxnForm() {
+    document.getElementById('toolsTxnFormPanel').classList.add('hidden');
+    document.getElementById('toolsTxnListPanel').classList.remove('hidden');
+    clearToolsTxnPicture();
+}
+
+function saveToolsTransaction() {
+    var btn    = document.getElementById('toolsTxnSaveBtn');
+    var date   = (document.getElementById('toolsTxnDate')   || {}).value || '';
+    var type   = (document.getElementById('toolsTxnType')   || {}).value || 'Out Store';
+    var worker = ((document.getElementById('toolsTxnWorker') || {}).value || '').trim();
+    var editId = (document.getElementById('toolsTxnEditId') || {}).value || '';
+
+    // Gather checked items
+    var checkedItems = [];
+    document.querySelectorAll('.tools-item-chk:checked').forEach(function(chk) {
+        checkedItems.push(chk.value);
+    });
+
+    if (!date) { alert('Please select a date.'); return; }
+    if (type !== 'In Store' && !checkedItems.length) { alert('Please select at least one item.'); return; }
+
+    var session = (typeof loadSession === 'function') ? loadSession() : null;
+    var username = session ? (session.username || '') : '';
+
+    btnLoad(btn);
+    setTimeout(function() {
+        try {
+            var pictureData = getToolsTxnPictureBase64();
+            if (type === 'In Store') {
+                // In Store: single item + quantity
+                var inItemName = ((document.getElementById('toolsInStoreItem') || {}).value || '').trim();
+                var inQty = parseFloat((document.getElementById('toolsInStoreQty') || {}).value) || 1;
+                if (!inItemName) { btnDone(btn); alert('Please select an item.'); return; }
+                var inItem = items.find(function(i) { return i.name === inItemName; });
+                if (editId) {
+                    var idx = transactions.findIndex(function(t) { return String(t.id) === String(editId); });
+                    if (idx !== -1) {
+                        transactions[idx] = Object.assign({}, transactions[idx], {
+                            date: date, type: type, itemName: inItemName,
+                            itemId: inItem ? inItem.id : transactions[idx].itemId,
+                            qty: inQty, unit: inItem ? (inItem.unit || '') : '',
+                            category: 'Tools', remarks: worker,
+                            picture: pictureData !== null ? pictureData : transactions[idx].picture
+                        });
+                    }
+                } else {
+                    transactions.push({
+                        id: Date.now(), date: date, type: type,
+                        itemId: inItem ? inItem.id : '', itemName: inItemName,
+                        category: 'Tools', qty: inQty,
+                        unit: inItem ? (inItem.unit || '') : '',
+                        location: activeEstate || '', remarks: worker,
+                        picture: pictureData, user: username
+                    });
+                }
+            } else {
+                // Out Store: one transaction per checked item (qty = 1 each)
+                if (editId) {
+                    var itemName = checkedItems[0];
+                    var item = items.find(function(i) { return i.name === itemName; });
+                    var unit = item ? (item.unit || '') : '';
+                    var idx = transactions.findIndex(function(t) { return String(t.id) === String(editId); });
+                    if (idx !== -1) {
+                        transactions[idx] = Object.assign({}, transactions[idx], {
+                            date: date, type: type, itemName: itemName, unit: unit,
+                            itemId: item ? item.id : transactions[idx].itemId,
+                            category: 'Tools', remarks: worker,
+                            picture: pictureData !== null ? pictureData : transactions[idx].picture
+                        });
+                    }
+                } else {
+                    var baseId = Date.now();
+                    checkedItems.forEach(function(itemName, idx) {
+                        var item = items.find(function(i) { return i.name === itemName; });
+                        transactions.push({
+                            id:       baseId + idx,
+                            date:     date,
+                            type:     type,
+                            itemId:   item ? item.id : '',
+                            itemName: itemName,
+                            category: 'Tools',
+                            qty:      1,
+                            unit:     item ? (item.unit || '') : '',
+                            location: activeEstate || '',
+                            remarks:  worker,
+                            picture:  pictureData,
+                            user:     username
+                        });
+                    });
+                }
+            }
+            save(STORAGE_KEYS.transactions, transactions);
+            refreshAll();
+            btnSuccess(btn, function() { cancelToolsTxnForm(); });
+        } catch(e) {
+            btnDone(btn);
+            alert('Error saving transaction: ' + e.message);
+        }
+    }, 300);
+}
+
+function editToolsTxn(id) {
+    showToolsTxnForm(id);
+}
+
+function deleteToolsTxn(id) {
+    if (!confirm('Delete this tools transaction?')) return;
+    var tombKey = 'opp_deleted_txn_ids::' + (activeEstate || '');
+    try {
+        var tombSet = new Set(JSON.parse(localStorage.getItem(tombKey) || '[]'));
+        tombSet.add(String(id));
+        localStorage.setItem(tombKey, JSON.stringify([...tombSet]));
+    } catch(e) {}
+    transactions = transactions.filter(function(t) { return String(t.id) !== String(id); });
+    save(STORAGE_KEYS.transactions, transactions);
+    refreshAll();
+    if (typeof supabaseClient !== 'undefined') {
+        supabaseClient.from('port_transactions').delete().eq('id', id).then(function(res) {
+            if (res.error) console.error('[Delete tools txn]', res.error);
+        });
+    }
+}
+
+function renderToolsRecord() {
+    var container = document.getElementById('toolsRecordContainer');
+    if (!container) return;
+    var d = I18N[currentLang] || I18N['en'];
+    var isBM = currentLang === 'ms';
+    // Language-aware labels (fallback when window.I18N is not accessible from this scope)
+    if (!d.toolsrecord_table_title) d.toolsrecord_table_title = isBM ? 'REKOD PERALATAN' : 'TOOLS RECORD';
+    if (!d.toolsrecord_col_worker)  d.toolsrecord_col_worker  = isBM ? 'Nama Pengguna Pekerja' : 'Worker Name';
+    if (!d.tools_lbl_items)         d.tools_lbl_items         = isBM ? 'Jenis Peralatan' : 'Tools Type';
+    if (!d.tools_no_record)         d.tools_no_record         = isBM ? 'Tiada rekod peralatan lagi.' : 'No tools records yet.';
+
+    // Robust cross-script variable access with try-catch guard
+    var _txns = [], _items = [];
+    try { _txns = transactions; } catch(e) {}
+    if (!Array.isArray(_txns)) _txns = [];
+    try { _items = items; } catch(e) {}
+    if (!Array.isArray(_items) || !_items.length) _items = Array.isArray(window.items) ? window.items : [];
+    if (!Array.isArray(_items)) _items = [];
+
+    // Out Store tools transactions only (issuance records)
+    var toolsTxns = _txns.filter(function(t) { return t.category === 'Tools' && t.type === 'Out Store'; });
+
+    // Populate year dropdown — include "All Years" option
+    var yearSel = document.getElementById('toolsRecordYear');
+    var selectedYear = 'all';
+    if (yearSel) {
+        var years = [];
+        toolsTxns.forEach(function(t) {
+            var y = t.date ? t.date.slice(0,4) : '';
+            if (y && !years.includes(y)) years.push(y);
+        });
+        years.sort(function(a,b){return b.localeCompare(a);});
+        var curVal = yearSel.value || 'all';
+        yearSel.innerHTML =
+            '<option value="all"' + (curVal === 'all' ? ' selected' : '') + '>' + (d.opt_all_years || 'All Years') + '</option>' +
+            years.map(function(y) {
+                return '<option value="' + y + '"' + (y === curVal ? ' selected' : '') + '>' + y + '</option>';
+            }).join('');
+        selectedYear = yearSel.value || 'all';
+    }
+
+    // Filter by selected year (or show all)
+    var yearTxns = selectedYear === 'all'
+        ? toolsTxns
+        : toolsTxns.filter(function(t) { return t.date && t.date.slice(0,4) === selectedYear; });
+
+    // All Tools category items (columns) — from items master list
+    var toolItemNames = _items.filter(function(i) { return i.category === 'Tools'; }).map(function(i) { return i.name; });
+    // Also include any items seen in transactions but not in items master
+    yearTxns.forEach(function(t) {
+        if (t.itemName && !toolItemNames.includes(t.itemName)) toolItemNames.push(t.itemName);
+    });
+
+    // All unique workers (rows) — use 'N/A' for transactions with no worker name
+    var allWorkers = [...new Set(yearTxns.map(function(t) { return (t.remarks || '').trim() || 'N/A'; }))].sort();
+
+    // Pivot: { worker: { itemName: qty } }
+    var pivot = {};
+    allWorkers.forEach(function(w) { pivot[w] = {}; });
+    yearTxns.forEach(function(t) {
+        var w = (t.remarks || '').trim() || 'N/A';
+        var item = t.itemName || '';
+        if (!item) return;
+        if (!pivot[w]) pivot[w] = {};
+        pivot[w][item] = (pivot[w][item] || 0) + (t.qty || 1);
+    });
+
+    var totalCols = 2 + toolItemNames.length; // No. + Worker + items
+
+    // Styles
+    var borderStyle = 'border:1px solid #D1D5DB;';
+    var thTitle  = 'background:#fff;font-weight:800;font-size:14px;text-align:center;padding:10px 8px;' + borderStyle;
+    var thGroup  = 'background:#F5F0E8;color:#1F2937;font-weight:700;font-size:12px;text-align:center;padding:8px 6px;' + borderStyle;
+    var thItem   = 'background:#F5F0E8;color:#374151;font-weight:600;font-size:11px;text-align:center;padding:8px 6px;' + borderStyle + 'min-width:70px;white-space:normal;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;';
+    var thFixed  = 'background:#F9FAFB;color:#374151;font-weight:700;font-size:12px;text-align:left;padding:8px 10px;' + borderStyle + 'min-width:50px;white-space:normal;word-break:break-word;';
+    var tdNum    = 'text-align:center;padding:8px 6px;color:#374151;font-size:13px;' + borderStyle + 'white-space:normal;';
+    var tdWorker = 'text-align:left;padding:8px 10px;color:#111827;font-size:13px;font-weight:500;' + borderStyle + 'white-space:normal;word-break:break-word;min-width:100px;';
+    var tdCell   = 'text-align:center;padding:8px 6px;color:#374151;font-size:13px;' + borderStyle + 'white-space:normal;';
+
+    var html = '<table style="border-collapse:collapse;width:auto;min-width:100%;font-family:Inter,sans-serif;">';
+
+    // Title row
+    html += '<thead>';
+    html += '<tr><th colspan="' + totalCols + '" style="' + thTitle + '">' + (d.toolsrecord_table_title || 'TOOLS RECORD') + (selectedYear === 'all' ? '' : ' ' + selectedYear) + '</th></tr>';
+
+    // Group header row
+    html += '<tr>';
+    html += '<th rowspan="2" style="' + thFixed + 'text-align:center;">No.</th>';
+    html += '<th rowspan="2" style="' + thFixed + 'min-width:160px;">' + (d.toolsrecord_col_worker || 'Nama Pengguna Pekerja') + '</th>';
+    if (toolItemNames.length) {
+        html += '<th colspan="' + toolItemNames.length + '" style="' + thGroup + '">' + (d.tools_lbl_items || 'Jenis Peralatan') + '</th>';
+    }
+    html += '</tr>';
+
+    // Item name header row
+    html += '<tr>';
+    toolItemNames.forEach(function(name) {
+        html += '<th style="' + thItem + '">' + name + '</th>';
+    });
+    html += '</tr>';
+    html += '</thead>';
+
+    // Body
+    html += '<tbody>';
+    if (!allWorkers.length) {
+        html += '<tr><td colspan="' + totalCols + '" style="text-align:center;padding:32px;color:#9CA3AF;font-size:13px;">' + (d.tools_no_record || 'No tools records yet.') + '</td></tr>';
+    } else {
+        allWorkers.forEach(function(worker, idx) {
+            var rowBg = idx % 2 === 0 ? '' : 'background:#F9FAFB;';
+            html += '<tr style="' + rowBg + '">';
+            html += '<td style="' + tdNum + '">' + (idx + 1) + '</td>';
+            html += '<td style="' + tdWorker + '">' + worker + '</td>';
+            toolItemNames.forEach(function(item) {
+                var qty = pivot[worker][item] || 0;
+                html += '<td style="' + tdCell + '">' + (qty > 0 ? qty : '') + '</td>';
+            });
+            html += '</tr>';
+        });
+    }
+    html += '</tbody></table>';
+
+    container.innerHTML = html;
+}
+
+window.renderToolsStockSummary  = renderToolsStockSummary;
+window.renderToolsPage          = renderToolsPage;
+window.renderToolsTxns          = renderToolsTxns;
+window.renderToolsRecord        = renderToolsRecord;
+window.showToolsTxnForm         = showToolsTxnForm;
+window.cancelToolsTxnForm       = cancelToolsTxnForm;
+window.saveToolsTransaction     = saveToolsTransaction;
+window.editToolsTxn             = editToolsTxn;
+window.deleteToolsTxn           = deleteToolsTxn;
+window.rebuildToolsItemDropdown = rebuildToolsItemDropdown;
+window.selectToolsTxnType       = selectToolsTxnType;
+
+function calcToolsBalance(itemName) {
+    var txns = (typeof transactions !== 'undefined' ? transactions : []);
+    if (!Array.isArray(txns)) txns = [];
+    return txns.filter(function(t) { return t.category === 'Tools' && t.itemName === itemName; })
+        .reduce(function(acc, t) {
+            var qty = parseFloat(t.qty) || 0;
+            return acc + (t.type === 'In Store' ? qty : -qty);
+        }, 0);
+}
+function calcToolsBalanceUpTo(itemName, refTxn) {
+    var txns = (typeof transactions !== 'undefined' ? transactions : []);
+    if (!Array.isArray(txns)) txns = [];
+    var itemTxns = txns.filter(function(t) { return t.category === 'Tools' && t.itemName === itemName; });
+    itemTxns.sort(function(a, b) {
+        var d = (a.date || '').localeCompare(b.date || '');
+        if (d !== 0) return d;
+        return String(a.id).localeCompare(String(b.id));
+    });
+    var bal = 0;
+    for (var i = 0; i < itemTxns.length; i++) {
+        var qty = parseFloat(itemTxns[i].qty) || 0;
+        bal += itemTxns[i].type === 'In Store' ? qty : -qty;
+        if (String(itemTxns[i].id) === String(refTxn.id)) break;
+    }
+    return bal;
+}
+function updateToolsInStoreBalance() {
+    var sel   = document.getElementById('toolsInStoreItem');
+    var balEl = document.getElementById('toolsInStoreBalance');
+    if (!balEl) return;
+    var itemName = sel ? sel.value : '';
+    if (!itemName) { balEl.textContent = ''; return; }
+    var _items = (typeof items !== 'undefined' ? items : (window.items || []));
+    if (!Array.isArray(_items)) _items = [];
+    var item = _items.find(function(i) { return i.name === itemName; });
+    var bal = calcToolsBalance(itemName);
+    balEl.textContent = 'Baki: ' + bal + ' ' + (item ? (item.unit || '') : '');
+    balEl.style.color = bal < 0 ? '#DC2626' : '#16a34a';
+}
+window.calcToolsBalance          = calcToolsBalance;
+window.calcToolsBalanceUpTo      = calcToolsBalanceUpTo;
+window.updateToolsInStoreBalance = updateToolsInStoreBalance;
+
+function previewToolsTxnPicture(input) {
+    if (!input.files || !input.files[0]) return;
+    var file = input.files[0];
+    var reader = new FileReader();
+    reader.onload = function(e) {
+        document.getElementById('toolsTxnPicPreview').src = e.target.result;
+        var wrap = document.getElementById('toolsTxnPicPreviewWrap');
+        if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
+        var fn = document.getElementById('toolsTxnPicFilename');
+        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
+    };
+    reader.readAsDataURL(file);
+}
+function getToolsTxnPictureBase64() {
+    var preview = document.getElementById('toolsTxnPicPreview');
+    if (!preview || !preview.src || preview.src === window.location.href) return null;
+    return preview.src.startsWith('data:') ? preview.src : null;
+}
+function clearToolsTxnPicture() {
+    ['toolsTxnPicPicture','toolsTxnPicPictureCamera','toolsTxnPicPictureFile'].forEach(function(id) {
+        var el = document.getElementById(id); if (el) el.value = '';
+    });
+    var preview = document.getElementById('toolsTxnPicPreview');
+    var wrap    = document.getElementById('toolsTxnPicPreviewWrap');
+    var fn      = document.getElementById('toolsTxnPicFilename');
+    if (preview) preview.src = '';
+    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
+    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+}
+function viewToolsTxnPicture(id) {
+    var txn = (typeof transactions !== 'undefined' ? transactions : []).find(function(t) { return String(t.id) === String(id); });
+    if (!txn || !txn.picture) { alert('No picture available.'); return; }
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;cursor:pointer;';
+    overlay.onclick = function() { overlay.remove(); };
+    var img = document.createElement('img');
+    img.src = txn.picture;
+    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
+    overlay.appendChild(img);
+    document.body.appendChild(overlay);
+}
+window.previewToolsTxnPicture = previewToolsTxnPicture;
+window.clearToolsTxnPicture   = clearToolsTxnPicture;
+window.viewToolsTxnPicture    = viewToolsTxnPicture;
+
+function switchToolsTab(tab) {
+    if (tab === 'rec') {
+        var _sess = loadSession();
+        if (_sess && _sess.role !== 'superadmin') {
+            var _access = typeof getSectionAccess === 'function' ? getSectionAccess(_sess, 'toolsrecord') : 'none';
+            if (_access === 'none') { alert('You do not have permission to access this section.'); return; }
+        }
+    }
+    var txnPanel = document.getElementById('toolsTabTxnPanel');
+    var recPanel = document.getElementById('toolsTabRecPanel');
+    var txnBtn   = document.getElementById('toolsTabTxnBtn');
+    var recBtn   = document.getElementById('toolsTabRecBtn');
+    var title    = document.getElementById('toolsSectionTitle');
+    var subtitle = document.getElementById('toolsSectionSubtitle');
+    var dict = (window.I18N && window.I18N[localStorage.getItem('opp_lang') || 'en']) || {};
+    if (tab === 'rec') {
+        if (txnPanel) txnPanel.style.display = 'none';
+        if (recPanel) recPanel.style.display = '';
+        if (txnBtn)   { txnBtn.classList.remove('active'); }
+        if (recBtn)   { recBtn.classList.add('active'); }
+        if (title)    { title.setAttribute('data-i18n', 'page_toolsrecord');    title.innerHTML    = dict['page_toolsrecord']    || '📋 Tools Record'; }
+        if (subtitle) { subtitle.setAttribute('data-i18n', 'page_toolsrecord_sub'); subtitle.innerHTML = dict['page_toolsrecord_sub'] || 'View tools issuance records grouped by worker.'; }
+        renderToolsRecord();
+    } else {
+        if (txnPanel) txnPanel.style.display = '';
+        if (recPanel) recPanel.style.display = 'none';
+        if (txnBtn)   { txnBtn.classList.add('active'); }
+        if (recBtn)   { recBtn.classList.remove('active'); }
+        if (title)    { title.setAttribute('data-i18n', 'page_tools');    title.innerHTML    = dict['page_tools']    || '🔧 Tools Transactions'; }
+        if (subtitle) { subtitle.setAttribute('data-i18n', 'page_tools_sub'); subtitle.innerHTML = dict['page_tools_sub'] || 'Record tools issued and received at the store.'; }
+    }
+}
+window.switchToolsTab = switchToolsTab;
+
+function _updateToolsTxnTotal() {
+    var type    = (document.getElementById('toolsTxnType') || {}).value || 'Out Store';
+    var totalEl = document.getElementById('toolsTxnTotalVal');
+    if (!totalEl) return;
+    var count;
+    if (type === 'In Store') {
+        count = parseFloat((document.getElementById('toolsInStoreQty') || {}).value || 0) || 0;
+    } else {
+        count = document.querySelectorAll('.tools-item-chk:checked').length;
+    }
+    totalEl.textContent = count + ' —';
+}
+window._updateToolsTxnTotal = _updateToolsTxnTotal;
+
+
+
+
+
+
+
+
+
+
+// ══════════════════════════════════════════════════════════════════════
+// SETTINGS TAB SWITCHING
+// ══════════════════════════════════════════════════════════════════════
+
+// ── Home page navigation helper ──────────────────────────────────────
+function navigateToFirstStockSection() {
+    const session = loadSession();
+    const stockOrder = ['transactions', 'summary', 'ledger'];
+    if (session && session.role !== 'superadmin') {
+        const first = stockOrder.find(s => getSectionAccess(session, s) !== 'none');
+        if (!first) { alert('You do not have permission to access this section.'); return; }
+        navigateToSection(first);
+    } else {
+        navigateToSection('transactions');
+    }
+}
+
+function navigateToFirstFieldOpsSection() {
+    const session = loadSession();
+    const order = ['roundprogress', 'maintprogress', 'chemusage'];
+    if (session && session.role !== 'superadmin') {
+        const first = order.find(s => getSectionAccess(session, s) !== 'none');
+        if (!first) { alert('You do not have permission to access this section.'); return; }
+        navigateToSection(first);
+    } else {
+        navigateToSection('roundprogress');
+    }
+}
+
+function navigateToFirstReportsSection() {
+    const session = loadSession();
+    const order = ['fertrecord', 'chemrecord', 'plantrecord'];
+    if (session && session.role !== 'superadmin') {
+        const first = order.find(s => getSectionAccess(session, s) !== 'none');
+        if (!first) { alert('You do not have permission to access this section.'); return; }
+        navigateToSection(first);
+    } else {
+        navigateToSection('fertrecord');
+    }
+}
+
+function navigateToFirstToolsSection() {
+    const session = loadSession();
+    if (session && session.role !== 'superadmin') {
+        if (getSectionAccess(session, 'tools') !== 'none') {
+            navigateToSection('tools');
+        } else if (getSectionAccess(session, 'toolsrecord') !== 'none') {
+            navigateToSection('toolsrecord');
+        } else {
+            alert('You do not have permission to access this section.');
+        }
+    } else {
+        navigateToSection('tools');
+    }
+}
+
+function navigateToSection(target) {
+    // Cross-module routing: if section is not in this page's DOM, redirect
+    if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
+        sessionStorage.setItem('opp_active_section', target);
+        window.location.href = './' + SECTION_MODULE_MAP[target];
+        return;
+    }
+    if (target === 'toolsrecord') {
+        const _trSession = loadSession();
+        if (_trSession && _trSession.role !== 'superadmin') {
+            const _trAccess = typeof getSectionAccess === 'function' ? getSectionAccess(_trSession, 'toolsrecord') : 'none';
+            if (_trAccess === 'none') { alert('You do not have permission to access this section.'); return; }
+        }
+        // Navigate directly to the tools section DOM (bypassing its own permission check),
+        // since toolsrecord is a tab panel inside the tools page, not a separate page-section.
+        const _tl = document.getElementById('appLayout');
+        if (_tl) _tl.classList.remove('home-mode');
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        const _tnb = document.querySelector('.nav-item[data-target="toolsrecord"]');
+        if (_tnb) _tnb.classList.add('active');
+        document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
+        const _tSec = document.getElementById('tools');
+        if (_tSec) _tSec.classList.add('active');
+        sessionStorage.setItem('opp_active_section', 'tools');
+        if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav('tools');
+        if (typeof renderToolsPage === 'function') renderToolsPage();
+        if (typeof switchToolsTab === 'function') switchToolsTab('rec');
+        if (typeof applyViewOnlyLock === 'function') applyViewOnlyLock('toolsrecord');
+        return;
+    }
+    const session = loadSession();
+    if (session && session.role !== 'superadmin') {
+        // 'settings' is accessible to admin role; all other setup-only pages remain superadmin-only.
+        if (['useradmin','items','locations','manuring','fieldmaint'].includes(target)) return;
+        if (target === 'settings' && session.role !== 'admin') return;
+        if (target !== 'home') {
+            const access = typeof getSectionAccess === 'function' ? getSectionAccess(session, target) : 'none';
+            if (access === 'none') { alert('You do not have permission to access this section.'); return; }
+        }
+    }
+    // Toggle home-mode (hides sidebar on home page)
+    const layout = document.getElementById('appLayout');
+    if (layout) layout.classList.toggle('home-mode', target === 'home');
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+    const navBtn = document.querySelector('.nav-item[data-target="' + target + '"]');
+    if (navBtn) navBtn.classList.add('active');
+    document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
+    const sec = document.getElementById(target);
+    if (sec) sec.classList.add('active');
+    // Home section is always accessible regardless of estate selection
+    if (target === 'home') hideEstateBlankState();
+    sessionStorage.setItem('opp_active_section', target);
+    if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav(target);
+    // Show the tools section's tab bar and title
+    if (target === 'tools') {
+        var _tb  = document.getElementById('toolsTabBar');
+        var _st  = document.getElementById('toolsSectionTitle');
+        var _ss  = document.getElementById('toolsSectionSubtitle');
+        if (_tb)  _tb.style.display  = '';
+        if (_st)  _st.style.display  = '';
+        if (_ss)  _ss.style.display  = '';
+    }
+    refreshAll();
+    if (target === 'maintprogress') renderMaintProgressDropdowns();
+    if (target === 'chemusage') { renderCiTable(); renderChemByRound(); renderChemByBlock(); }
+    if (target === 'fertrecord') renderFertRecord();
+    if (target === 'chemrecord') renderChemRecord();
+    if (target === 'plantrecord') renderPlantRecord();
+    if (target === 'tools') renderToolsPage();
+    if (target === 'toolsrecord') renderToolsRecord();
+    if (target === 'settings') { renderItemsTable(); renderManuringRounds(); renderMrBlocksGrid(); renderFieldMaintRounds(); renderFmBlocksGrid(); renderCiTable(); }
+    if (typeof applyViewOnlyLock === 'function') applyViewOnlyLock(target);
+}
+
+function switchSettingsTab(tab) {
+    document.querySelectorAll('.stab-panel').forEach(p => p.classList.add('hidden'));
+    document.querySelectorAll('.stab-btn').forEach(b => {
+        b.classList.remove('border-green-200', 'bg-white', 'text-green-800');
+        b.classList.add('border-transparent', 'bg-transparent', 'text-gray-500');
+    });
+    const panel = document.getElementById('stab-' + tab);
+    if (panel) panel.classList.remove('hidden');
+    const btn = document.getElementById('stab-btn-' + tab);
+    if (btn) {
+        btn.classList.add('border-green-200', 'bg-white', 'text-green-800');
+        btn.classList.remove('border-transparent', 'bg-transparent', 'text-gray-500');
+    }
+    if (tab === 'item-files')    { renderItemsTable(); }
+    if (tab === 'manuring-prog') { renderManuringRounds(); renderMrBlocksGrid(); }
+    if (tab === 'maint-prog')    { renderFieldMaintRounds(); renderFmBlocksGrid(); }
+    if (tab === 'chem-limits')   { renderCiTable(); }
+}
+
+function populateTopCompanyPicker(session) {
+    var companies = Array.isArray(session && session.companies) ? session.companies : [];
+    var companyName = (session && session.company_name) || (companies[0] && companies[0].name) || '';
+    var pick = document.getElementById('topCompanyPick');
+    var btn  = document.getElementById('topCompanyBtn');
+    var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companyName) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = companyName;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            var on = c.name === companyName;
+            return '<button type="button" data-co="' + c.id + '" class="' + (on ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) {
+            var b = e.target.closest('[data-co]'); if (!b) return;
+            menu.classList.remove('open');
+            switchTopCompany(b.dataset.co);
+        };
+    }
+    if (btn) {
+        btn.onclick = function() { menu && menu.classList.toggle('open'); };
+    }
+}
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick');
+    var btn  = document.getElementById('topEstateBtn');
+    var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    if (!allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var estate = b.dataset.es;
+            if (btn) btn.textContent = estate;
+            // Sync all hidden selects + sidebar
+            ['sidebarEstate', 'sidebarEstateVisible', 'topEstateLabel'].forEach(function(id) {
+                var sel = document.getElementById(id);
+                if (sel && sel.tagName === 'SELECT') sel.value = estate;
+            });
+            // Update active class
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === estate); });
+            onSidebarEstateChange();
+        };
+    }
+    if (btn) {
+        btn.onclick = function() { menu && menu.classList.toggle('open'); };
+    }
+}
+function switchTopCompany(id) {
+    var sess = loadSession();
+    if (!sess) return;
+    var companies = Array.isArray(sess.companies) ? sess.companies : [];
+    var c = companies.find(function(x) { return x.id === id; });
+    if (!c || (sess.company_id && c.id === sess.company_id)) return;
+    // Mirror estate/index.html: save shared keys then reload (clean state for new company)
+    try { localStorage.setItem('port_company_id', c.id); localStorage.setItem('port_company', c.name); } catch(e) {}
+    var sw = document.createElement('div');
+    sw.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(248,250,252,.92);backdrop-filter:blur(6px);font-family:Inter,sans-serif;font-weight:600;color:#14532D;font-size:15px;';
+    sw.textContent = 'Switching to ' + c.name + '…';
+    document.body.appendChild(sw);
+    var _url = new URL(window.location.href);
+    _url.searchParams.set('gw_company_id', c.id);
+    var _sec = sessionStorage.getItem('opp_active_section') || '';
+    var _modMap = {};
+    if (_modMap[_sec]) _url.searchParams.set('module', _modMap[_sec]);
+    setTimeout(function() { location.href = _url.pathname + _url.search; }, 350);
+}
+// Close menus when clicking outside
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) {
+        var m = document.getElementById('topCompanyMenu');
+        if (m) m.classList.remove('open');
+    }
+    if (!e.target.closest('#topEstatePick')) {
+        var m2 = document.getElementById('topEstateMenu');
+        if (m2) m2.classList.remove('open');
+    }
+});
+
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js')
+        .catch(function(err) { console.warn('[SW] Registration failed:', err); });
+}
