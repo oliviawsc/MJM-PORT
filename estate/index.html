@@ -125,7 +125,7 @@
         table.grid:not(.editing) tbody tr:not(.sub):not(.total) td { padding-top: 7px; padding-bottom: 7px; }
         table.grid small { font-size: 11px; font-weight: 500; color: var(--mute); }
         .wrap { overflow: visible; }
-        table.grid thead th { background: #ECFDF5; color: #14532D; border-bottom: 1px solid #D1FAE5; position: sticky; top: 56px; z-index: 5; }
+        table.grid thead th { background: #ECFDF5; color: #14532D; border-bottom: 0; box-shadow: inset 0 -1px 0 #D1FAE5, 0 -1px 0 #ECFDF5; background-clip: padding-box; position: sticky; top: 56px; z-index: 5; }
         table.grid thead tr:nth-child(2) th { top: calc(56px + var(--h1, 34px)); }
         #newWrap table.grid thead th { top: 0; }
         #newWrap table.grid thead tr:nth-child(2) th { top: var(--h1, 34px); }
@@ -137,7 +137,9 @@
         body.calc #gridBody tr[data-key] { cursor: cell; }
         #gridBody tr.sel td { background: #FEF9C3 !important; }
         .calcbox { position: fixed; right: 20px; bottom: 20px; z-index: 25; background: #fff; border: 1px solid #FDE68A; border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.18); padding: 12px 14px; min-width: 260px; font-size: 13px; }
-        .calcbox h3 { margin: 0 0 6px; font-size: 13px; color: #92400E; display: flex; align-items: center; gap: 8px; }
+        .calcbox h3 { margin: 0 0 6px; font-size: 13px; color: #92400E; display: flex; align-items: center; gap: 8px; cursor: grab; user-select: none; }
+        .calcbox h3 svg { width: 16px; height: 16px; }
+        .calcbox.moving h3 { cursor: grabbing; }
         .calcbox h3 .sp { flex: 1; }
         .calcbox table { width: 100%; font-size: 13px; }
         .calcbox td { padding: 3px 4px; border: 0; }
@@ -167,7 +169,7 @@
         table.grid .x:hover { background: #FEF2F2; color: #B91C1C; }
         .legend { font-size: 12px; color: var(--mute); margin: 8px 0 0; }
         table.grid thead th { text-align: center; vertical-align: middle; }
-        table.grid thead th.grp-h { background: #ECFDF5; color: #14532D; border-bottom: 1px solid #D1FAE5; }
+        table.grid thead th.grp-h { background: #ECFDF5; color: #14532D; }
         table.grid thead button.hdate { height: 26px; border: 1px dashed #CBD5E1; border-radius: 8px; background: #fff; font: inherit; font-size: 11px; font-weight: 700; color: var(--ink); padding: 0 6px; cursor: pointer; white-space: nowrap; }
         table.grid thead button.hdate:hover { border-color: var(--brand); }
         table.grid thead input.hdate-in { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -287,6 +289,7 @@
     const KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
     const SESSION_KEY = 'opp_auth_session';
     const LOGOUT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>';
+    const CALC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="13" height="13" rx="2"/><path d="M9.5 6.5v6M6.5 9.5h6"/><path d="M13 13l7.5 2.8-3.3 1.4-1.4 3.3z"/></svg>';
     const HIST_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
     // Log out of Plantation Operation and go back to the Intranet
     function logout() {
@@ -539,7 +542,7 @@
         // title row: table title (rename), History, Columns, Archive & start new, Edit
         // title: "Latest estate info : <map date>" (an archived one: "Estate info : <map date>")
         const title = '<div class="ptitle"><h2 id="projTitle">' + (archived() ? 'Estate info' : 'Latest estate info') + (meta.map_date ? ' : ' + esc(monthLabel(meta.map_date)) : '') + '</h2></div>';
-        const tools = (list.length && !edit ? '<button type="button" class="iconbtn' + (calcOn ? ' on' : '') + '" id="calcBtn" title="Calculator: click a row and drag to sum up">&#128425;</button>' : '') + (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>');
+        const tools = (list.length && !edit ? '<button type="button" class="iconbtn' + (calcOn ? ' on' : '') + '" id="calcBtn" title="Sum up: click a row and drag to add rows up">' + CALC_SVG + '</button>' : '') + (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>');
         const bar = edit
             ? '<div class="bar">' + title + '<span class="sp"></span><button class="btn sm" id="addBtn">+ Add row</button><button class="btn sm" id="cancelBtn">Cancel</button><button class="btn sm primary" id="saveBtn">Save</button></div>'
             : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before' + (hasDraft() ? ' (a draft is kept)' : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
@@ -821,7 +824,7 @@
     function freezeHeads(t) {
         if (!t) return;
         const tr = t.querySelector('thead tr'); if (!tr) return;
-        const h = tr.getBoundingClientRect().height; if (h) t.style.setProperty('--h1', h + 'px');
+        const h = Math.floor(tr.getBoundingClientRect().height); if (h) t.style.setProperty('--h1', h + 'px');
     }
 
     // ---- Calculator: click a row and drag over others to sum them up
@@ -850,7 +853,7 @@
         if (!list.length) { box.style.display = 'none'; return; }
         const d0 = avgDens(list, 'area_ha_prev', 'palm_count_prev'), d1 = avgDens(list, 'area_ha', 'palm_count');
         const before = monthLabel(meta.prev_map_date || (linked() ? (projects.find((p) => p.id === project.prev_project_id) || {}).map_date : '')) || 'Before', after = monthLabel(meta.map_date) || 'After';
-        box.innerHTML = '<h3>&#128425; ' + list.length + ' row' + (list.length > 1 ? 's' : '') + ' selected<span class="sp"></span><button type="button" class="x" id="calcClose" title="Close">&times;</button></h3><table>' +
+        box.innerHTML = '<h3 class="grab">' + CALC_SVG + ' ' + list.length + ' row' + (list.length > 1 ? 's' : '') + ' selected<span class="sp"></span><button type="button" class="x" id="calcClose" title="Close">&times;</button></h3><table>' +
             '<tr><td class="k"></td><td class="num">' + esc(before) + '</td><td class="num">' + esc(after) + '</td><td class="num">&plusmn;</td></tr>' +
             '<tr><td class="k">Area (ha)</td><td class="num">' + num(sum(list, 'area_ha_prev'), 2) + '</td><td class="num">' + num(sum(list, 'area_ha'), 2) + '</td><td class="num">' + diff(sum(list, 'area_ha_prev'), sum(list, 'area_ha'), 2) + '</td></tr>' +
             '<tr><td class="k">Palm count</td><td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td></tr>' +
@@ -859,6 +862,14 @@
         $('calcClose').onclick = () => setCalc(false);
     }
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calcOn) setCalc(false); });
+    // the sum-up box can be dragged around by its title
+    (function () {
+        const box = $('calcbox'); let dx = 0, dy = 0, on = false;
+        box.addEventListener('pointerdown', (e) => { if (!e.target.closest('h3') || e.target.closest('button')) return; const r = box.getBoundingClientRect(); dx = e.clientX - r.left; dy = e.clientY - r.top; on = true; box.classList.add('moving'); box.setPointerCapture(e.pointerId); e.preventDefault(); });
+        box.addEventListener('pointermove', (e) => { if (!on) return; const w = box.offsetWidth, h = box.offsetHeight; box.style.left = Math.max(0, Math.min(innerWidth - w, e.clientX - dx)) + 'px'; box.style.top = Math.max(0, Math.min(innerHeight - h, e.clientY - dy)) + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; });
+        const end = () => { on = false; box.classList.remove('moving'); };
+        box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    })();
 
     (async () => {
         drawTop();
