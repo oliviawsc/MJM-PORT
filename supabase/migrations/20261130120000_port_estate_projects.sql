@@ -28,6 +28,14 @@ alter table public.port_estate_blocks add column if not exists project_id bigint
 alter table public.port_estate_blocks add column if not exists company_id uuid;
 create index if not exists port_estate_blocks_project_idx on public.port_estate_blocks (project_id);
 alter table public.port_estate_blocks drop constraint if exists port_estate_blocks_estate_division_phase_block_key;
+do $$ declare c record; begin  -- the old rule "one block per estate", whatever it was named
+  for c in select conname from pg_constraint where conrelid = 'public.port_estate_blocks'::regclass and contype = 'u' loop
+    execute format('alter table public.port_estate_blocks drop constraint %I', c.conname);
+  end loop;
+  for c in select indexname from pg_indexes where schemaname = 'public' and tablename = 'port_estate_blocks' and indexdef ilike '%unique%' and indexname <> 'port_estate_blocks_project_block_key' and indexname not like '%pkey' loop
+    execute format('drop index if exists public.%I', c.indexname);
+  end loop;
+end $$;
 create unique index if not exists port_estate_blocks_project_block_key on public.port_estate_blocks (coalesce(project_id, 0), estate, division, phase, block);
 
 -- existing blocks and map dates become the first (current) project of each estate
