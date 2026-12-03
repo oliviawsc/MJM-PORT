@@ -200,6 +200,18 @@
         .viewing { display: flex; align-items: center; gap: 10px; }
         .viewing .sp { flex: 1; }
         table.grid td.prevv { color: #475569; background: #FAFAFA; }
+        .lvl-tog { width: 20px; height: 20px; border: 1px solid #CBD5E1; border-radius: 6px; background: #fff; color: #475569; cursor: pointer; font-size: 12px; line-height: 1; padding: 0; margin-right: 5px; vertical-align: middle; }
+        .lvl-tog:hover { border-color: var(--brand); color: var(--brand); }
+        .iconbtn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+        .iconbtn.primary:hover { background: #14532D; }
+        .hloc { margin: -6px 0 12px; font-size: 14px; font-weight: 600; color: var(--mute); }
+        .hitem { grid-template-columns: 1fr auto auto; }
+        .hitem .arrow { grid-column: 3; grid-row: 1 / span 2; font-size: 20px; color: #94A3B8; }
+        .hitem:hover .arrow { color: var(--brand); }
+        .dlg.xwide { max-width: 1100px; }
+        .newhead { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 12px; font-size: 13.5px; }
+        .newhead label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mute); }
+        .newhead input[type=month] { height: 32px; border: 1px solid #CBD5E1; border-radius: 8px; padding: 0 8px; font: inherit; font-size: 13px; color: var(--ink); }
     </style>
 </head>
 <body>
@@ -224,23 +236,18 @@
 
     <!-- History: every table of this location -->
     <div class="modal" id="histModal"><div class="dlg">
-        <h2>History</h2>
-        <p class="hint" style="margin:-6px 0 12px">Every table of this location. Click one to view it; the current table is the one you can edit.</p>
+        <h2>History Estate Info Record</h2>
+        <p class="hloc" id="histLoc"></p>
         <div class="hist" id="histList"></div>
         <div class="acts"><button class="btn" type="button" data-close>Close</button></div>
     </div></div>
 
-    <!-- Archive the current table and start a new one -->
-    <div class="modal" id="archModal"><div class="dlg">
-        <h2>Archive &amp; start new</h2>
-        <p class="hint" style="margin:-6px 0 12px">The current table is kept in History. A new table starts with the same divisions, phases and blocks; its <b>before</b> figures come from the table you choose.</p>
-        <div class="form">
-            <label class="full">New table title<input id="archTitle" placeholder="e.g. Census 2027"></label>
-            <label>Map date (after)<input type="month" id="archDate"></label>
-            <label>Before figures from<select id="archPrev"></select></label>
-            <label class="check full"><input type="checkbox" id="archCopy" checked> Start the new <b>after</b> figures from the current ones (then change what moved)</label>
-        </div>
-        <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="archGo">Archive &amp; start new</button></div>
+    <!-- "+": a new estate info. The latest figures move to the Before column; the new figures are keyed in -->
+    <div class="modal" id="newModal"><div class="dlg xwide">
+        <h2>New estate info</h2>
+        <div class="newhead"><label>Map date<input type="month" id="newDate"></label><span class="muted">The latest figures move to <b>Before</b>. Key in the new figures; the blocks stay.</span></div>
+        <div class="wrap" id="newWrap"></div>
+        <div class="acts"><button class="btn" type="button" id="newAdd">+ Add row</button><span style="flex:1"></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="newGo">Save</button></div>
     </div></div>
 
     <div class="toast" id="toast"></div>
@@ -324,7 +331,7 @@
         $('back').href = u.pathname + u.search;
     }
     $('coBtn').onclick = () => $('coMenu').classList.toggle('open');
-    document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) $('coMenu').classList.remove('open'); if (!e.target.closest('#colsPick')) { const m = $('colsMenu'); if (m) m.classList.remove('open'); } });
+    document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) $('coMenu').classList.remove('open'); });
     $('coMenu').onclick = (e) => {
         const b = e.target.closest('[data-co]'); if (!b) return;
         $('coMenu').classList.remove('open');
@@ -360,13 +367,15 @@
 
     // ---- Which columns show. Division / Phase / Year planted hide themselves
     // when empty; the Columns menu overrides that (kept per location).
-    const HIDEABLE = ['division', 'phase', 'year_planted'];
+    const HIDEABLE = ['division', 'phase'];
     let colPref = {};
     const colKey = () => 'port_estate_cols:' + estate;
     function loadColPref() { try { colPref = JSON.parse(localStorage.getItem(colKey())) || {}; } catch (e) { colPref = {}; } }
     function saveColPref() { try { localStorage.setItem(colKey(), JSON.stringify(colPref)); } catch (e) {} }
     const hasData = (list, k) => list.some((r) => r[k] != null && String(r[k]).trim() !== '');
-    const colOn = (k, list, edit) => !HIDEABLE.includes(k) ? true : colPref[k] != null ? !!colPref[k] : (edit || hasData(list, k));
+    // Division and Phase show together: open when either has data (or the chevron beside Block was clicked)
+    const lvlOpen = (list) => colPref.lvl != null ? !!colPref.lvl : (hasData(list, 'division') || hasData(list, 'phase'));
+    const colOn = (k, list) => !HIDEABLE.includes(k) ? true : lvlOpen(list);
 
     // ---- Load the table shown: the current project of the location (or one from History)
     const bkey = (r) => [(r.division || ''), (r.phase || ''), (r.block || '')].map((s) => String(s).trim().toLowerCase()).join('|');
@@ -452,17 +461,17 @@
     ];
     const monthLabel = (d) => { if (!d) return ''; const x = new Date(d + (d.length === 7 ? '-01' : '')); return isNaN(x) ? d : x.toLocaleDateString('en-MY', { month: 'short', year: 'numeric' }); };
     const dayLabel = (d) => { if (!d) return ''; const x = new Date(d); return isNaN(x) ? d : x.toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }); };
-    let editing = false, draft = [], removed = [], vis = {}, renaming = false;
+    let editing = false, draft = [], removed = [], vis = {};
 
     function drawBlocks() {
         const edit = editing && canEditNow();
         const list = edit ? draft : rows;
-        vis = {}; FIELDS.forEach((f) => { vis[f.k] = colOn(f.k, list, edit); });
+        vis = {}; FIELDS.forEach((f) => { vis[f.k] = colOn(f.k, list); });
         const lead = FIELDS.filter((f) => f.type === 'text' && vis[f.k]);
         const prevP = linked() ? projects.find((p) => p.id === project.prev_project_id) : null;
         const before = monthLabel(prevP ? prevP.map_date : meta.prev_map_date) || 'Before', after = monthLabel(meta.map_date) || 'After';
         const dateCell = (k, label) => {
-            if (k === 'prev_map_date' && prevP) return '<th class="num" title="From History: ' + esc(prevP.title) + '">' + esc(label) + '<br><small>' + esc(prevP.title) + '</small></th>';
+            if (k === 'prev_map_date' && prevP) return '<th class="num" title="From the estate info of ' + esc(monthLabel(prevP.map_date)) + '">' + esc(label) + '</th>';
             return canEditNow()
                 ? '<th class="num"><button type="button" class="hdate" data-meta="' + k + '" title="Map date: click to change">' + esc(label) + ' &#9662;</button><input type="month" class="hdate-in" data-meta="' + k + '" value="' + esc((meta[k] || '').slice(0, 7)) + '"></th>'
                 : '<th class="num">' + esc(label) + '</th>';
@@ -471,7 +480,7 @@
         const widths = [].concat(edit ? [40] : [], lead.map((f) => f.w), [100, 100, 100, 100, 55, 100, 100, 55], edit ? [40] : []);
         const total = widths.reduce((a, b) => a + b, 0);
         const head = '<colgroup>' + widths.map((w) => '<col style="width:' + (w / total * 100).toFixed(2) + '%">').join('') + '</colgroup><thead>' +
-            '<tr>' + (edit ? '<th rowspan="2"></th>' : '') + lead.map((f) => '<th rowspan="2">' + f.h + '</th>').join('') +
+            '<tr>' + (edit ? '<th rowspan="2"></th>' : '') + lead.map((f) => '<th rowspan="2">' + (f.k === 'block' && !vis.division ? '<button type="button" class="lvl-tog" id="lvlTog" title="Show division and phase">&lsaquo;</button>' : f.k === 'division' ? '<button type="button" class="lvl-tog" id="lvlTog" title="Hide division and phase">&rsaquo;</button>' : '') + f.h + '</th>').join('') +
             '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="3" class="grp-h">Palm count</th><th colspan="3" class="grp-h">Density (palms/ha)</th>' + (edit ? '<th rowspan="2"></th>' : '') + '</tr>' +
             '<tr>' + dateCell('prev_map_date', before) + dateCell('map_date', after) +
             dateCell('prev_map_date', before) + dateCell('map_date', after) + '<th class="pm">&plusmn;</th>' +
@@ -495,30 +504,24 @@
             });
         });
         if (list.length) body += totalRow('Total', list, 'total', edit);
-        const empty = !list.length ? '<div class="empty" id="gridEmpty">No blocks recorded for ' + esc(estate) + ' yet.' + (canEditNow() && !edit ? '<br>Press <b>Edit</b> to start.' : '') + '</div>' : '';
+        const empty = !list.length ? '<div class="empty" id="gridEmpty">No blocks recorded for ' + esc(estate) + ' yet.' + (canEditNow() && !edit ? '<br>Press the pen to start.' : '') + '</div>' : '';
         // title row: table title (rename), History, Columns, Archive & start new, Edit
-        const title = legacy ? '' : project ? (renaming
-            ? '<div class="ptitle"><input id="titleIn" value="' + esc(project.title) + '" maxlength="80"><button class="btn sm primary" id="titleSave">Save</button><button class="btn sm" id="titleCancel">Cancel</button></div>'
-            : '<div class="ptitle"><h2 id="projTitle">' + (esc(project.title) || '<span class="muted">Untitled</span>') + '</h2>' + (archived() ? '<small>(history)</small>' : canEditNow() && !edit ? '<button class="ico" id="renameBtn" title="Rename">&#9998;</button>' : '') + '</div>') : '<div class="ptitle"><h2>' + esc(estate) + '</h2></div>';
-        const colsMenu = '<div class="co-pick" id="colsPick"><button type="button" class="iconbtn" id="colsBtn" title="Show / hide columns">&#9776;</button><div class="co-menu cols-menu" id="colsMenu">' +
-            FIELDS.filter((f) => HIDEABLE.includes(f.k)).map((f) => '<label><input type="checkbox" data-col="' + f.k + '"' + (vis[f.k] ? ' checked' : '') + '> ' + f.h + '</label>').join('') +
-            '<p class="hint">Empty columns hide by themselves.' + (Object.keys(colPref).length ? ' <a href="#" id="colsAuto">Back to automatic</a>' : '') + '</p></div></div>';
-        const tools = (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>') + colsMenu;
+        // title: "Latest estate info : <map date>" (an archived one: "Estate info : <map date>")
+        const title = '<div class="ptitle"><h2 id="projTitle">' + (archived() ? 'Estate info' : 'Latest estate info') + (meta.map_date ? ' : ' + esc(monthLabel(meta.map_date)) : '') + '</h2></div>';
+        const tools = legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>';
         const bar = edit
             ? '<div class="bar">' + title + '<span class="sp"></span><button class="btn sm" id="addBtn">+ Add row</button><button class="btn sm" id="cancelBtn">Cancel</button><button class="btn sm primary" id="saveBtn">Save</button></div>'
-            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button class="btn sm" id="archBtn" title="Keep this table in History and start a new one">Archive &amp; start new</button>' : '') + '<button class="btn sm primary" id="editBtn">Edit</button>' : '') + '</div>';
-        const viewing = archived() ? '<p class="note info viewing"><span>Viewing <b>' + esc(project.title || 'history') + '</b>, archived ' + esc(dayLabel(project.archived_at)) + '. This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
+            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before">&#43;</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
+        const viewing = archived() ? '<p class="note info viewing"><span>Viewing the estate info of <b>' + esc(monthLabel(project.map_date) || 'an earlier date') + '</b> (archived ' + esc(dayLabel(project.archived_at)) + '). This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
         const sqlNote = legacy && canEdit() ? '<p class="note warn">History is not set up yet: run <b>docs/run-after-setup.sql</b> in Supabase (SQL Editor) to keep every table of this location.</p>' : '';
         $('blocksSec').innerHTML = viewing + sqlNote + '<div class="sheet">' + bar + '<div class="wrap"><table class="grid' + (edit ? ' editing' : '') + '" style="width:' + total + 'px' + (list.length ? '' : ';display:none') + '">' + head + '<tbody id="gridBody">' + body + '</tbody></table>' + empty + '</div></div>';
         const bc = $('backCur'); if (bc) bc.onclick = () => { viewId = null; load(); };
         const hb = $('histBtn'); if (hb) hb.onclick = openHistory;
-        const cb = $('colsBtn'); if (cb) { cb.onclick = () => $('colsMenu').classList.toggle('open'); $('colsMenu').querySelectorAll('input[data-col]').forEach((inp) => { inp.onchange = () => { colPref[inp.dataset.col] = inp.checked; saveColPref(); redraw(); }; }); const ca = $('colsAuto'); if (ca) ca.onclick = (e) => { e.preventDefault(); colPref = {}; saveColPref(); redraw(); }; }
+        const lt = $('lvlTog'); if (lt) lt.onclick = () => { colPref.lvl = !vis.division; saveColPref(); redraw(); };
         if (!canEditNow()) return;
         $('blocksSec').querySelectorAll('button.hdate').forEach((b) => { b.onclick = () => { const inp = b.nextElementSibling; try { inp.showPicker(); } catch (e) { inp.style.position = 'static'; inp.focus(); } }; });
         $('blocksSec').querySelectorAll('input.hdate-in').forEach((inp) => { inp.onchange = () => saveMeta(inp.dataset.meta, inp.value); });
-        const rb = $('renameBtn'); if (rb) rb.onclick = () => { renaming = true; drawBlocks(); const i = $('titleIn'); i.focus(); i.select(); };
-        const ts = $('titleSave'); if (ts) { ts.onclick = saveTitle; $('titleCancel').onclick = () => { renaming = false; drawBlocks(); }; $('titleIn').onkeydown = (e) => { if (e.key === 'Enter') saveTitle(); if (e.key === 'Escape') { renaming = false; drawBlocks(); } }; }
-        const ab = $('archBtn'); if (ab) ab.onclick = openArchive;
+        const nb = $('newBtn'); if (nb) nb.onclick = openNew;
         if (!edit) { $('editBtn').onclick = startEdit; return; }
         $('addBtn').onclick = addRow;
         $('cancelBtn').onclick = () => { if (!isDirty() || confirm('Discard the changes?')) { editing = false; draft = []; removed = []; drawBlocks(); } };
@@ -593,7 +596,7 @@
     let keyN = 0;
     const withKey = (r) => Object.assign({}, r, { _key: 'k' + (++keyN), _orig: JSON.stringify(r) });
     function startEdit() {
-        editing = true; removed = []; renaming = false;
+        editing = true; removed = [];
         draft = rows.map(withKey);
         drawBlocks();
         const first = $('gridBody').querySelector('input[data-k]'); if (first) first.focus();
@@ -689,46 +692,65 @@
             drawBlocks(); toast('Saved');
         } catch (e) { toast(/port_estate_meta|prev_map_date/.test(e.message) ? 'Run docs/run-after-setup.sql in Supabase first (map dates)' : 'Save failed: ' + e.message); }
     }
-    async function saveTitle() {
-        const t = $('titleIn').value.trim();
-        try { await api('port_estate_projects?id=eq.' + project.id, { method: 'PATCH', body: JSON.stringify({ title: t }) }); project.title = t; renaming = false; drawBlocks(); toast('Saved'); }
-        catch (e) { toast('Save failed: ' + e.message); }
-    }
 
-    // ---- History: every table of this location
-    const projLabel = (p) => (p.title || 'Untitled') + (p.map_date ? ' · ' + monthLabel(p.map_date) : '');
+    // ---- History: every estate info of this location, newest on top
     function openHistory() {
-        const prevOf = (p) => { const q = p.prev_project_id && projects.find((x) => x.id === p.prev_project_id); return q ? 'Before: ' + projLabel(q) : p.prev_map_date ? 'Before: ' + monthLabel(p.prev_map_date) + ' (typed in)' : 'No before figures'; };
+        $('histLoc').textContent = estate;
         $('histList').innerHTML = projects.length ? projects.map((p) => '<button type="button" class="hitem' + (p.status === 'current' ? ' cur' : '') + (project && p.id === project.id ? ' on' : '') + '" data-p="' + p.id + '">' +
-            '<span class="nm">' + esc(p.title || 'Untitled') + '</span><span class="st">' + (p.status === 'current' ? 'Current' : 'Archived') + '</span>' +
-            '<span class="ds">Map date ' + (esc(monthLabel(p.map_date)) || '—') + ' · ' + esc(prevOf(p)) + (p.status === 'archived' ? ' · archived ' + esc(dayLabel(p.archived_at)) : ' · started ' + esc(dayLabel(p.created_at))) + '</span></button>').join('')
-            : '<p class="muted">No tables yet.</p>';
+            '<span class="nm">' + esc(estate) + '</span><span class="st">' + (p.status === 'current' ? 'Latest' : 'History') + '</span>' +
+            '<span class="ds">Map date ' + (esc(monthLabel(p.map_date)) || '—') + '</span><span class="arrow">&rarr;</span></button>').join('')
+            : '<p class="muted">No estate info yet.</p>';
         $('histList').querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { const p = projects.find((x) => x.id === +b.dataset.p); viewId = p && p.status === 'current' ? null : +b.dataset.p; $('histModal').classList.remove('open'); load(); }; });
         $('histModal').classList.add('open');
     }
-    // ---- Archive the current table; start a new one with the same blocks
-    function openArchive() {
+
+    // ---- "+": a new estate info. The latest figures become the Before column;
+    // the blocks stay and the new figures are keyed in. Saving archives the
+    // latest table and makes the new one current.
+    let newRows = [];
+    const NEWF = [{ k: 'division', h: 'Division' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Block' }, { k: 'year_planted', h: 'Year planted' }];
+    function openNew() {
         if (editing) return toast('Save or cancel the edit first');
-        $('archTitle').value = '';
-        $('archDate').value = '';
-        $('archPrev').innerHTML = '<option value="' + project.id + '">' + esc(projLabel(project)) + ' (the table being archived)</option>' +
-            projects.filter((p) => p.id !== project.id).map((p) => '<option value="' + p.id + '">' + esc(projLabel(p)) + '</option>').join('') + '<option value="">None: type the before figures in</option>';
-        $('archModal').classList.add('open'); $('archTitle').focus();
+        newRows = rows.map((r) => ({ division: r.division || '', phase: r.phase || '', block: r.block || '', year_planted: r.year_planted == null ? '' : r.year_planted, remark: r.remark || '', area_ha_prev: r.area_ha, palm_count_prev: r.palm_count, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }));
+        $('newDate').value = '';
+        drawNew();
+        $('newModal').classList.add('open');
+        const first = $('newWrap').querySelector('input[data-k="area_ha"]'); if (first) first.focus();
     }
-    $('archGo').onclick = async () => {
-        const title = $('archTitle').value.trim(); if (!title) { $('archTitle').focus(); return toast('Give the new table a title'); }
-        const prevId = $('archPrev').value ? +$('archPrev').value : null, prev = prevId && projects.find((p) => p.id === prevId);
-        const copy = $('archCopy').checked, now = new Date().toISOString(), who = session.email || '';
-        $('archGo').disabled = true;
+    function drawNew() {
+        const showLvl = lvlOpen(rows) || newRows.some((r) => r.division || r.phase);
+        const lead = NEWF.filter((f) => showLvl || (f.k !== 'division' && f.k !== 'phase'));
+        const before = monthLabel(meta.map_date) || 'Before', after = monthLabel($('newDate').value) || 'New';
+        const cellIn = (r, k, cls) => '<td><input data-k="' + k + '" class="' + (cls || '') + '" value="' + esc(r[k] == null ? '' : r[k]) + '"' + (cls ? ' inputmode="decimal"' : '') + '></td>';
+        const head = '<thead><tr>' + lead.map((f) => '<th rowspan="2">' + f.h + '</th>').join('') + '<th colspan="2" class="grp-h">Area (ha)</th><th colspan="2" class="grp-h">Palm count</th><th rowspan="2"></th></tr>' +
+            '<tr><th class="num">' + esc(before) + '</th><th class="num">' + esc(after) + '</th><th class="num">' + esc(before) + '</th><th class="num">' + esc(after) + '</th></tr></thead>';
+        const body = newRows.map((r) => '<tr data-key="' + r._key + '">' + lead.map((f) => cellIn(r, f.k)).join('') +
+            '<td class="calc prevv">' + num(r.area_ha_prev, 2) + '</td>' + cellIn(r, 'area_ha', 'num') + '<td class="calc prevv">' + (r.palm_count_prev == null ? '—' : num(r.palm_count_prev, 0)) + '</td>' + cellIn(r, 'palm_count', 'num') +
+            '<td><button class="x" data-del title="Delete row">&times;</button></td></tr>').join('');
+        $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No blocks. Press + Add row.</div>');
+    }
+    $('newDate').onchange = () => { const b = $('newWrap').querySelectorAll('thead tr:nth-child(2) th'); const l = monthLabel($('newDate').value) || 'New'; if (b[1]) b[1].textContent = l; if (b[3]) b[3].textContent = l; };
+    $('newWrap').addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const r = newRows.find((x) => x._key === inp.closest('tr').dataset.key); if (!r) return; const v = inp.value.trim(); r[inp.dataset.k] = inp.classList.contains('num') ? (v === '' ? null : +v.replace(/,/g, '')) : v; });
+    $('newWrap').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; const k = b.closest('tr').dataset.key; newRows = newRows.filter((r) => r._key !== k); drawNew(); });
+    $('newWrap').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const inp = e.target.closest('input[data-k]'); if (!inp) return; e.preventDefault(); const all = [...$('newWrap').querySelectorAll('input[data-k="' + inp.dataset.k + '"]')], n = all[all.indexOf(inp) + 1]; if (n) n.focus(); });
+    $('newWrap').addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('input[data-k]')) e.target.select(); });
+    $('newAdd').onclick = () => { const last = newRows[newRows.length - 1] || {}; newRows.push({ division: last.division || '', phase: last.phase || '', block: '', year_planted: '', remark: '', area_ha_prev: null, palm_count_prev: null, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }); drawNew(); const tr = $('newBody').lastElementChild; tr.querySelector('input[data-k="block"]').focus(); };
+    $('newGo').onclick = async () => {
+        if (!$('newDate').value) { $('newDate').focus(); return toast('Choose the map date of the new estate info'); }
+        const missing = newRows.find((r) => !(r.block || '').trim()); if (missing) return toast('Every row needs a block');
+        const seen = new Set();
+        for (const r of newRows) { const k = [r.division || '', r.phase || '', r.block.trim()].join('|'); if (seen.has(k)) return toast('Block ' + r.block + ' is listed twice under the same division and phase'); seen.add(k); }
+        const now = new Date().toISOString(), who = session.email || '';
+        $('newGo').disabled = true;
         try {
             await api('port_estate_projects?id=eq.' + project.id, { method: 'PATCH', body: JSON.stringify({ status: 'archived', archived_at: now }) });
             const np = (await api('port_estate_projects?select=*', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }),
-                body: JSON.stringify({ estate, company_id: company.id, title, map_date: $('archDate').value ? $('archDate').value + '-01' : null, prev_project_id: prevId, prev_map_date: prev ? prev.map_date : (prevId ? null : project.map_date), status: 'current', created_by: who }) }))[0];
-            if (rows.length) await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(rows.map((r, i) => ({ estate, company_id: company.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block, year_planted: r.year_planted, remark: r.remark || '',
-                area_ha: copy ? r.area_ha : null, palm_count: copy ? r.palm_count : null, area_ha_prev: prevId ? null : r.area_ha, palm_count_prev: prevId ? null : r.palm_count, sort_order: i + 1, updated_by: who, updated_at: now }))) });
-            $('archModal').classList.remove('open'); viewId = null; toast('New table started'); load();
-        } catch (e) { toast('Could not start the new table: ' + e.message); }
-        $('archGo').disabled = false;
+                body: JSON.stringify({ estate, company_id: company.id, title: 'Estate info ' + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: project.id, prev_map_date: project.map_date || null, status: 'current', created_by: who }) }))[0];
+            if (newRows.length) await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(newRows.map((r, i) => { const yr = String(r.year_planted || '').trim(); return { estate, company_id: company.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block.trim(), year_planted: /^\d{4}$/.test(yr) ? +yr : null, remark: r.remark || '',
+                area_ha: r.area_ha, palm_count: r.palm_count, area_ha_prev: r.area_ha_prev, palm_count_prev: r.palm_count_prev, sort_order: i + 1, updated_by: who, updated_at: now }; })) });
+            $('newModal').classList.remove('open'); viewId = null; toast('New estate info saved'); load();
+        } catch (e) { toast('Could not save: ' + e.message); }
+        $('newGo').disabled = false;
     };
 
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('.modal').classList.remove('open'); });
