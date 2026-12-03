@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#166534">
+    <title>Carlos</title>
+    <link rel="icon" type="image/png" href="../public/palm-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: { extend: { colors: { brand: '#2E7D32' } } }
+        };
+    </script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #F8FAFC; }
+
+        /* Top header bar */
+        #topHeaderBar { display:flex; align-items:center; justify-content:space-between; padding:0 24px; height:56px; flex-shrink:0; background:linear-gradient(90deg,rgba(224,242,254,.85),rgba(240,253,244,.85)); backdrop-filter:blur(10px); border-bottom:1px solid rgba(226,232,240,.8); position:fixed; top:0; left:0; right:0; z-index:90; }
+
+        /* Avatar / user widget */
+        #headerWho { display:flex; align-items:center; gap:12px; }
+        #headerWho .hw-me { text-align:right; line-height:1.25; min-width:0; }
+        #headerWho .hw-me b { display:block; font-size:14px; font-weight:500; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #headerWho .hw-me small { display:block; font-size:12px; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #headerWho .hw-avatar { width:32px; height:32px; border-radius:50%; background:#E2E8F0; color:#0F172A; display:grid; place-items:center; font-size:14px; font-weight:600; flex-shrink:0; overflow:hidden; cursor:pointer; }
+        #headerWho .hw-logout { width:36px; height:36px; border-radius:10px; border:0; background:transparent; color:#64748B; display:grid; place-items:center; cursor:pointer; flex-shrink:0; }
+        #headerWho .hw-logout:hover { background:rgba(241,245,249,.9); color:#0F172A; }
+        #headerWho .hw-logout svg { width:20px; height:20px; }
+
+        /* Company / location pickers */
+        .top-co-pick { position:relative; }
+        .top-co-btn { height:34px; padding:0 28px 0 12px; border:1px solid #CBD5E1; border-radius:10px; background:#fff; font-family:Inter,sans-serif; font-size:13px; font-weight:600; color:#0F172A; max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; position:relative; }
+        .top-es-btn { padding-left:28px; }
+        .top-es-btn::before { content:''; position:absolute; left:10px; top:10px; width:8px; height:8px; border:2px solid #64748B; border-radius:50% 50% 50% 0; transform:rotate(-45deg); }
+        .top-co-btn::after { content:''; position:absolute; right:10px; top:12px; width:7px; height:7px; border-right:2px solid #64748B; border-bottom:2px solid #64748B; transform:rotate(45deg); }
+        .top-co-menu { display:none; position:absolute; left:0; top:40px; min-width:100%; width:max-content; max-width:60vw; max-height:60vh; overflow:auto; background:#fff; border:1px solid #E2E8F0; border-radius:12px; box-shadow:0 16px 40px rgba(15,23,42,.16); padding:6px; z-index:400; }
+        .top-co-menu.open { display:block; }
+        .top-co-menu button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:transparent; padding:9px 12px; border-radius:8px; font-family:Inter,sans-serif; font-size:13px; color:#0F172A; cursor:pointer; white-space:nowrap; }
+        .top-co-menu button:hover { background:#F1F5F9; }
+        .top-co-menu button.on { font-weight:700; color:#14532D; }
+        .top-co-menu button.on::before { content:'\2713\00a0'; color:#16A34A; }
+        .top-co-menu button:not(.on)::before { content:''; display:inline-block; width:16px; }
+
+        /* Switching overlay */
+        #switchOverlay { display:none; position:fixed; inset:0; z-index:9999; place-items:center; background:rgba(248,250,252,.92); backdrop-filter:blur(6px); font-family:Inter,sans-serif; font-weight:600; color:#14532D; font-size:15px; }
+
+        /* Main content */
+        #mainContent { padding-top:72px; padding-left:24px; padding-right:24px; padding-bottom:40px; max-width:1280px; margin:0 auto; }
+
+        /* Auth redirect overlay */
+        #authRedirect { display:none; position:fixed; inset:0; z-index:9999; background:#F8FAFC; align-items:center; justify-content:center; font-family:Inter,sans-serif; font-size:15px; color:#64748B; }
+    </style>
+</head>
+<body>
+
+<!-- Auth redirect overlay (shown while redirecting to portal) -->
+<div id="authRedirect" style="display:flex;">
+    <div style="text-align:center;">
+        <div style="width:40px;height:40px;border:3px solid #BBF7D0;border-top-color:#166534;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px;"></div>
+        Redirecting to portal…
+    </div>
+</div>
+<style>@keyframes spin{to{transform:rotate(360deg);}}</style>
+
+<!-- Switching company overlay -->
+<div id="switchOverlay"></div>
+
+<!-- Top header bar -->
+<div id="topHeaderBar" style="display:none;">
+    <div style="flex:1;display:flex;align-items:center;gap:10px;">
+        <!-- Back to portal -->
+        <button onclick="location.href='../'" title="Home"
+            style="display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;flex-shrink:0;"
+            onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Home
+        </button>
+        <!-- Company picker -->
+        <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+            <button type="button" class="top-co-btn" id="topCompanyBtn"></button>
+            <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+        </div>
+        <!-- Location picker -->
+        <div class="top-co-pick" id="topEstatePick" style="display:none;">
+            <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn"></button>
+            <div class="top-co-menu" id="topEstateMenu" role="listbox"></div>
+        </div>
+    </div>
+    <div style="flex:1;"></div>
+    <!-- Right: language + avatar -->
+    <div style="flex:1;display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+        <div style="display:flex;align-items:center;border-radius:8px;overflow:hidden;border:1px solid #D1FAE5;flex-shrink:0;">
+            <button id="topLangEN" onclick="setLang('en')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#2E7D32;color:#fff;">EN</button>
+            <button id="topLangMS" onclick="setLang('ms')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#F0FDF4;color:#2E7D32;">BM</button>
+        </div>
+        <div id="headerWho">
+            <div class="hw-me">
+                <b id="avatarName">—</b>
+                <small id="avatarEmail">—</small>
+            </div>
+            <div id="avatarCircle" class="hw-avatar">?</div>
+            <button class="hw-logout" onclick="logoutUser()" title="Log out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Main content -->
+<main id="mainContent" style="display:none;">
+    <!-- Carlos section -->
+    <section id="carlos">
+        <h2 class="text-3xl font-bold mb-2">&#128269; Carlos</h2>
+        <p class="text-sm text-indigo-700 mb-5">Track and manage Carlos cases by month and year.</p>
+
+        <div id="carlosTabBar" class="flex gap-1 border-b-2 border-indigo-200 mb-0">
+            <button id="carlosTabBtn_cases" onclick="switchCarlosTab('cases')"
+                class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-indigo-700 bg-indigo-700 text-white relative" style="margin-bottom:-2px;">Carlos Cases</button>
+        </div>
+
+        <div id="carlosPanel_cases" class="pt-4">
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <h3 class="text-base font-bold text-indigo-800 mb-1">Summary of Carlos Cases</h3>
+                <p class="text-xs text-indigo-600 mb-3">Record Total Opened and Closed Cases per month. Bring Forward and Pending Cases are calculated automatically.</p>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-indigo-100 text-indigo-800">
+                            <tr>
+                                <th class="px-3 py-2 text-center border border-indigo-200">Year</th>
+                                <th class="px-3 py-2 text-left border border-indigo-200">Metric</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Jan</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Feb</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Mar</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Apr</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">May</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Jun</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Jul</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Aug</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Sep</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Oct</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Nov</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Dec</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Total</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="carlosCasesSummaryBody">
+                            <tr><td colspan="16" class="text-center text-gray-400 py-6">Select an estate to load data.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="carlosAddYearInput" min="2010" max="2100" placeholder="Year e.g. 2024"
+                        class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-indigo-400">
+                    <button onclick="carlosAddYear()" class="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+/* ── Supabase (direct REST — no JS client) ──────────────────── */
+const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+const KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+const SESSION_KEY = 'opp_auth_session';
+const COMPANY_ID_KEY = 'port_company_id';
+const COMPANY_KEY    = 'port_company';
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+
+async function api(path, opt) {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
+    if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.hint || m; } catch(e) {} throw new Error(m); }
+    if (res.status === 204) return null;
+    var text = await res.text();
+    return text ? JSON.parse(text) : null;
+}
+
+/* ── Session ────────────────────────────────────────────────── */
+function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e) { return null; }
+}
+function saveSession(s) {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e) {}
+}
+
+/* ── Company / Estate init (mirrors Estate Info pattern) ────── */
+var session = loadSession();
+if (session && session.via !== 'intranet') session = null;
+
+var companies = (session && Array.isArray(session.companies))
+    ? session.companies.filter(function(c) { return c && c.id && c.name; })
+    : [];
+
+var _params = new URLSearchParams(location.search);
+
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) ||
+           companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+
+var _ctxEstate = (_params.get('gw_estate') || '').trim();
+var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+
+/* clean gw_ params from the URL immediately after reading them */
+(function cleanUrl() {
+    try {
+        var u = new URL(location.href);
+        ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(function(k) { u.searchParams.delete(k); });
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
+})();
+
+/* session.company_id is what the portal sets — prefer it over localStorage */
+if (!company && session) {
+    company = findCompany(session.company_id) || null;
+}
+if (!company) {
+    try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
+}
+if (!company && companies.length === 1) company = companies[0];
+
+/* ── Estates for the active company ────────────────────────── */
+var locs = [];
+function loadEstates() {
+    locs = [];
+    if (!company) return '';
+    if (session && session.company_estates && Array.isArray(session.company_estates[company.id]))
+        locs = session.company_estates[company.id].filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = _ctxEstate;
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+
+/* ── Active estate (global — used by Carlos functions) ─────── */
+var activeEstate = '';
+
+/* ── Module state ───────────────────────────────────────────── */
+var _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
+var _carlosExtraYears = [];
+var _carlosActiveTab  = 'cases';
+
+/* ── Toast ──────────────────────────────────────────────────── */
+function _showToast(msg, bg, ms) {
+    var t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;top:16px;right:16px;z-index:9999;background:' + bg + ';color:#fff;font-size:13px;font-weight:600;padding:10px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.3);max-width:360px;line-height:1.4;cursor:pointer;font-family:Inter,sans-serif;';
+    t.onclick = function() { t.remove(); };
+    document.body.appendChild(t);
+    if (ms > 0) setTimeout(function() { t.remove(); }, ms);
+    return t;
+}
+function showSyncSuccess(msg) { _showToast('✅ ' + msg, '#166534', 6000); }
+
+/* ── Language toggle (button styles only) ───────────────────── */
+var _currentLang = 'en';
+function setLang(lang) {
+    _currentLang = lang;
+    try { localStorage.setItem('opp_lang', lang); } catch(e) {}
+    var en = document.getElementById('topLangEN');
+    var ms = document.getElementById('topLangMS');
+    if (en) { en.style.background = lang === 'en' ? '#2E7D32' : '#F0FDF4'; en.style.color = lang === 'en' ? '#fff' : '#2E7D32'; }
+    if (ms) { ms.style.background = lang === 'ms' ? '#2E7D32' : '#F0FDF4'; ms.style.color = lang === 'ms' ? '#fff' : '#2E7D32'; }
+}
+
+/* ── Avatar ─────────────────────────────────────────────────── */
+function updateAvatarFromSession(sess) {
+    if (!sess) return;
+    var name  = sess.name  || '';
+    var email = sess.email || '';
+    var initials = name ? (name.trim().split(' ')[0][0] || '').toUpperCase() : (email[0] || '?').toUpperCase();
+    var circle = document.getElementById('avatarCircle');
+    var aname  = document.getElementById('avatarName');
+    var aemail = document.getElementById('avatarEmail');
+    if (circle) circle.textContent = initials;
+    if (aname)  aname.textContent  = name || email;
+    if (aemail) aemail.textContent = email.replace(/@psms\.app$/, '');
+}
+
+/* ── Company picker ─────────────────────────────────────────── */
+function populateTopCompanyPicker() {
+    var pick = document.getElementById('topCompanyPick');
+    var btn  = document.getElementById('topCompanyBtn');
+    var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companies.length || !company) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = company.name;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            return '<button type="button" data-co="' + c.id + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) {
+            var b = e.target.closest('[data-co]'); if (!b) return;
+            menu.classList.remove('open');
+            switchTopCompany(b.dataset.co);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+/* ── Location picker ────────────────────────────────────────── */
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick');
+    var btn  = document.getElementById('topEstateBtn');
+    var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    // Only show when the Intranet explicitly listed estates for this company
+    var show = !!(company && session && session.company_estates &&
+                  Array.isArray(session.company_estates[company.id]) &&
+                  session.company_estates[company.id].length > 0);
+    if (!show || !allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var est = b.dataset.es;
+            if (btn) btn.textContent = est;
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === est); });
+            try { if (company && est) localStorage.setItem('port_location:' + company.id, est); } catch(e) {}
+            setActiveEstate(est);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function setActiveEstate(est) {
+    activeEstate = est;
+    _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
+    _carlosExtraYears = [];
+    renderCarlosModule();
+}
+
+/* ── Switch company ─────────────────────────────────────────── */
+function switchTopCompany(id) {
+    if (!session) return;
+    var c = findCompany(id);
+    if (!c || (company && c.id === company.id)) return;
+
+    // Apply company to session — same logic as portal's applyCompany()
+    var acc = session.company_access && session.company_access[c.id];
+    if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+    var est = session.company_estates && session.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+    session.company_id = c.id; session.company_name = c.name;
+    saveSession(session);
+    try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(e) {}
+
+    var sw = document.getElementById('switchOverlay');
+    if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
+    setTimeout(function() { location.reload(); }, 350);
+}
+
+/* ── Logout ─────────────────────────────────────────────────── */
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+}
+
+/* ── Close menus when clicking outside ─────────────────────── */
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) {
+        var m = document.getElementById('topCompanyMenu');
+        if (m) m.classList.remove('open');
+    }
+    if (!e.target.closest('#topEstatePick')) {
+        var m = document.getElementById('topEstateMenu');
+        if (m) m.classList.remove('open');
+    }
+});
+
+/* ══════════════════════════════════════════════════════════════
+   CARLOS MODULE FUNCTIONS
+   ══════════════════════════════════════════════════════════════ */
+async function carlosLoadRows(est) {
+    var cid = company ? company.id : null;
+    var cacheKey = est + '::' + (cid || '');
+    if (_carlosCasesRows.key === cacheKey && _carlosCasesRows.loaded) return _carlosCasesRows.rows;
+    var q = 'port_carlos_cases?select=*&estate=eq.' + encodeURIComponent(est) + '&order=year.asc,month.asc';
+    if (cid) q += '&company_id=eq.' + encodeURIComponent(cid);
+    var rows = await api(q);
+    _carlosCasesRows = { key: cacheKey, estate: est, rows: rows || [], loaded: true };
+    return _carlosCasesRows.rows;
+}
+
+function renderCarlosModule() {
+    var estate = activeEstate;
+    if (_carlosCasesRows.estate !== estate) {
+        _carlosCasesRows  = { key: '', estate: '', rows: [], loaded: false };
+        _carlosExtraYears = [];
+    }
+    if (_carlosActiveTab === 'cases') renderCarlosCasesTab();
+}
+
+function switchCarlosTab(tab) {
+    _carlosActiveTab = tab;
+    var styles = {
+        cases: { on: 'border-indigo-700 bg-indigo-700 text-white', off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-indigo-50 hover:text-indigo-700' }
+    };
+    ['cases'].forEach(function(t) {
+        var btn   = document.getElementById('carlosTabBtn_' + t);
+        var panel = document.getElementById('carlosPanel_' + t);
+        if (btn) { btn.className = btn.className.replace(/border-\S+ bg-\S+ text-\S+/g, '').trim() + ' ' + (t === tab ? styles[t].on : styles[t].off); }
+        if (panel) panel.style.display = (t === tab) ? '' : 'none';
+    });
+    if (tab === 'cases') renderCarlosCasesTab();
+}
+
+function renderCarlosCasesTab() {
+    var estate = activeEstate;
+    var tbody = document.getElementById('carlosCasesSummaryBody');
+    if (!estate) {
+        if (tbody) tbody.innerHTML = '<tr><td colspan="16" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';
+        return;
+    }
+    carlosLoadRows(estate).then(function(rows) { _renderCarlosCasesSummary(rows); });
+}
+
+function _renderCarlosCasesSummary(rows) {
+    var tbody = document.getElementById('carlosCasesSummaryBody');
+    if (!tbody) return;
+    var curYear = new Date().getFullYear();
+    var years = [];
+    rows.forEach(function(r) { if (years.indexOf(r.year) === -1) years.push(r.year); });
+    if (years.indexOf(curYear) === -1) years.push(curYear);
+    _carlosExtraYears.forEach(function(y) { if (years.indexOf(y) === -1) years.push(y); });
+    years.sort(function(a, b) { return b - a; });
+
+    var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function getVal(yr, m, field) {
+        var r = rows.find(function(x) { return x.year === yr && x.month === m; });
+        return (r && r[field] != null) ? Number(r[field]) : 0;
+    }
+
+    var _bfCache = {};
+    function getBF(yr, m) {
+        var key = yr + '_' + m;
+        if (_bfCache[key] !== undefined) return _bfCache[key];
+        var result = 0;
+        if (m === 1) {
+            var janRow = rows.find(function(x) { return x.year === yr && x.month === 1; });
+            if (janRow && janRow.bring_forward != null) {
+                result = Math.max(0, Number(janRow.bring_forward));
+            } else {
+                var prevYrRows = rows.filter(function(x) { return x.year === yr - 1; });
+                if (prevYrRows.length > 0) {
+                    var prevBF = getBF(yr - 1, 1);
+                    for (var i = 1; i <= 12; i++) {
+                        prevBF = prevBF + getVal(yr - 1, i, 'opened_cases') - getVal(yr - 1, i, 'closed_cases');
+                    }
+                    result = Math.max(0, prevBF);
+                } else {
+                    result = 0;
+                }
+            }
+        } else {
+            var prevPending = getBF(yr, m - 1) + getVal(yr, m - 1, 'opened_cases') - getVal(yr, m - 1, 'closed_cases');
+            result = Math.max(0, prevPending);
+        }
+        _bfCache[key] = result;
+        return result;
+    }
+
+    var rowBg  = '#f5f3ff';
+    var hdrBg  = '#e0e7ff';
+    var pendBg = '#ede9fe';
+    var inputStyle = 'width:52px;text-align:center;border:1px solid #c7d2fe;border-radius:4px;padding:2px;font-size:12px;display:block;margin:0 auto;';
+
+    var html = '';
+    years.forEach(function(yr) {
+        var bf = [], opened = [], closed = [], pending = [];
+        for (var m = 1; m <= 12; m++) {
+            bf[m]      = getBF(yr, m);
+            opened[m]  = getVal(yr, m, 'opened_cases');
+            closed[m]  = getVal(yr, m, 'closed_cases');
+            pending[m] = Math.max(0, bf[m] + opened[m] - closed[m]);
+        }
+        var totalOpened  = opened.slice(1).reduce(function(a,b){return a+b;},0);
+        var totalClosed  = closed.slice(1).reduce(function(a,b){return a+b;},0);
+        var totalBF      = bf[1];
+        var totalPending = pending[12];
+
+        html += '<tr style="background:' + hdrBg + ';">';
+        html += '<td rowspan="4" style="text-align:center;font-weight:700;border:1px solid #c7d2fe;padding:4px 10px;vertical-align:middle;font-size:13px;">' + yr + '</td>';
+        html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:600;white-space:nowrap;font-size:12px;">Total Bring Forward</td>';
+        for (var bfm = 1; bfm <= 12; bfm++) {
+            if (bfm === 1) {
+                html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
+                html += '<input type="number" min="0" id="carlosBF_' + yr + '_1" value="' + bf[1] + '" style="width:52px;text-align:center;border:2px solid #4f46e5;border-radius:4px;padding:2px;font-size:12px;background:#fff;display:block;margin:0 auto;" oninput="carlosRecalcRow(' + yr + ')" title="Enter opening Bring Forward for January">';
+                html += '</td>';
+            } else {
+                html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 2px;font-size:12px;" id="carlosBF_' + yr + '_' + bfm + '">' + bf[bfm] + '</td>';
+            }
+        }
+        html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosBFTotal_' + yr + '">' + totalBF + '</td>';
+        html += '<td rowspan="4" style="text-align:center;border:1px solid #c7d2fe;padding:4px 6px;vertical-align:middle;">';
+        html += '<button onclick="carlosSaveYear(' + yr + ')" id="carlosSaveBtn_' + yr + '" class="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700 font-semibold">Save</button>';
+        html += '</td></tr>';
+
+        html += '<tr style="background:#fff;">';
+        html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:600;white-space:nowrap;font-size:12px;">Total Opened Cases</td>';
+        for (var m = 1; m <= 12; m++) {
+            html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
+            html += '<input type="number" min="0" id="carlosOpen_' + yr + '_' + m + '" value="' + opened[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
+            html += '</td>';
+        }
+        html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosOpenTotal_' + yr + '">' + totalOpened + '</td>';
+        html += '</tr>';
+
+        html += '<tr style="background:#fff;">';
+        html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:600;white-space:nowrap;font-size:12px;">Total Closed Cases</td>';
+        for (var m = 1; m <= 12; m++) {
+            html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
+            html += '<input type="number" min="0" id="carlosClose_' + yr + '_' + m + '" value="' + closed[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
+            html += '</td>';
+        }
+        html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosCloseTotal_' + yr + '">' + totalClosed + '</td>';
+        html += '</tr>';
+
+        html += '<tr style="background:' + pendBg + ';">';
+        html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:700;white-space:nowrap;font-size:12px;color:#5b21b6;">Total Pending Cases</td>';
+        for (var m = 1; m <= 12; m++) {
+            html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 2px;font-size:12px;font-weight:600;color:#5b21b6;" id="carlosPend_' + yr + '_' + m + '">' + pending[m] + '</td>';
+        }
+        html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:700;font-size:12px;color:#5b21b6;" id="carlosPendTotal_' + yr + '">' + totalPending + '</td>';
+        html += '</tr>';
+    });
+
+    tbody.innerHTML = html || '<tr><td colspan="16" class="text-center text-gray-400 py-6">No data yet. Add a year to begin.</td></tr>';
+}
+
+function carlosRecalcRow(yr) {
+    var rows = _carlosCasesRows.rows;
+    function getLive(y, m, type) {
+        var el = document.getElementById('carlos' + (type === 'open' ? 'Open' : 'Close') + '_' + y + '_' + m);
+        if (el) return Math.max(0, parseInt(el.value) || 0);
+        var r = rows.find(function(x) { return x.year === y && x.month === m; });
+        return (r && r[type === 'open' ? 'opened_cases' : 'closed_cases'] != null) ? Number(r[type === 'open' ? 'opened_cases' : 'closed_cases']) : 0;
+    }
+    var janBFEl = document.getElementById('carlosBF_' + yr + '_1');
+    var bf = janBFEl ? Math.max(0, parseInt(janBFEl.value) || 0) : 0;
+    var totalOpened = 0, totalClosed = 0;
+    for (var m = 1; m <= 12; m++) {
+        var open   = getLive(yr, m, 'open');
+        var close_ = getLive(yr, m, 'close');
+        var pend   = Math.max(0, bf + open - close_);
+        totalOpened += open;
+        totalClosed += close_;
+        if (m > 1) {
+            var bfEl = document.getElementById('carlosBF_' + yr + '_' + m);
+            if (bfEl) bfEl.textContent = bf;
+        }
+        var pendEl = document.getElementById('carlosPend_' + yr + '_' + m);
+        if (pendEl) pendEl.textContent = pend;
+        bf = pend;
+    }
+    var oTot  = document.getElementById('carlosOpenTotal_' + yr);
+    var cTot  = document.getElementById('carlosCloseTotal_' + yr);
+    var pTot  = document.getElementById('carlosPendTotal_' + yr);
+    var bfTot = document.getElementById('carlosBFTotal_' + yr);
+    if (oTot)  oTot.textContent  = totalOpened;
+    if (cTot)  cTot.textContent  = totalClosed;
+    if (pTot)  pTot.textContent  = bf;
+    if (bfTot) bfTot.textContent = janBFEl ? (parseInt(janBFEl.value) || 0) : 0;
+}
+
+function carlosAddYear() {
+    var input = document.getElementById('carlosAddYearInput');
+    var yr = parseInt(input ? input.value : '');
+    if (!yr || yr < 2000 || yr > 2100) { alert('Please enter a valid year (2000-2100).'); return; }
+    if (_carlosExtraYears.indexOf(yr) === -1) _carlosExtraYears.push(yr);
+    if (input) input.value = '';
+    _renderCarlosCasesSummary(_carlosCasesRows.rows);
+}
+
+async function carlosSaveYear(year) {
+    var est = activeEstate;
+    if (!est) { alert('Please select an estate first.'); return; }
+    if (!company) { alert('No company selected.'); return; }
+    var cid = company.id;
+    var btn = document.getElementById('carlosSaveBtn_' + year);
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+        var janBFEl = document.getElementById('carlosBF_' + year + '_1');
+        var janBF   = janBFEl ? (parseInt(janBFEl.value) || 0) : null;
+        var upserts = [];
+        for (var m = 1; m <= 12; m++) {
+            var openEl  = document.getElementById('carlosOpen_'  + year + '_' + m);
+            var closeEl = document.getElementById('carlosClose_' + year + '_' + m);
+            var opened  = openEl  ? (parseInt(openEl.value)  || 0) : 0;
+            var closed  = closeEl ? (parseInt(closeEl.value) || 0) : 0;
+            var row = { estate: est, company_id: cid, year: year, month: m,
+                        opened_cases: opened, closed_cases: closed,
+                        bring_forward: m === 1 ? janBF : null };
+            upserts.push(row);
+        }
+        await api('port_carlos_cases?on_conflict=estate,company_id,year,month', {
+            method: 'POST',
+            headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }),
+            body: JSON.stringify(upserts)
+        });
+        _carlosCasesRows = { key: '', estate: '', rows: [], loaded: false };
+        await carlosLoadRows(est);
+        _renderCarlosCasesSummary(_carlosCasesRows.rows);
+        if (btn) { btn.disabled = false; btn.textContent = '✓ Saved'; setTimeout(function() { if (btn) btn.textContent = 'Save'; }, 2000); }
+        showSyncSuccess('Carlos Cases for ' + year + ' saved.');
+    } catch(e) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+        alert('Error saving: ' + e.message);
+    }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   BOOT — read session and initialise header + module
+   ══════════════════════════════════════════════════════════════ */
+(function boot() {
+    if (!session) {
+        window.location.href = '../';
+        return;
+    }
+
+    // Show UI
+    document.getElementById('authRedirect').style.display = 'none';
+    document.getElementById('topHeaderBar').style.display = '';
+    document.getElementById('mainContent').style.display  = '';
+
+    // Restore language
+    var lang = localStorage.getItem('opp_lang') || 'en';
+    setLang(lang);
+
+    // Avatar
+    updateAvatarFromSession(session);
+
+    // Company picker (uses module-level `company`)
+    populateTopCompanyPicker();
+
+    // Location picker — loadEstates() derives `locs` and returns the best default
+    var def = loadEstates();
+    populateTopEstatePicker(locs, def);
+
+    // Set initial active estate and render
+    activeEstate = def;
+    renderCarlosModule();
+})();
+</script>
+</body>
+</html>

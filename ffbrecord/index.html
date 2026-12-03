@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#166534">
+    <title>FFB Production</title>
+    <link rel="icon" type="image/png" href="../public/palm-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config = { theme: { extend: { colors: { brand: '#2E7D32' } } } };</script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #F8FAFC; }
+        #topHeaderBar { display:flex; align-items:center; justify-content:space-between; padding:0 24px; height:56px; flex-shrink:0; background:linear-gradient(90deg,rgba(224,242,254,.85),rgba(240,253,244,.85)); backdrop-filter:blur(10px); border-bottom:1px solid rgba(226,232,240,.8); position:fixed; top:0; left:0; right:0; z-index:90; }
+        #headerWho { display:flex; align-items:center; gap:12px; }
+        #headerWho .hw-me { text-align:right; line-height:1.25; min-width:0; }
+        #headerWho .hw-me b { display:block; font-size:14px; font-weight:500; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #headerWho .hw-me small { display:block; font-size:12px; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #headerWho .hw-avatar { width:32px; height:32px; border-radius:50%; background:#E2E8F0; color:#0F172A; display:grid; place-items:center; font-size:14px; font-weight:600; flex-shrink:0; overflow:hidden; cursor:pointer; }
+        #headerWho .hw-logout { width:36px; height:36px; border-radius:10px; border:0; background:transparent; color:#64748B; display:grid; place-items:center; cursor:pointer; flex-shrink:0; }
+        #headerWho .hw-logout:hover { background:rgba(241,245,249,.9); color:#0F172A; }
+        #headerWho .hw-logout svg { width:20px; height:20px; }
+        .top-co-pick { position:relative; }
+        .top-co-btn { height:34px; padding:0 28px 0 12px; border:1px solid #CBD5E1; border-radius:10px; background:#fff; font-family:Inter,sans-serif; font-size:13px; font-weight:600; color:#0F172A; max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; position:relative; }
+        .top-es-btn { padding-left:28px; }
+        .top-es-btn::before { content:''; position:absolute; left:10px; top:10px; width:8px; height:8px; border:2px solid #64748B; border-radius:50% 50% 50% 0; transform:rotate(-45deg); }
+        .top-co-btn::after { content:''; position:absolute; right:10px; top:12px; width:7px; height:7px; border-right:2px solid #64748B; border-bottom:2px solid #64748B; transform:rotate(45deg); }
+        .top-co-menu { display:none; position:absolute; left:0; top:40px; min-width:100%; width:max-content; max-width:60vw; max-height:60vh; overflow:auto; background:#fff; border:1px solid #E2E8F0; border-radius:12px; box-shadow:0 16px 40px rgba(15,23,42,.16); padding:6px; z-index:400; }
+        .top-co-menu.open { display:block; }
+        .top-co-menu button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:transparent; padding:9px 12px; border-radius:8px; font-family:Inter,sans-serif; font-size:13px; color:#0F172A; cursor:pointer; white-space:nowrap; }
+        .top-co-menu button:hover { background:#F1F5F9; }
+        .top-co-menu button.on { font-weight:700; color:#14532D; }
+        .top-co-menu button.on::before { content:'\2713\00a0'; color:#16A34A; }
+        .top-co-menu button:not(.on)::before { content:''; display:inline-block; width:16px; }
+        #switchOverlay { display:none; position:fixed; inset:0; z-index:9999; place-items:center; background:rgba(248,250,252,.92); backdrop-filter:blur(6px); font-family:Inter,sans-serif; font-weight:600; color:#14532D; font-size:15px; }
+        #mainContent { padding-top:72px; padding-left:24px; padding-right:24px; padding-bottom:40px; max-width:1280px; margin:0 auto; }
+        #authRedirect { display:none; position:fixed; inset:0; z-index:9999; background:#F8FAFC; align-items:center; justify-content:center; font-family:Inter,sans-serif; font-size:15px; color:#64748B; }
+    </style>
+</head>
+<body>
+<div id="authRedirect" style="display:flex;">
+    <div style="text-align:center;">
+        <div style="width:40px;height:40px;border:3px solid #BBF7D0;border-top-color:#166534;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px;"></div>
+        Redirecting to portal…
+    </div>
+</div>
+<style>@keyframes spin{to{transform:rotate(360deg);}}</style>
+<div id="switchOverlay"></div>
+<div id="topHeaderBar" style="display:none;">
+    <div style="flex:1;display:flex;align-items:center;gap:10px;">
+        <button onclick="location.href='../'" title="Home"
+            style="display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;flex-shrink:0;"
+            onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Home
+        </button>
+        <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+            <button type="button" class="top-co-btn" id="topCompanyBtn"></button>
+            <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+        </div>
+        <div class="top-co-pick" id="topEstatePick" style="display:none;">
+            <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn"></button>
+            <div class="top-co-menu" id="topEstateMenu" role="listbox"></div>
+        </div>
+    </div>
+    <div style="flex:1;"></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+        <div style="display:flex;align-items:center;border-radius:8px;overflow:hidden;border:1px solid #D1FAE5;flex-shrink:0;">
+            <button id="topLangEN" onclick="setLang('en')" style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#2E7D32;color:#fff;">EN</button>
+            <button id="topLangMS" onclick="setLang('ms')" style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#F0FDF4;color:#2E7D32;">BM</button>
+        </div>
+        <div id="headerWho">
+            <div class="hw-me"><b id="avatarName">—</b><small id="avatarEmail">—</small></div>
+            <div id="avatarCircle" class="hw-avatar">?</div>
+            <button class="hw-logout" onclick="logoutUser()" title="Log out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+<main id="mainContent" style="display:none;">
+    <section id="ffbrecord">
+        <h2 class="text-3xl font-bold mb-2">🌴 FFB Production</h2>
+        <p class="text-sm text-green-700 mb-5">Record monthly FFB production, number of harvesters and FFB grading.</p>
+        <div id="ffbTabBar" class="flex gap-1 border-b-2 border-green-200 mb-0">
+            <button id="ffbTabBtn_harvest" onclick="switchFfbTab('harvest')" class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-green-700 bg-green-700 text-white relative" style="margin-bottom:-2px;">Harvesting Report</button>
+            <button id="ffbTabBtn_harvesters" onclick="switchFfbTab('harvesters')" class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 text-gray-600 hover:bg-blue-50 hover:text-blue-700 relative" style="margin-bottom:-2px;">No. of Harvesters</button>
+            <button id="ffbTabBtn_grading" onclick="switchFfbTab('grading')" class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 text-gray-600 hover:bg-amber-50 hover:text-amber-700 relative" style="margin-bottom:-2px;">FFB Grading</button>
+            <button id="ffbTabBtn_blockyield" onclick="switchFfbTab('blockyield')" class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 text-gray-600 hover:bg-teal-50 hover:text-teal-700 relative" style="margin-bottom:-2px;">Yield by Block</button>
+            <button id="ffbTabBtn_penalty" onclick="switchFfbTab('penalty')" class="px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 text-gray-600 hover:bg-rose-50 hover:text-rose-700 relative" style="margin-bottom:-2px;">FFB Penalty</button>
+        </div>
+        <div id="ffbPanel_harvest" class="pt-6">
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-base font-bold text-green-800">Summary Harvesting Report</h3>
+                    <button onclick="ffbOpenTargetPage()" class="flex items-center gap-1.5 text-sm font-semibold bg-orange-500 hover:bg-orange-600 text-white px-4 py-1.5 rounded-lg shadow-sm">🎯 FFB Target</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-green-100 text-green-800"><tr>
+                            <th class="px-3 py-2 text-center border border-green-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-green-200">Jan</th><th class="px-2 py-2 text-center border border-green-200">Feb</th><th class="px-2 py-2 text-center border border-green-200">Mar</th><th class="px-2 py-2 text-center border border-green-200">Apr</th><th class="px-2 py-2 text-center border border-green-200">May</th><th class="px-2 py-2 text-center border border-green-200">Jun</th><th class="px-2 py-2 text-center border border-green-200">Jul</th><th class="px-2 py-2 text-center border border-green-200">Aug</th><th class="px-2 py-2 text-center border border-green-200">Sep</th><th class="px-2 py-2 text-center border border-green-200">Oct</th><th class="px-2 py-2 text-center border border-green-200">Nov</th><th class="px-2 py-2 text-center border border-green-200">Dec</th>
+                            <th class="px-2 py-2 text-center border border-green-200">Total (MT)</th>
+                            <th class="px-2 py-2 text-center border border-green-200">Yield (MT/Ha/Year)</th>
+                            <th class="px-2 py-2 text-center border border-green-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbHarvestSummaryBody"></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_harvest" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-green-400">
+                    <button onclick="ffbAddYear('harvest')" class="text-xs bg-green-600 text-white px-3 py-1.5 rounded hover:bg-green-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+        <div id="ffbPanel_harvesters" class="pt-6" style="display:none;">
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-base font-bold text-blue-800">Summary No. of Harvesters</h3>
+                    <button onclick="ffbOpenHarvesterTargetPage()" class="flex items-center gap-1.5 text-sm font-semibold bg-blue-500 hover:bg-blue-600 text-white px-4 py-1.5 rounded-lg shadow-sm">🎯 Harvester Target</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-blue-100 text-blue-800"><tr>
+                            <th class="px-3 py-2 text-center border border-blue-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Jan</th><th class="px-2 py-2 text-center border border-blue-200">Feb</th><th class="px-2 py-2 text-center border border-blue-200">Mar</th><th class="px-2 py-2 text-center border border-blue-200">Apr</th><th class="px-2 py-2 text-center border border-blue-200">May</th><th class="px-2 py-2 text-center border border-blue-200">Jun</th><th class="px-2 py-2 text-center border border-blue-200">Jul</th><th class="px-2 py-2 text-center border border-blue-200">Aug</th><th class="px-2 py-2 text-center border border-blue-200">Sep</th><th class="px-2 py-2 text-center border border-blue-200">Oct</th><th class="px-2 py-2 text-center border border-blue-200">Nov</th><th class="px-2 py-2 text-center border border-blue-200">Dec</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Average</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbHarvestersSummaryBody"></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_harvesters" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-blue-400">
+                    <button onclick="ffbAddYear('harvesters')" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+        <div id="ffbPanel_harvesterTarget" class="pt-4" style="display:none;">
+            <div class="flex items-center gap-3 mb-4">
+                <button onclick="ffbCloseHarvesterTargetPage()" class="flex items-center gap-1 text-sm font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg border border-gray-300">← Back</button>
+                <h2 class="text-xl font-bold text-blue-700">🎯 Harvester Target</h2>
+            </div>
+            <p class="text-xs text-blue-700 mb-3">Enter Monthly Harvester Target (persons) per year.</p>
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <h3 class="text-base font-bold text-blue-800 mb-3">Monthly Harvester Target</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-blue-100 text-blue-800"><tr>
+                            <th class="px-3 py-2 text-center border border-blue-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Jan</th><th class="px-2 py-2 text-center border border-blue-200">Feb</th><th class="px-2 py-2 text-center border border-blue-200">Mar</th><th class="px-2 py-2 text-center border border-blue-200">Apr</th><th class="px-2 py-2 text-center border border-blue-200">May</th><th class="px-2 py-2 text-center border border-blue-200">Jun</th><th class="px-2 py-2 text-center border border-blue-200">Jul</th><th class="px-2 py-2 text-center border border-blue-200">Aug</th><th class="px-2 py-2 text-center border border-blue-200">Sep</th><th class="px-2 py-2 text-center border border-blue-200">Oct</th><th class="px-2 py-2 text-center border border-blue-200">Nov</th><th class="px-2 py-2 text-center border border-blue-200">Dec</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Average</th>
+                            <th class="px-2 py-2 text-center border border-blue-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbHarvesterTargetSummaryBody"></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_harvtgt" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-blue-400">
+                    <button onclick="ffbAddHarvesterTargetYear()" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+        <div id="ffbPanel_grading" class="pt-6" style="display:none;">
+            <p class="text-xs text-amber-700 mb-3">Enter Satisfactory (%) per month. Sat/Unsat MT is computed from the Harvesting Report FFB figures.</p>
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <h3 class="text-base font-bold text-amber-800 mb-3">Summary FFB Grading Record</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-amber-100 text-amber-800"><tr>
+                            <th class="px-3 py-2 text-center border border-amber-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Jan (%)</th><th class="px-2 py-2 text-center border border-amber-200">Feb (%)</th><th class="px-2 py-2 text-center border border-amber-200">Mar (%)</th><th class="px-2 py-2 text-center border border-amber-200">Apr (%)</th><th class="px-2 py-2 text-center border border-amber-200">May (%)</th><th class="px-2 py-2 text-center border border-amber-200">Jun (%)</th><th class="px-2 py-2 text-center border border-amber-200">Jul (%)</th><th class="px-2 py-2 text-center border border-amber-200">Aug (%)</th><th class="px-2 py-2 text-center border border-amber-200">Sep (%)</th><th class="px-2 py-2 text-center border border-amber-200">Oct (%)</th><th class="px-2 py-2 text-center border border-amber-200">Nov (%)</th><th class="px-2 py-2 text-center border border-amber-200">Dec (%)</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Period</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Sat (MT)</th><th class="px-2 py-2 text-center border border-amber-200">Sat (%)</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Unsat (MT)</th><th class="px-2 py-2 text-center border border-amber-200">Unsat (%)</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Total (MT)</th>
+                            <th class="px-2 py-2 text-center border border-amber-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbGradingSummaryBody"></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_grading" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-amber-400">
+                    <button onclick="ffbAddYear('grading')" class="text-xs bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+        <div id="ffbPanel_blockyield" class="pt-4" style="display:none;">
+            <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                    <button onclick="ffbBlockYieldPrevMonth()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">‹ Prev</button>
+                    <span id="ffbBlockYieldMonthLabel" class="font-bold text-teal-800 text-base min-w-[150px] text-center">-</span>
+                    <button onclick="ffbBlockYieldNextMonth()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">Next ›</button>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                    <button onclick="ffbOpenBlockYieldSummaryPage()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-lg font-semibold text-sm shadow">📊 Summary Yield by Block</button>
+                    <button onclick="ffbSaveBlockYieldMonth()" class="bg-teal-600 hover:bg-teal-700 text-white px-5 py-1.5 rounded-lg font-semibold text-sm shadow">💾 Save</button>
+                </div>
+            </div>
+            <div id="ffbBlockYieldTableContainer" class="overflow-auto bg-white rounded-xl shadow p-4 mb-4" style="max-height:65vh;">
+                <p class="text-gray-400 py-4 text-center text-sm">Select an estate to load data.</p>
+            </div>
+        </div>
+        <div id="ffbPanel_penalty" class="pt-4" style="display:none;">
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <h3 class="text-base font-bold text-rose-800 mb-1">FFB Penalty by Month</h3>
+                <p class="text-xs text-rose-600 mb-3">Record Total Downgraded FFB (Bunch) and Total Penalty (RM) per month.</p>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-rose-100 text-rose-800"><tr>
+                            <th class="px-3 py-2 text-center border border-rose-200">Year</th>
+                            <th class="px-3 py-2 text-left border border-rose-200">Metric</th>
+                            <th class="px-2 py-2 text-center border border-rose-200">Jan</th><th class="px-2 py-2 text-center border border-rose-200">Feb</th><th class="px-2 py-2 text-center border border-rose-200">Mar</th><th class="px-2 py-2 text-center border border-rose-200">Apr</th><th class="px-2 py-2 text-center border border-rose-200">May</th><th class="px-2 py-2 text-center border border-rose-200">Jun</th><th class="px-2 py-2 text-center border border-rose-200">Jul</th><th class="px-2 py-2 text-center border border-rose-200">Aug</th><th class="px-2 py-2 text-center border border-rose-200">Sep</th><th class="px-2 py-2 text-center border border-rose-200">Oct</th><th class="px-2 py-2 text-center border border-rose-200">Nov</th><th class="px-2 py-2 text-center border border-rose-200">Dec</th>
+                            <th class="px-2 py-2 text-center border border-rose-200">Total</th>
+                            <th class="px-2 py-2 text-center border border-rose-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbPenaltySummaryBody"><tr><td colspan="16" class="text-center text-gray-400 py-6">Select an estate to load data.</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_penalty" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-rose-400">
+                    <button onclick="ffbAddPenaltyYear()" class="text-xs bg-rose-600 text-white px-3 py-1.5 rounded hover:bg-rose-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+        <div id="ffbPanel_blockYieldSummary" class="pt-4" style="display:none;">
+            <div class="flex items-center gap-3 mb-4">
+                <button onclick="ffbCloseBlockYieldSummaryPage()" class="flex items-center gap-1 text-sm font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg">← Back</button>
+                <h2 class="text-xl font-bold text-blue-700">📊 Summary Yield by Block</h2>
+            </div>
+            <div id="ffbBlockYieldSummaryContainer" class="overflow-auto bg-white rounded-xl shadow p-4" style="max-height:72vh;">
+                <p class="text-gray-400 py-4 text-center text-sm">Loading...</p>
+            </div>
+        </div>
+        <div id="ffbPanel_target" class="pt-4" style="display:none;">
+            <div class="flex items-center gap-3 mb-4">
+                <button onclick="ffbCloseTargetPage()" class="flex items-center gap-1 text-sm font-semibold text-green-700 hover:text-green-900 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg">← Back</button>
+                <h2 class="text-xl font-bold text-orange-700">🎯 FFB Target</h2>
+            </div>
+            <p class="text-xs text-orange-700 mb-3">Enter Monthly FFB Target (MT) per year.</p>
+            <div class="bg-white p-4 rounded-xl shadow mb-6">
+                <h3 class="text-base font-bold text-orange-800 mb-3">Monthly FFB Target</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
+                        <thead class="bg-orange-100 text-orange-800"><tr>
+                            <th class="px-3 py-2 text-center border border-orange-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-orange-200">Jan</th><th class="px-2 py-2 text-center border border-orange-200">Feb</th><th class="px-2 py-2 text-center border border-orange-200">Mar</th><th class="px-2 py-2 text-center border border-orange-200">Apr</th><th class="px-2 py-2 text-center border border-orange-200">May</th><th class="px-2 py-2 text-center border border-orange-200">Jun</th><th class="px-2 py-2 text-center border border-orange-200">Jul</th><th class="px-2 py-2 text-center border border-orange-200">Aug</th><th class="px-2 py-2 text-center border border-orange-200">Sep</th><th class="px-2 py-2 text-center border border-orange-200">Oct</th><th class="px-2 py-2 text-center border border-orange-200">Nov</th><th class="px-2 py-2 text-center border border-orange-200">Dec</th>
+                            <th class="px-2 py-2 text-center border border-orange-200">Total (MT)</th>
+                            <th class="px-2 py-2 text-center border border-orange-200">Action</th>
+                        </tr></thead>
+                        <tbody id="ffbTargetSummaryBody"></tbody>
+                    </table>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                    <input type="number" id="ffbAddYearInput_target" min="2010" max="2100" placeholder="Year e.g. 2024" class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-orange-400">
+                    <button onclick="ffbAddYear('target')" class="text-xs bg-orange-600 text-white px-3 py-1.5 rounded hover:bg-orange-700 font-semibold">+ Add Year</button>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+<script>
+/* ── Supabase direct REST ── */
+const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+const KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+const SESSION_KEY = 'opp_auth_session';
+const COMPANY_ID_KEY = 'port_company_id';
+const COMPANY_KEY = 'port_company';
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+
+async function api(path, opt) {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
+    if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.hint || m; } catch(e) {} throw new Error(m); }
+    if (res.status === 204) return null;
+    var text = await res.text();
+    return text ? JSON.parse(text) : null;
+}
+
+/* ── Session ── */
+function loadSession() { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e) { return null; } }
+function saveSession(s) { try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e) {} }
+
+/* ── Company / Estate init ── */
+var session = loadSession();
+if (session && session.via !== 'intranet') session = null;
+var companies = (session && Array.isArray(session.companies))
+    ? session.companies.filter(function(c) { return c && c.id && c.name; }) : [];
+var _params = new URLSearchParams(location.search);
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) ||
+           companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+var _ctxEstate = (_params.get('gw_estate') || '').trim();
+var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+(function cleanUrl() {
+    try {
+        var u = new URL(location.href);
+        ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(function(k) { u.searchParams.delete(k); });
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
+})();
+if (!company && session) { company = findCompany(session.company_id) || null; }
+if (!company) { try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {} }
+if (!company && companies.length === 1) company = companies[0];
+
+var locs = [];
+function loadEstates() {
+    locs = [];
+    if (!company) return '';
+    if (session && session.company_estates && Array.isArray(session.company_estates[company.id]))
+        locs = session.company_estates[company.id].filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = _ctxEstate;
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+
+var activeEstate = '';
+
+/* ── FFB state ── */
+var MR_MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+var _ffbShortMo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var _ffbActiveTab = 'harvest';
+var _ffbAllRows = { estate: '', rows: [], loaded: false };
+var _ffbProdRows = { estate: '', rows: [], loaded: false };
+var _ffbBlockYieldYear = new Date().getFullYear();
+var _ffbBlockYieldMonth = new Date().getMonth() + 1;
+var _ffbBlocks = { estate: '', blocks: [], loaded: false };
+var _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
+var _ffbExtraYears = [];
+var _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
+var _ffbPenaltyExtraYears = [];
+
+/* ── Toast ── */
+function _showToast(msg, bg, ms) {
+    var t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;top:16px;right:16px;z-index:9999;background:' + bg + ';color:#fff;font-size:13px;font-weight:600;padding:10px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.3);max-width:360px;line-height:1.4;cursor:pointer;font-family:Inter,sans-serif;';
+    t.onclick = function() { t.remove(); };
+    document.body.appendChild(t);
+    if (ms > 0) setTimeout(function() { t.remove(); }, ms);
+}
+function showSyncSuccess(msg) { _showToast('✅ ' + msg, '#166534', 6000); }
+
+/* ── Language ── */
+var _currentLang = 'en';
+function setLang(lang) {
+    _currentLang = lang;
+    try { localStorage.setItem('opp_lang', lang); } catch(e) {}
+    var en = document.getElementById('topLangEN'); var ms = document.getElementById('topLangMS');
+    if (en) { en.style.background = lang === 'en' ? '#2E7D32' : '#F0FDF4'; en.style.color = lang === 'en' ? '#fff' : '#2E7D32'; }
+    if (ms) { ms.style.background = lang === 'ms' ? '#2E7D32' : '#F0FDF4'; ms.style.color = lang === 'ms' ? '#fff' : '#2E7D32'; }
+}
+
+/* ── Avatar ── */
+function updateAvatarFromSession(sess) {
+    if (!sess) return;
+    var name = sess.name || ''; var email = sess.email || '';
+    var initials = name ? (name.trim().split(' ')[0][0] || '').toUpperCase() : (email[0] || '?').toUpperCase();
+    var circle = document.getElementById('avatarCircle'); var aname = document.getElementById('avatarName'); var aemail = document.getElementById('avatarEmail');
+    if (circle) circle.textContent = initials;
+    if (aname) aname.textContent = name || email;
+    if (aemail) aemail.textContent = email.replace(/@psms\.app$/, '');
+}
+
+/* ── Company picker ── */
+function populateTopCompanyPicker() {
+    var pick = document.getElementById('topCompanyPick'); var btn = document.getElementById('topCompanyBtn'); var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companies.length || !company) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = company.name;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            return '<button type="button" data-co="' + c.id + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) { var b = e.target.closest('[data-co]'); if (!b) return; menu.classList.remove('open'); switchTopCompany(b.dataset.co); };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+/* ── Location picker ── */
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick'); var btn = document.getElementById('topEstateBtn'); var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    var show = !!(company && session && session.company_estates && Array.isArray(session.company_estates[company.id]) && session.company_estates[company.id].length > 0);
+    if (!show || !allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var est = b.dataset.es;
+            if (btn) btn.textContent = est;
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === est); });
+            try { if (company && est) localStorage.setItem('port_location:' + company.id, est); } catch(e) {}
+            setActiveEstate(est);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function setActiveEstate(est) {
+    activeEstate = est;
+    _ffbAllRows = { estate: '', rows: [], loaded: false };
+    _ffbProdRows = { estate: '', rows: [], loaded: false };
+    _ffbBlocks = { estate: '', blocks: [], loaded: false };
+    _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
+    _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
+    _ffbExtraYears = [];
+    _ffbPenaltyExtraYears = [];
+    renderFfbModule();
+}
+
+/* ── Switch company ── */
+function switchTopCompany(id) {
+    if (!session) return;
+    var c = findCompany(id);
+    if (!c || (company && c.id === company.id)) return;
+    var acc = session.company_access && session.company_access[c.id];
+    if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+    var est = session.company_estates && session.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+    session.company_id = c.id; session.company_name = c.name;
+    saveSession(session);
+    try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(e) {}
+    var sw = document.getElementById('switchOverlay');
+    if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
+    setTimeout(function() { location.reload(); }, 350);
+}
+
+/* ── Logout ── */
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+}
+
+/* ── Close menus ── */
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) { var m = document.getElementById('topCompanyMenu'); if (m) m.classList.remove('open'); }
+    if (!e.target.closest('#topEstatePick')) { var m = document.getElementById('topEstateMenu'); if (m) m.classList.remove('open'); }
+});
+/* ── FFB load functions ── */
+async function ffbLoadAllRows(estate) {
+    if (_ffbAllRows.estate === estate && _ffbAllRows.loaded) return _ffbAllRows.rows;
+    _ffbAllRows = { estate: estate, rows: [], loaded: false };
+    if (!estate) { _ffbAllRows.loaded = true; return []; }
+    var curYear = new Date().getFullYear();
+    try {
+        var rows = await api('port_ffb_production?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=gte.2015&year=lte.' + (curYear + 1) + '&order=year.asc,month.asc');
+        _ffbAllRows.rows = rows || [];
+    } catch(e) { console.warn('[FFB] load', e); }
+    _ffbAllRows.loaded = true;
+    return _ffbAllRows.rows;
+}
+
+async function ffbLoadProdRows(estate) {
+    if (_ffbProdRows.estate === estate && _ffbProdRows.loaded) return _ffbProdRows.rows;
+    _ffbProdRows = { estate: estate, rows: [], loaded: false };
+    if (!estate) { _ffbProdRows.loaded = true; return []; }
+    var curYear = new Date().getFullYear();
+    try {
+        var rows = await api('port_ffb_production?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=gte.2015&year=lte.' + (curYear + 1) + '&order=year.asc,month.asc');
+        _ffbProdRows.rows = rows || [];
+    } catch(e) {}
+    _ffbProdRows.loaded = true;
+    return _ffbProdRows.rows;
+}
+
+function _ffbUpdateCache(payload) {
+    if (!_ffbAllRows.loaded) return;
+    var idx = _ffbAllRows.rows.findIndex(function(r){return r.year===payload.year&&r.month===payload.month;});
+    if (idx >= 0) _ffbAllRows.rows[idx] = Object.assign({}, _ffbAllRows.rows[idx], payload);
+    else { _ffbAllRows.rows.push(payload); _ffbAllRows.rows.sort(function(a,b){return a.year!==b.year?a.year-b.year:a.month-b.month;}); }
+}
+function _ffbProdUpdateCache(payload) {
+    if (!_ffbProdRows.loaded) return;
+    var idx = _ffbProdRows.rows.findIndex(function(r){return r.year===payload.year&&r.month===payload.month;});
+    if (idx >= 0) _ffbProdRows.rows[idx] = Object.assign({}, _ffbProdRows.rows[idx], payload);
+    else { _ffbProdRows.rows.push(payload); _ffbProdRows.rows.sort(function(a,b){return a.year!==b.year?a.year-b.year:a.month-b.month;}); }
+}
+
+function ffbAddYear(tab) {
+    var inp = document.getElementById('ffbAddYearInput_' + tab);
+    if (!inp) return;
+    var yr = parseInt(inp.value, 10);
+    if (!yr || yr < 2010 || yr > 2100) { alert('Please enter a valid year (2010–2100).'); return; }
+    if (_ffbExtraYears.indexOf(yr) === -1) _ffbExtraYears.push(yr);
+    inp.value = '';
+    if (tab === 'harvest') renderFfbHarvestTab();
+    else if (tab === 'harvesters') renderFfbHarvestersTab();
+    else if (tab === 'grading') renderFfbGradingTab();
+    else if (tab === 'target') renderFfbTargetTab();
+}
+
+function switchFfbTab(tab) {
+    _ffbActiveTab = tab;
+    var tabBar = document.getElementById('ffbTabBar');
+    if (tabBar) tabBar.style.display = '';
+    var styles = {
+        harvest:    { on: 'border-green-700 bg-green-700 text-white',   off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-green-50 hover:text-green-700' },
+        harvesters: { on: 'border-blue-700 bg-blue-700 text-white',     off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-blue-50 hover:text-blue-700' },
+        grading:    { on: 'border-amber-700 bg-amber-700 text-white',   off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-amber-50 hover:text-amber-700' },
+        blockyield: { on: 'border-teal-700 bg-teal-700 text-white',     off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-teal-50 hover:text-teal-700' },
+        penalty:    { on: 'border-rose-700 bg-rose-700 text-white',     off: 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-rose-50 hover:text-rose-700' }
+    };
+    var targetPanel = document.getElementById('ffbPanel_target'); if (targetPanel) targetPanel.style.display = 'none';
+    var harvTgtPanel = document.getElementById('ffbPanel_harvesterTarget'); if (harvTgtPanel) harvTgtPanel.style.display = 'none';
+    var bysSumPanel = document.getElementById('ffbPanel_blockYieldSummary'); if (bysSumPanel) bysSumPanel.style.display = 'none';
+    ['harvest','harvesters','grading','blockyield','penalty'].forEach(function(t) {
+        var btn = document.getElementById('ffbTabBtn_' + t); var panel = document.getElementById('ffbPanel_' + t); var on = (t === tab);
+        if (btn) btn.className = 'px-5 py-2.5 text-sm font-semibold rounded-t-lg border border-b-0 relative ' + (on ? styles[t].on : styles[t].off);
+        if (panel) panel.style.display = on ? '' : 'none';
+    });
+    if (!activeEstate) return;
+    if (tab === 'harvest') renderFfbHarvestTab();
+    if (tab === 'harvesters') renderFfbHarvestersTab();
+    if (tab === 'grading') renderFfbGradingTab();
+    if (tab === 'blockyield') renderFfbBlockYieldTab();
+    if (tab === 'penalty') renderFfbPenaltyTab();
+}
+
+function ffbOpenTargetPage() {
+    ['harvest','harvesters','grading','blockyield','penalty'].forEach(function(t) { var p = document.getElementById('ffbPanel_' + t); if (p) p.style.display = 'none'; });
+    var tabBar = document.getElementById('ffbTabBar'); if (tabBar) tabBar.style.display = 'none';
+    var targetPanel = document.getElementById('ffbPanel_target'); if (targetPanel) targetPanel.style.display = '';
+    renderFfbTargetTab();
+}
+function ffbCloseTargetPage() {
+    var targetPanel = document.getElementById('ffbPanel_target'); if (targetPanel) targetPanel.style.display = 'none';
+    switchFfbTab(_ffbActiveTab || 'harvest');
+}
+
+function renderFfbModule() {
+    var estate = activeEstate;
+    if (_ffbAllRows.estate !== estate) _ffbAllRows = { estate: '', rows: [], loaded: false };
+    if (_ffbProdRows.estate !== estate) _ffbProdRows = { estate: '', rows: [], loaded: false };
+    if (_ffbBlocks.estate !== estate) _ffbBlocks = { estate: '', blocks: [], loaded: false };
+    if (_ffbBlockYieldData.estate !== estate) _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
+    if (_ffbPenaltyRows.estate !== estate) _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
+    if (_ffbActiveTab === 'harvest') renderFfbHarvestTab();
+    else if (_ffbActiveTab === 'harvesters') renderFfbHarvestersTab();
+    else if (_ffbActiveTab === 'grading') renderFfbGradingTab();
+    else if (_ffbActiveTab === 'blockyield') renderFfbBlockYieldTab();
+    else if (_ffbActiveTab === 'penalty') renderFfbPenaltyTab();
+}
+
+/* ── Harvesting Report ── */
+function renderFfbHarvestTab() {
+    var estate = activeEstate; var tbody = document.getElementById('ffbHarvestSummaryBody');
+    if (!estate) { if (tbody) tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>'; return; }
+    Promise.all([ffbLoadAllRows(estate), ffbLoadBlocks(estate)]).then(function(res) {
+        var totalHa = res[1].reduce(function(s,b){ return s + (parseFloat(b.hectares)||0); }, 0);
+        _renderFfbHarvestSummary(res[0], totalHa);
+    });
+}
+function _renderFfbHarvestSummary(allRows, totalHa) {
+    var tbody = document.getElementById('ffbHarvestSummaryBody');
+    if (!tbody) return;
+    if (totalHa == null) totalHa = 0;
+    var curYear = new Date().getFullYear();
+    var years = [];
+    allRows.forEach(function(r){if(r.ffb_mt!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
+    if (years.indexOf(curYear)===-1) years.push(curYear);
+    _ffbExtraYears.forEach(function(y){if(years.indexOf(y)===-1)years.push(y);});
+    years.sort(function(a,b){return b-a;});
+    var html = '';
+    years.forEach(function(yr) {
+        var yRows = allRows.filter(function(r){return r.year===yr;});
+        var cells='', total=0, count=0;
+        for (var m=1;m<=12;m++) {
+            var r=yRows.find(function(x){return x.month===m;})||{};
+            var v=r.ffb_mt!=null?parseFloat(r.ffb_mt):'';
+            if (v!==''){total+=v;count++;}
+            cells+='<td class="px-1 py-0.5 border border-gray-200" style="min-width:58px;">'+
+                '<input type="number" step="0.01" min="0" value="'+(v!==''?v:'')+'" placeholder="—" id="ffbMtIn_'+yr+'_'+m+'"'+
+                ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-green-400 rounded px-1 py-0.5"></td>';
+        }
+        var totalStr=count?total.toFixed(2):'—';
+        var yieldStr=(count&&totalHa>0)?(total/totalHa).toFixed(2):'—';
+        html+='<tr class="hover:bg-green-50">'+
+            '<td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-green-50">'+yr+'</td>'+cells+
+            '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-green-50">'+totalStr+'</td>'+
+            '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-green-50">'+yieldStr+'</td>'+
+            '<td class="px-2 py-1 text-center border border-gray-200"><button id="ffbSaveHarvestBtn_'+yr+'" onclick="ffbSaveHarvestYear('+yr+')" class="text-xs bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 font-semibold">Save</button></td></tr>';
+    });
+    tbody.innerHTML = html;
+}
+async function ffbSaveHarvestYear(year) {
+    var estate = activeEstate; if (!estate) return;
+    var _coId = company ? company.id : null;
+    var btn=document.getElementById('ffbSaveHarvestBtn_'+year);
+    if (btn){btn.disabled=true;btn.textContent='Saving…';}
+    var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;});
+    var toUpsert=[];
+    for (var m=1;m<=12;m++){
+        var el=document.getElementById('ffbMtIn_'+year+'_'+m); if (!el) continue;
+        var val=el.value!==''?parseFloat(el.value):null;
+        var existing=yRows.find(function(r){return r.month===m;});
+        if (val!==null||(existing&&existing.ffb_mt!=null))
+            toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,ffb_mt:val});
+    }
+    try {
+        if (toUpsert.length>0){
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            toUpsert.forEach(function(p){_ffbUpdateCache(p);});
+        }
+        if (btn){btn.disabled=false;btn.textContent='✓ Saved';setTimeout(function(){if(btn)btn.textContent='Save';},2000);}
+        renderFfbHarvestTab();
+    } catch(e){if (btn){btn.disabled=false;btn.textContent='Save';}alert('Error saving: '+e.message);}
+}
+/* ── No. of Harvesters ── */
+function renderFfbHarvestersTab() {
+    var estate=activeEstate; var tbody=document.getElementById('ffbHarvestersSummaryBody');
+    if (!estate){if(tbody)tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';return;}
+    ffbLoadAllRows(estate).then(function(allRows){ _renderFfbHarvestersSummary(allRows); });
+}
+function _renderFfbHarvestersSummary(allRows) {
+    var tbody=document.getElementById('ffbHarvestersSummaryBody'); if (!tbody) return;
+    var curYear=new Date().getFullYear(); var years=[];
+    allRows.forEach(function(r){if(r.harvesters!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
+    if (years.indexOf(curYear)===-1) years.push(curYear);
+    _ffbExtraYears.forEach(function(y){if(years.indexOf(y)===-1)years.push(y);});
+    years.sort(function(a,b){return b-a;});
+    var html='';
+    years.forEach(function(yr){
+        var yRows=allRows.filter(function(r){return r.year===yr;}); var cells='',total=0,count=0;
+        for (var m=1;m<=12;m++){
+            var r=yRows.find(function(x){return x.month===m;})||{};
+            var v=r.harvesters!=null?parseInt(r.harvesters,10):'';
+            if (v!==''){total+=v;count++;}
+            cells+='<td class="px-1 py-0.5 border border-gray-200" style="min-width:52px;">'+
+                '<input type="number" step="1" min="0" value="'+(v!==''?v:'')+'" placeholder="—" id="ffbHarvIn_'+yr+'_'+m+'"'+
+                ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-blue-400 rounded px-1 py-0.5"></td>';
+        }
+        html+='<tr class="hover:bg-blue-50"><td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-blue-50">'+yr+'</td>'+cells+
+            '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-blue-50">'+(count?(total/count).toFixed(1):'—')+'</td>'+
+            '<td class="px-2 py-1 text-center border border-gray-200"><button id="ffbSaveHarvestersBtn_'+yr+'" onclick="ffbSaveHarvestersYear('+yr+')" class="text-xs bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 font-semibold">Save</button></td></tr>';
+    });
+    tbody.innerHTML=html;
+}
+async function ffbSaveHarvestersYear(year) {
+    var estate=activeEstate; if (!estate) return;
+    var _coId=company?company.id:null;
+    var btn=document.getElementById('ffbSaveHarvestersBtn_'+year);
+    if (btn){btn.disabled=true;btn.textContent='Saving…';}
+    var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;}); var toUpsert=[];
+    for (var m=1;m<=12;m++){
+        var el=document.getElementById('ffbHarvIn_'+year+'_'+m); if (!el) continue;
+        var val=el.value!==''?parseInt(el.value,10):null;
+        var existing=yRows.find(function(r){return r.month===m;});
+        if (val!==null||(existing&&existing.harvesters!=null))
+            toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,harvesters:val});
+    }
+    try {
+        if (toUpsert.length>0){
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            toUpsert.forEach(function(p){_ffbUpdateCache(p);});
+        }
+        if (btn){btn.disabled=false;btn.textContent='✓ Saved';setTimeout(function(){if(btn)btn.textContent='Save';},2000);}
+        renderFfbHarvestersTab();
+    } catch(e){if (btn){btn.disabled=false;btn.textContent='Save';}alert('Error saving: '+e.message);}
+}
+
+function ffbOpenHarvesterTargetPage() {
+    ['harvest','harvesters','grading','blockyield'].forEach(function(t){ var p=document.getElementById('ffbPanel_'+t); if(p)p.style.display='none'; });
+    var tabBar=document.getElementById('ffbTabBar'); if(tabBar)tabBar.style.display='none';
+    var panel=document.getElementById('ffbPanel_harvesterTarget'); if(panel)panel.style.display='';
+    var tbody=document.getElementById('ffbHarvesterTargetSummaryBody');
+    if(!activeEstate){if(tbody)tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';return;}
+    ffbLoadProdRows(activeEstate).then(function(prodRows){_renderFfbHarvesterTargetSummary(prodRows);});
+}
+function ffbCloseHarvesterTargetPage() {
+    var panel=document.getElementById('ffbPanel_harvesterTarget'); if(panel)panel.style.display='none';
+    switchFfbTab(_ffbActiveTab||'harvesters');
+}
+function _renderFfbHarvesterTargetSummary(prodRows) {
+    var tbody=document.getElementById('ffbHarvesterTargetSummaryBody'); if(!tbody)return;
+    var years=[]; prodRows.forEach(function(r){if(years.indexOf(r.year)===-1)years.push(r.year);});
+    years.sort(function(a,b){return b-a;});
+    if(!years.length){tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6 text-sm">No years yet. Add a year below.</td></tr>';return;}
+    var html='';
+    years.forEach(function(yr){
+        var yRows=prodRows.filter(function(r){return r.year===yr;}); var cells='',total=0,count=0;
+        for(var m=1;m<=12;m++){
+            var row=yRows.find(function(r){return r.month===m;})||{};
+            var val=row.harvester_target!=null?row.harvester_target:'';
+            if(val!==''){total+=parseInt(val,10);count++;}
+            cells+='<td class="px-1 py-0.5 border border-gray-200" style="min-width:52px;">'+
+                '<input type="number" step="1" min="0" value="'+(val!==''?val:'')+'" placeholder="—" id="ffbHarvTgt_'+yr+'_'+m+'"'+
+                ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-blue-400 rounded px-1 py-0.5"></td>';
+        }
+        html+='<tr class="hover:bg-blue-50"><td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-blue-50">'+yr+'</td>'+cells+
+            '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-blue-50">'+(count?(total/count).toFixed(1):'—')+'</td>'+
+            '<td class="px-2 py-1 text-center border border-gray-200"><button onclick="ffbSaveHarvesterTargetYear('+yr+')" class="text-xs bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 font-semibold">Save</button></td></tr>';
+    });
+    tbody.innerHTML=html;
+}
+async function ffbSaveHarvesterTargetYear(year) {
+    var estate=activeEstate; if(!estate)return;
+    var _coId=company?company.id:null;
+    var yRows=_ffbProdRows.rows.filter(function(r){return r.year===year;}); var toUpsert=[];
+    for(var m=1;m<=12;m++){
+        var el=document.getElementById('ffbHarvTgt_'+year+'_'+m); if(!el)continue;
+        var val=el.value!==''?parseInt(el.value,10):null;
+        var existing=yRows.find(function(r){return r.month===m;});
+        if(val!==null||(existing&&existing.harvester_target!=null))
+            toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,harvester_target:val});
+    }
+    try{
+        if(toUpsert.length>0){
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            toUpsert.forEach(function(p){_ffbProdUpdateCache(p);});
+        }
+        _ffbProdRows = { estate: '', rows: [], loaded: false };
+        ffbLoadProdRows(estate).then(function(prodRows){ _renderFfbHarvesterTargetSummary(prodRows); showSyncSuccess('Harvester Target for '+year+' saved.'); });
+    }catch(e){alert('Error saving '+year+': '+e.message);}
+}
+function ffbAddHarvesterTargetYear() {
+    var input=document.getElementById('ffbAddYearInput_harvtgt');
+    var yr=parseInt(input&&input.value,10);
+    if(!yr||yr<2000||yr>2100){alert('Enter a valid year (2000-2100).');return;}
+    input.value='';
+    ffbLoadProdRows(activeEstate).then(function(prodRows){
+        var exists=prodRows.some(function(r){return r.year===yr;});
+        if(!exists){_ffbProdRows.rows.push({estate:activeEstate,year:yr,month:1});_ffbProdRows.rows.sort(function(a,b){return a.year!==b.year?a.year-b.year:a.month-b.month;});}
+        _renderFfbHarvesterTargetSummary(_ffbProdRows.rows);
+    });
+}
+/* ── FFB Grading ── */
+function renderFfbGradingTab() {
+    var estate=activeEstate; var tbody=document.getElementById('ffbGradingSummaryBody');
+    if (!estate){if(tbody)tbody.innerHTML='<tr><td colspan="19" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';return;}
+    ffbLoadAllRows(estate).then(function(allRows){ _renderFfbGradingSummary(allRows); });
+}
+function _renderFfbGradingSummary(allRows) {
+    var tbody=document.getElementById('ffbGradingSummaryBody'); if (!tbody) return;
+    var curYear=new Date().getFullYear(); var years=[];
+    allRows.forEach(function(r){if(r.grading_pct!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
+    if (years.indexOf(curYear)===-1) years.push(curYear);
+    _ffbExtraYears.forEach(function(y){if(years.indexOf(y)===-1)years.push(y);});
+    years.sort(function(a,b){return b-a;});
+    var html='';
+    years.forEach(function(yr){
+        var yRows=allRows.filter(function(r){return r.year===yr;});
+        var cells='',totalFfb=0,totalSat=0,firstM=null,lastM=null;
+        for (var m=1;m<=12;m++){
+            var r=yRows.find(function(x){return x.month===m;})||{};
+            var grad=r.grading_pct!=null?parseFloat(r.grading_pct):'';
+            var ffb=r.ffb_mt!=null?parseFloat(r.ffb_mt):null;
+            if (grad!==''&&ffb!=null){ totalFfb+=ffb; totalSat+=ffb*grad/100; if(firstM===null||m<firstM)firstM=m; if(lastM===null||m>lastM)lastM=m; }
+            cells+='<td class="px-1 py-0.5 border border-gray-200" style="min-width:52px;">'+
+                '<input type="number" step="0.01" min="0" max="100" value="'+(grad!==''?grad:'')+'" placeholder="—" id="ffbGradIn_'+yr+'_'+m+'"'+
+                ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-amber-400 rounded px-1 py-0.5"></td>';
+        }
+        var totalUnsat=totalFfb-totalSat;
+        var satPct=totalFfb>0?(totalSat/totalFfb*100).toFixed(2)+'%':'—';
+        var unsatPct=totalFfb>0?(totalUnsat/totalFfb*100).toFixed(2)+'%':'—';
+        var period=(firstM!==null&&lastM!==null)?_ffbShortMo[firstM-1]+' - '+_ffbShortMo[lastM-1]:'—';
+        html+='<tr class="hover:bg-amber-50">'+
+            '<td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-amber-50">'+yr+'</td>'+cells+
+            '<td class="px-2 py-1.5 text-center border border-gray-200 text-gray-600">'+period+'</td>'+
+            '<td class="px-2 py-1.5 text-center border border-gray-200">'+(totalSat?totalSat.toFixed(2):'—')+'</td>'+
+            '<td class="px-2 py-1.5 text-center border border-gray-200">'+satPct+'</td>'+
+            '<td class="px-2 py-1.5 text-center border border-gray-200">'+(totalUnsat?totalUnsat.toFixed(2):'—')+'</td>'+
+            '<td class="px-2 py-1.5 text-center border border-gray-200">'+unsatPct+'</td>'+
+            '<td class="px-2 py-1.5 font-semibold text-center border border-gray-200 bg-amber-50">'+(totalFfb?totalFfb.toFixed(2):'—')+'</td>'+
+            '<td class="px-2 py-1 text-center border border-gray-200"><button id="ffbSaveGradingBtn_'+yr+'" onclick="ffbSaveGradingYear('+yr+')" class="text-xs bg-amber-600 text-white px-3 py-1 rounded hover:bg-amber-700 font-semibold">Save</button></td></tr>';
+    });
+    tbody.innerHTML=html||'<tr><td colspan="20" class="text-center text-gray-400 py-4">No data yet.</td></tr>';
+}
+async function ffbSaveGradingYear(year) {
+    var estate=activeEstate; if (!estate) return;
+    var _coId=company?company.id:null;
+    var btn=document.getElementById('ffbSaveGradingBtn_'+year);
+    if (btn){btn.disabled=true;btn.textContent='Saving…';}
+    var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;}); var toUpsert=[];
+    for (var m=1;m<=12;m++){
+        var el=document.getElementById('ffbGradIn_'+year+'_'+m); if (!el) continue;
+        var val=el.value!==''?parseFloat(el.value):null;
+        var existing=yRows.find(function(r){return r.month===m;});
+        if (val!==null||(existing&&existing.grading_pct!=null))
+            toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,grading_pct:val});
+    }
+    try {
+        if (toUpsert.length>0){
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            toUpsert.forEach(function(p){_ffbUpdateCache(p);});
+        }
+        if (btn){btn.disabled=false;btn.textContent='✓ Saved';setTimeout(function(){if(btn)btn.textContent='Save';},2000);}
+        renderFfbGradingTab();
+    } catch(e){if (btn){btn.disabled=false;btn.textContent='Save';}alert('Error saving: '+e.message);}
+}
+
+/* ── FFB Target ── */
+function renderFfbTargetTab() {
+    var estate=activeEstate; var tbody=document.getElementById('ffbTargetSummaryBody');
+    if (!estate){if(tbody)tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';return;}
+    ffbLoadAllRows(estate).then(function(allRows){ _renderFfbTargetSummary(allRows); });
+}
+function _renderFfbTargetSummary(allRows) {
+    var tbody=document.getElementById('ffbTargetSummaryBody'); if (!tbody) return;
+    var curYear=new Date().getFullYear(); var years=[];
+    allRows.forEach(function(r){if(r.ffb_target!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
+    if (years.indexOf(curYear)===-1) years.push(curYear);
+    _ffbExtraYears.forEach(function(y){if(years.indexOf(y)===-1)years.push(y);});
+    years.sort(function(a,b){return b-a;});
+    var html='';
+    years.forEach(function(yr){
+        var yRows=allRows.filter(function(r){return r.year===yr;}); var cells='',total=0,count=0;
+        for (var m=1;m<=12;m++){
+            var r=yRows.find(function(x){return x.month===m;})||{};
+            var v=r.ffb_target!=null?parseFloat(r.ffb_target):'';
+            if (v!==''){total+=v;count++;}
+            cells+='<td class="px-1 py-0.5 border border-orange-200" style="min-width:58px;">'+
+                '<input type="number" step="0.01" min="0" value="'+(v!==''?v:'')+'" placeholder="—" id="ffbTargetIn_'+yr+'_'+m+'"'+
+                ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-orange-400 rounded px-1 py-0.5"></td>';
+        }
+        html+='<tr class="hover:bg-orange-50">'+
+            '<td class="px-3 py-1.5 font-bold text-center border border-orange-200 bg-orange-50">'+yr+'</td>'+cells+
+            '<td class="px-3 py-1.5 font-semibold text-center border border-orange-200 bg-orange-50">'+(count?total.toFixed(2):'—')+'</td>'+
+            '<td class="px-2 py-1 text-center border border-orange-200"><button id="ffbSaveTargetBtn_'+yr+'" onclick="ffbSaveTargetYear('+yr+')" class="text-xs bg-orange-600 text-white px-3 py-1 rounded hover:bg-orange-700 font-semibold">Save</button></td></tr>';
+    });
+    tbody.innerHTML=html;
+}
+async function ffbSaveTargetYear(year) {
+    var estate=activeEstate; if (!estate) return;
+    var _coId=company?company.id:null;
+    var btn=document.getElementById('ffbSaveTargetBtn_'+year);
+    if (btn){btn.disabled=true;btn.textContent='Saving…';}
+    var yRows=_ffbAllRows.rows.filter(function(r){return r.year===year;}); var toUpsert=[];
+    for (var m=1;m<=12;m++){
+        var el=document.getElementById('ffbTargetIn_'+year+'_'+m); if (!el) continue;
+        var val=el.value!==''?parseFloat(el.value):null;
+        var existing=yRows.find(function(r){return r.month===m;});
+        if (val!==null||(existing&&existing.ffb_target!=null))
+            toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,ffb_target:val});
+    }
+    try {
+        if (toUpsert.length>0){
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            toUpsert.forEach(function(p){_ffbUpdateCache(p);});
+        }
+        if (btn){btn.disabled=false;btn.textContent='✓ Saved';setTimeout(function(){if(btn)btn.textContent='Save';},2000);}
+        renderFfbTargetTab();
+    } catch(e){if (btn){btn.disabled=false;btn.textContent='Save';}alert('Error saving: '+e.message);}
+}
+/* ── Yield by Block ── */
+function _ffbEscHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function _estateBlockLabel(r) {
+    var parts = [];
+    if (r.division) parts.push('Division ' + r.division);
+    if (r.phase)    parts.push('Phase ' + r.phase);
+    parts.push('Block ' + r.block);
+    return parts.join(' / ');
+}
+
+async function ffbLoadBlocks(estate) {
+    if (_ffbBlocks.estate === estate && _ffbBlocks.loaded) return _ffbBlocks.blocks;
+    _ffbBlocks = { estate: estate, blocks: [], loaded: false, error: null };
+    if (!estate) { _ffbBlocks.loaded = true; return []; }
+    try {
+        var rows = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&estate=eq.' + encodeURIComponent(estate) + '&order=division.asc,phase.asc,block.asc');
+        _ffbBlocks.blocks = (rows || []).map(function(r) { return { block_name: _estateBlockLabel(r), hectares: r.area_ha, palm_count: r.palm_count }; });
+    } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
+    _ffbBlocks.loaded = true;
+    return _ffbBlocks.blocks;
+}
+
+async function ffbLoadBlockYieldData(estate, year, month) {
+    if (_ffbBlockYieldData.estate===estate && _ffbBlockYieldData.year===year && _ffbBlockYieldData.month===month && _ffbBlockYieldData.loaded) return _ffbBlockYieldData.rows;
+    _ffbBlockYieldData = { estate: estate, year: year, month: month, rows: [], loaded: false };
+    if (!estate) { _ffbBlockYieldData.loaded = true; return []; }
+    try {
+        var rows = await api('port_ffb_block_yield?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=eq.' + year + '&month=eq.' + month);
+        _ffbBlockYieldData.rows = rows || [];
+    } catch(e) { console.error('ffbLoadBlockYieldData error:', e); }
+    _ffbBlockYieldData.loaded = true;
+    return _ffbBlockYieldData.rows;
+}
+
+function renderFfbBlockYieldTab() {
+    var estate = activeEstate;
+    var container = document.getElementById('ffbBlockYieldTableContainer');
+    var label = document.getElementById('ffbBlockYieldMonthLabel');
+    var mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    if (label) label.textContent = mn[_ffbBlockYieldMonth - 1] + ' ' + _ffbBlockYieldYear;
+    if (!container) return;
+    if (!estate) { container.innerHTML = '<p class="text-gray-400 py-6 text-center">Please select an estate.</p>'; return; }
+    container.innerHTML = '<p class="text-gray-400 py-4 text-center text-sm">Loading...</p>';
+    Promise.all([ffbLoadBlocks(estate), ffbLoadBlockYieldData(estate, _ffbBlockYieldYear, _ffbBlockYieldMonth)]).then(function(results) {
+        _renderFfbBlockYieldTable(results[0], results[1], _ffbBlockYieldYear, _ffbBlockYieldMonth);
+    });
+}
+
+function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
+    var container = document.getElementById('ffbBlockYieldTableContainer'); if (!container) return;
+    if (!blocks || !blocks.length) {
+        var errMsg = (_ffbBlocks && _ffbBlocks.error) ? '<br><span class="text-red-400 text-xs">' + _ffbEscHtml(_ffbBlocks.error) + '</span>' : '';
+        var estateLabel = (_ffbBlocks && _ffbBlocks.estate) ? ' &ldquo;' + _ffbEscHtml(_ffbBlocks.estate) + '&rdquo;' : '';
+        container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No locations found for estate' + estateLabel + '. Add blocks in the Locations module first.' + errMsg + '</p>';
+        return;
+    }
+    var daysInMonth = new Date(year, month, 0).getDate();
+    var lookup = {};
+    yieldRows.forEach(function(r) { if (!lookup[r.day]) lookup[r.day] = {}; lookup[r.day][r.block_name] = r.ffb_mt; });
+    var mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var monthLabel = mn[month - 1] + ' ' + year;
+    var html = '<table class="min-w-full text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
+    html += '<thead style="position:relative;z-index:2;"><tr>';
+    html += '<th class="px-3 py-2 text-left border border-teal-200 font-semibold text-teal-800 min-w-[110px]" style="position:sticky;top:0;left:0;background:#ccfbf1;">' + _ffbEscHtml(monthLabel) + '</th>';
+    blocks.forEach(function(b) { html += '<th class="px-2 py-2 text-center border border-teal-200 font-semibold text-teal-800 min-w-[80px]" style="position:sticky;top:0;background:#ccfbf1;">' + _ffbEscHtml(b.block_name) + '</th>'; });
+    html += '<th class="px-2 py-2 text-center border border-teal-200 font-semibold text-teal-800 min-w-[80px]" style="position:sticky;top:0;background:#ccfbf1;">Total</th></tr></thead>';
+    html += '<tbody style="position:relative;z-index:1;">';
+    var totalHa = 0;
+    html += '<tr><td class="px-3 py-1.5 border border-teal-200 text-teal-700 font-semibold text-xs" style="position:sticky;top:33px;left:0;z-index:2;background:#f0fdfa;">Area (Ha)</td>';
+    blocks.forEach(function(b) { var ha=parseFloat(b.hectares)||0; totalHa+=ha; html+='<td class="px-2 py-1.5 border border-teal-200 text-center text-teal-700" style="position:sticky;top:33px;z-index:1;background:#f0fdfa;">'+ha.toFixed(2)+'</td>'; });
+    html += '<td class="px-2 py-1.5 border border-teal-200 text-center text-teal-700 font-semibold" style="position:sticky;top:33px;z-index:1;background:#f0fdfa;">'+totalHa.toFixed(2)+'</td></tr>';
+    for (var d = 1; d <= daysInMonth; d++) {
+        html += '<tr><td class="px-3 py-0.5 border border-gray-200 text-center font-medium text-gray-600 text-xs" style="position:sticky;left:0;z-index:1;background:#fff;">'+d+'</td>';
+        blocks.forEach(function(b) {
+            var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_');
+            var val=(lookup[d]&&lookup[d][b.block_name]!=null)?lookup[d][b.block_name]:'';
+            html+='<td class="border border-gray-200 p-0"><input type="number" min="0" step="0.01" id="ffbBY_'+d+'_'+colKey+'" data-day="'+d+'" value="'+(val!==''?val:'')+'" oninput="ffbBlockYieldRowChanged('+d+')" class="w-full px-1 py-0.5 text-center text-xs border-0 focus:outline-none focus:bg-teal-50 bg-transparent min-w-[72px]"></td>';
+        });
+        html+='<td id="ffbBYRowTotal_'+d+'" class="px-2 py-1 border border-gray-200 text-center text-gray-700 font-medium" style="background:#fff;">0.00</td></tr>';
+    }
+    html += '<tr><td class="px-3 py-2 border border-teal-200 text-teal-800 font-bold text-xs" style="position:sticky;left:0;z-index:1;background:#f0fdfa;">Total (MT)</td>';
+    blocks.forEach(function(b) { var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); html+='<td id="ffbBYColTotal_'+colKey+'" class="px-2 py-2 border border-teal-200 text-center text-teal-800 font-semibold" style="background:#f0fdfa;">0.00</td>'; });
+    html+='<td id="ffbBYGrandTotal" class="px-2 py-2 border border-teal-200 text-center text-teal-900 font-bold" style="background:#f0fdfa;">0.00</td></tr>';
+    html += '<tr><td class="px-3 py-2 border border-teal-200 text-orange-700 font-bold text-xs" style="position:sticky;left:0;z-index:1;background:#fff7ed;">Yield/Ha</td>';
+    blocks.forEach(function(b) { var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); html+='<td id="ffbBYYieldHa_'+colKey+'" class="px-2 py-2 border border-teal-200 text-center text-orange-700 font-semibold" style="background:#fff7ed;">0.00</td>'; });
+    html+='<td id="ffbBYGrandYieldHa" class="px-2 py-2 border border-teal-200 text-center text-orange-900 font-bold" style="background:#fff7ed;">0.00</td></tr></tbody></table>';
+    container.innerHTML = html;
+    _ffbBlockYieldUpdateAll(blocks, daysInMonth);
+}
+
+function ffbBlockYieldRowChanged(day) {
+    var rowSum=0; var inputs=document.querySelectorAll('[data-day="'+day+'"]');
+    inputs.forEach(function(inp){var v=parseFloat(inp.value);if(!isNaN(v))rowSum+=v;});
+    var rowTotalEl=document.getElementById('ffbBYRowTotal_'+day); if(rowTotalEl)rowTotalEl.textContent=rowSum.toFixed(2);
+    clearTimeout(ffbBlockYieldRowChanged._t);
+    ffbBlockYieldRowChanged._t=setTimeout(function(){
+        if(!_ffbBlocks.loaded||!_ffbBlocks.blocks.length)return;
+        var daysInMonth=new Date(_ffbBlockYieldYear,_ffbBlockYieldMonth,0).getDate();
+        _ffbBlockYieldUpdateAll(_ffbBlocks.blocks,daysInMonth);
+    },250);
+}
+ffbBlockYieldRowChanged._t = null;
+
+function _ffbBlockYieldUpdateAll(blocks, daysInMonth) {
+    if(!blocks||!blocks.length)return;
+    var totalHa=0; blocks.forEach(function(b){totalHa+=parseFloat(b.hectares)||0;});
+    var grandTotal=0;
+    blocks.forEach(function(b){
+        var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); var colSum=0;
+        for(var d=1;d<=daysInMonth;d++){var el=document.getElementById('ffbBY_'+d+'_'+colKey);if(el&&el.value!==''){var v=parseFloat(el.value);if(!isNaN(v))colSum+=v;}}
+        grandTotal+=colSum;
+        var ctEl=document.getElementById('ffbBYColTotal_'+colKey); if(ctEl)ctEl.textContent=colSum.toFixed(2);
+        var ha=parseFloat(b.hectares)||0; var yhEl=document.getElementById('ffbBYYieldHa_'+colKey); if(yhEl)yhEl.textContent=ha>0?(colSum/ha).toFixed(2):'0.00';
+    });
+    var gtEl=document.getElementById('ffbBYGrandTotal'); if(gtEl)gtEl.textContent=grandTotal.toFixed(2);
+    var gyEl=document.getElementById('ffbBYGrandYieldHa'); if(gyEl)gyEl.textContent=totalHa>0?(grandTotal/totalHa).toFixed(2):'0.00';
+}
+
+async function ffbSaveBlockYieldMonth() {
+    var estate=activeEstate; if(!estate)return;
+    var _coId=company?company.id:null;
+    var year=_ffbBlockYieldYear, month=_ffbBlockYieldMonth;
+    var blocks=await ffbLoadBlocks(estate);
+    if(!blocks||!blocks.length){alert('No blocks defined. Please set up blocks first.');return;}
+    var daysInMonth=new Date(year,month,0).getDate(); var toUpsert=[];
+    for(var d=1;d<=daysInMonth;d++){
+        blocks.forEach(function(b){
+            var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_');
+            var el=document.getElementById('ffbBY_'+d+'_'+colKey);
+            if(!el||el.value==='')return;
+            var v=parseFloat(el.value);
+            if(!isNaN(v))toUpsert.push({estate:estate,company_id:_coId,year:year,month:month,day:d,block_name:b.block_name,ffb_mt:v});
+        });
+    }
+    try {
+        if(toUpsert.length>0){
+            await api('port_ffb_block_yield?on_conflict=estate,year,month,day,block_name', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+        }
+        _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false};
+        var mn=['January','February','March','April','May','June','July','August','September','October','November','December'];
+        showSyncSuccess('Block Yield for '+mn[month-1]+' '+year+' saved.');
+    }catch(e){alert('Error saving block yield: '+e.message);}
+}
+
+function ffbBlockYieldPrevMonth() {
+    _ffbBlockYieldMonth--; if(_ffbBlockYieldMonth<1){_ffbBlockYieldMonth=12;_ffbBlockYieldYear--;}
+    _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false}; renderFfbBlockYieldTab();
+}
+function ffbBlockYieldNextMonth() {
+    _ffbBlockYieldMonth++; if(_ffbBlockYieldMonth>12){_ffbBlockYieldMonth=1;_ffbBlockYieldYear++;}
+    _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false}; renderFfbBlockYieldTab();
+}
+/* ── Block Yield Summary ── */
+function ffbOpenBlockYieldSummaryPage() {
+    var byPanel=document.getElementById('ffbPanel_blockyield'); if(byPanel)byPanel.style.display='none';
+    var penPanel=document.getElementById('ffbPanel_penalty'); if(penPanel)penPanel.style.display='none';
+    var tabBar=document.getElementById('ffbTabBar'); if(tabBar)tabBar.style.display='none';
+    var sumPanel=document.getElementById('ffbPanel_blockYieldSummary'); if(sumPanel)sumPanel.style.display='';
+    renderFfbBlockYieldSummary();
+}
+function ffbCloseBlockYieldSummaryPage() {
+    var sumPanel=document.getElementById('ffbPanel_blockYieldSummary'); if(sumPanel)sumPanel.style.display='none';
+    switchFfbTab('blockyield');
+}
+async function renderFfbBlockYieldSummary() {
+    var container=document.getElementById('ffbBlockYieldSummaryContainer'); if(!container)return;
+    var estate=activeEstate;
+    if(!estate){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">Please select an estate.</p>';return;}
+    container.innerHTML='<p class="text-gray-400 py-4 text-center text-sm">Loading...</p>';
+    var blocks=await ffbLoadBlocks(estate);
+    if(!blocks||!blocks.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No locations found for this estate.</p>';return;}
+    try {
+        var rows=await api('port_ffb_block_yield?select=year,month,day,block_name,ffb_mt&estate=eq.'+encodeURIComponent(estate)+'&order=year.asc,month.asc,day.asc');
+        rows=rows||[];
+        var data={};
+        rows.forEach(function(r){
+            var y=r.year,m=r.month,bn=r.block_name,v=parseFloat(r.ffb_mt)||0;
+            if(!data[y])data[y]={};if(!data[y][m])data[y][m]={};
+            data[y][m][bn]=(data[y][m][bn]||0)+v;
+        });
+        var years=Object.keys(data).map(Number).sort(function(a,b){return a-b;});
+        var totalArea=0; blocks.forEach(function(b){totalArea+=parseFloat(b.hectares)||0;});
+        if(!years.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No yield data recorded yet.</p>';return;}
+        _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container);
+    }catch(e){container.innerHTML='<p class="text-red-500 py-4 text-center text-sm">Error loading data: '+_ffbEscHtml(e.message)+'</p>';}
+}
+
+function _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container) {
+    var mn=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var hdrBg='#dbeafe';var areaBg='#eff6ff';var yearHdrBg='#eff6ff';var yearSumBg='#dbeafe';
+    function getVal(year,month,blockName){return(data[year]&&data[year][month]&&data[year][month][blockName]!=null)?(parseFloat(data[year][month][blockName])||0):0;}
+    var grandBlockTotal={};var grandTotalMT=0;
+    blocks.forEach(function(b){grandBlockTotal[b.block_name]=0;});
+    years.forEach(function(year){blocks.forEach(function(b){for(var m=1;m<=12;m++){grandBlockTotal[b.block_name]+=getVal(year,m,b.block_name);}});});
+    blocks.forEach(function(b){grandTotalMT+=grandBlockTotal[b.block_name];});
+    var sY0='position:sticky;left:0;min-width:55px;';var sM55='position:sticky;left:55px;min-width:72px;';
+    var html='<table class="min-w-full text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
+    html+='<thead style="position:relative;z-index:3;"><tr>';
+    html+='<th style="'+sY0+'position:sticky;top:0;left:0;z-index:5;background:'+hdrBg+';" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Year</th>';
+    html+='<th style="'+sM55+'position:sticky;top:0;left:55px;z-index:4;background:'+hdrBg+';" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Month</th>';
+    blocks.forEach(function(b){html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:80px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">'+_ffbEscHtml(b.block_name)+'</th>';});
+    html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:90px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Total (MT)</th>';
+    html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:75px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Yield/Ha</th></tr>';
+    html+='<tr><td style="position:sticky;top:33px;left:0;z-index:3;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-xs"></td>';
+    html+='<td style="position:sticky;top:33px;left:55px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-blue-700 font-semibold text-xs">Area (Ha)</td>';
+    blocks.forEach(function(b){var ha=parseFloat(b.hectares)||0;html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 text-xs">'+ha.toFixed(2)+'</td>';});
+    html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 font-semibold text-xs">'+totalArea.toFixed(2)+'</td>';
+    html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr></thead>';
+    html+='<tbody style="position:relative;z-index:1;">';
+    years.forEach(function(year){
+        var yearBlockTotal={};var yearTotalMT=0;blocks.forEach(function(b){yearBlockTotal[b.block_name]=0;});
+        for(var m=1;m<=12;m++){
+            var monthTotalMT=0;var cells='';
+            blocks.forEach(function(b){var v=getVal(year,m,b.block_name);yearBlockTotal[b.block_name]+=v;monthTotalMT+=v;cells+='<td class="px-2 py-1 border border-gray-200 text-center text-gray-700 text-xs">'+v.toFixed(2)+'</td>';});
+            yearTotalMT+=monthTotalMT;
+            var monthYieldHa=totalArea>0?monthTotalMT/totalArea:0;
+            html+='<tr class="hover:bg-blue-50">';
+            if(m===1){html+='<td rowspan="14" style="position:sticky;left:0;z-index:1;background:'+yearHdrBg+';vertical-align:middle;min-width:55px;" class="px-2 py-1 border border-blue-200 text-blue-800 font-bold text-xs text-center">'+year+'</td>';}
+            html+='<td style="position:sticky;left:55px;z-index:1;background:#fff;min-width:72px;" class="px-2 py-1 border border-gray-200 text-blue-700 font-medium text-xs">'+mn[m-1]+'</td>';
+            html+=cells+'<td class="px-2 py-1 border border-gray-200 text-center font-semibold text-gray-800 text-xs">'+monthTotalMT.toFixed(2)+'</td>';
+            html+='<td class="px-2 py-1 border border-gray-200 text-center text-gray-700 text-xs">'+monthYieldHa.toFixed(2)+'</td></tr>';
+        }
+        html+='<tr style="background:'+yearSumBg+';"><td style="position:sticky;left:55px;z-index:1;background:'+yearSumBg+';min-width:72px;" class="px-2 py-1.5 border border-blue-200 text-blue-800 font-bold text-xs">Total</td>';
+        blocks.forEach(function(b){html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-800 font-semibold text-xs">'+(yearBlockTotal[b.block_name]||0).toFixed(2)+'</td>';});
+        html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-900 font-bold text-xs">'+yearTotalMT.toFixed(2)+'</td><td class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr>';
+        var yearYieldHa=totalArea>0?yearTotalMT/totalArea:0;
+        html+='<tr style="background:'+yearSumBg+';"><td style="position:sticky;left:55px;z-index:1;background:'+yearSumBg+';min-width:72px;" class="px-2 py-1.5 border border-blue-200 text-blue-800 font-bold text-xs">Yield/Ha</td>';
+        blocks.forEach(function(b){var ha=parseFloat(b.hectares)||0;var yh=ha>0?(yearBlockTotal[b.block_name]||0)/ha:0;html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-800 font-semibold text-xs">'+yh.toFixed(2)+'</td>';});
+        html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-900 font-bold text-xs">'+yearYieldHa.toFixed(2)+'</td><td class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr>';
+    });
+    html+='</tbody></table>';
+    container.innerHTML=html;
+}
+/* ── FFB Penalty ── */
+async function ffbLoadPenaltyRows(estate) {
+    if (_ffbPenaltyRows.estate === estate && _ffbPenaltyRows.loaded) return _ffbPenaltyRows.rows;
+    _ffbPenaltyRows = { estate: estate, rows: [], loaded: false };
+    if (!estate) { _ffbPenaltyRows.loaded = true; return []; }
+    try {
+        var rows = await api('port_ffb_penalty?select=*&estate=eq.' + encodeURIComponent(estate) + '&order=year.desc,month.asc');
+        _ffbPenaltyRows.rows = rows || [];
+    } catch(e) {}
+    _ffbPenaltyRows.loaded = true;
+    return _ffbPenaltyRows.rows;
+}
+
+function renderFfbPenaltyTab() {
+    var estate=activeEstate; var tbody=document.getElementById('ffbPenaltySummaryBody');
+    if (!estate){if(tbody)tbody.innerHTML='<tr><td colspan="16" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>';return;}
+    ffbLoadPenaltyRows(estate).then(function(rows){ _renderFfbPenaltySummary(rows); });
+}
+
+function _renderFfbPenaltySummary(rows) {
+    var tbody=document.getElementById('ffbPenaltySummaryBody'); if (!tbody) return;
+    var curYear=new Date().getFullYear(); var years=[];
+    rows.forEach(function(r){if(years.indexOf(r.year)===-1)years.push(r.year);});
+    if(years.indexOf(curYear)===-1)years.push(curYear);
+    _ffbPenaltyExtraYears.forEach(function(y){if(years.indexOf(y)===-1)years.push(y);});
+    years.sort(function(a,b){return b-a;});
+    if(!years.length){tbody.innerHTML='<tr><td colspan="16" class="text-center text-gray-400 py-6">No data yet. Add a year below.</td></tr>';return;}
+    var html='';
+    years.forEach(function(yr){
+        var yRows=rows.filter(function(r){return r.year===yr;});
+        var bunchCells='',rmCells='',bunchTotal=0,rmTotal=0,hasBunch=false,hasRm=false;
+        for(var m=1;m<=12;m++){
+            var r=yRows.find(function(x){return x.month===m;})||{};
+            var bv=(r.downgraded_bunch!=null&&r.downgraded_bunch!=='')?parseFloat(r.downgraded_bunch):'';
+            var rv=(r.penalty_rm!=null&&r.penalty_rm!=='')?parseFloat(r.penalty_rm):'';
+            if(bv!==''){bunchTotal+=bv;hasBunch=true;}if(rv!==''){rmTotal+=rv;hasRm=true;}
+            bunchCells+='<td class="px-1 py-0.5 border border-rose-200" style="min-width:60px;"><input type="number" step="1" min="0" value="'+(bv!==''?bv:'')+'" placeholder="—" id="ffbPenBunch_'+yr+'_'+m+'" class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-rose-400 rounded px-1 py-0.5"></td>';
+            rmCells+='<td class="px-1 py-0.5 border border-rose-200" style="min-width:65px;"><input type="number" step="0.01" min="0" value="'+(rv!==''?rv:'')+'" placeholder="—" id="ffbPenRm_'+yr+'_'+m+'" class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-rose-400 rounded px-1 py-0.5"></td>';
+        }
+        html+='<tr class="border-t-2 border-rose-300 hover:bg-rose-50">'+
+            '<td rowspan="2" class="px-3 py-1.5 font-bold text-center border border-rose-200 bg-rose-50 align-middle">'+yr+'</td>'+
+            '<td class="px-3 py-1.5 font-semibold text-rose-700 border border-rose-200 bg-rose-50 text-xs whitespace-nowrap">Downgraded FFB (Bunch)</td>'+
+            bunchCells+'<td class="px-3 py-1.5 font-semibold text-center border border-rose-200 bg-rose-50">'+(hasBunch?Math.round(bunchTotal).toLocaleString():'—')+'</td>'+
+            '<td rowspan="2" class="px-2 py-1 text-center border border-rose-200 align-middle"><button id="ffbSavePenBtn_'+yr+'" onclick="ffbSavePenaltyYear('+yr+')" class="text-xs bg-rose-600 text-white px-3 py-1 rounded hover:bg-rose-700 font-semibold">Save</button></td></tr>';
+        html+='<tr class="hover:bg-rose-50">'+
+            '<td class="px-3 py-1.5 font-semibold text-rose-700 border border-rose-200 bg-rose-50 text-xs whitespace-nowrap">Penalty (RM)</td>'+
+            rmCells+'<td class="px-3 py-1.5 font-semibold text-center border border-rose-200 bg-rose-50">'+(hasRm?'RM '+rmTotal.toFixed(2):'—')+'</td></tr>';
+    });
+    tbody.innerHTML=html;
+}
+
+function ffbAddPenaltyYear() {
+    var inp=document.getElementById('ffbAddYearInput_penalty'); if(!inp)return;
+    var yr=parseInt(inp.value,10);
+    if(!yr||yr<2010||yr>2100){alert('Please enter a valid year (2010–2100).');return;}
+    if(_ffbPenaltyExtraYears.indexOf(yr)===-1)_ffbPenaltyExtraYears.push(yr);
+    inp.value=''; renderFfbPenaltyTab();
+}
+
+async function ffbSavePenaltyYear(year) {
+    var estate=activeEstate; if(!estate)return;
+    var _coId=company?company.id:null;
+    var btn=document.getElementById('ffbSavePenBtn_'+year);
+    if(btn){btn.disabled=true;btn.textContent='Saving…';}
+    var toUpsert=[];
+    for(var m=1;m<=12;m++){
+        var elB=document.getElementById('ffbPenBunch_'+year+'_'+m);
+        var elR=document.getElementById('ffbPenRm_'+year+'_'+m);
+        var bv=elB&&elB.value!==''?parseFloat(elB.value):null;
+        var rv=elR&&elR.value!==''?parseFloat(elR.value):null;
+        if(bv!==null||rv!==null)toUpsert.push({estate:estate,company_id:_coId,year:year,month:m,downgraded_bunch:bv,penalty_rm:rv});
+    }
+    try {
+        if(toUpsert.length>0){
+            await api('port_ffb_penalty?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+            _ffbPenaltyRows={estate:'',rows:[],loaded:false};
+        }
+        if(btn){btn.disabled=false;btn.textContent='✓ Saved';setTimeout(function(){if(btn)btn.textContent='Save';},2000);}
+        showSyncSuccess('FFB Penalty for '+year+' saved.');
+    }catch(e){if(btn){btn.disabled=false;btn.textContent='Save';}alert('Error saving: '+e.message);}
+}
+
+/* ── ffbClearField ── */
+async function ffbClearField(year, month, field) {
+    var estate=activeEstate; if(!estate)return;
+    if(!confirm('Clear '+field.replace('_',' ')+' for '+MR_MONTH_NAMES[month-1]+' '+year+'?'))return;
+    var _coId=company?company.id:null;
+    var payload={estate:estate,company_id:_coId,year:year,month:month};
+    payload[field]=null;
+    var existing=_ffbAllRows.rows.find(function(r){return r.year===year&&r.month===month;})||{};
+    var merged=Object.assign({},existing,payload);
+    var hasData=merged.ffb_mt!=null||merged.harvesters!=null||merged.grading_pct!=null;
+    try {
+        if(!hasData){
+            await api('port_ffb_production?estate=eq.'+encodeURIComponent(estate)+'&year=eq.'+year+'&month=eq.'+month, {method:'DELETE'});
+            _ffbAllRows.rows=_ffbAllRows.rows.filter(function(r){return!(r.year===year&&r.month===month);});
+        } else {
+            await api('port_ffb_production?on_conflict=estate,year,month', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify([payload])});
+            _ffbUpdateCache(payload);
+        }
+        if(_ffbActiveTab==='harvest')renderFfbHarvestTab();
+        else if(_ffbActiveTab==='harvesters')renderFfbHarvestersTab();
+        else renderFfbGradingTab();
+    }catch(e){alert('Error: '+e.message);}
+}
+
+/* ── Boot ── */
+(function boot() {
+    if (!session) { window.location.href = '../'; return; }
+    document.getElementById('authRedirect').style.display = 'none';
+    document.getElementById('topHeaderBar').style.display = '';
+    document.getElementById('mainContent').style.display  = '';
+    var lang = localStorage.getItem('opp_lang') || 'en';
+    setLang(lang);
+    updateAvatarFromSession(session);
+    populateTopCompanyPicker();
+    var def = loadEstates();
+    populateTopEstatePicker(locs, def);
+    activeEstate = def;
+    renderFfbModule();
+})();
+</script>
+</body>
+</html>

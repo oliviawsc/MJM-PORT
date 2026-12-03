@@ -18,4 +18,4 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./
-          exclude_assets: 'node_modules,supabase,workers,src,package*.json,tsconfig.json,vite.config.ts'
+          exclude_assets: 'node_modules,supabase,workers,src,package*.json,tsconfig.json,vite.config.ts,build.py'

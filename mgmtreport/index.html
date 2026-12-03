@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Management Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;}
+body{font-family:Inter,sans-serif;background:#F1F5F9;margin:0;padding:0;color:#0F172A;}
+/* ── Top header bar ── */
+#topHeaderBar{display:flex;align-items:center;justify-content:space-between;padding:0 24px;height:56px;flex-shrink:0;background:linear-gradient(90deg,rgba(224,242,254,.85),rgba(240,253,244,.85));backdrop-filter:blur(10px);border-bottom:1px solid rgba(226,232,240,.8);position:fixed;top:0;left:0;right:0;z-index:90;}
+#headerWho{display:flex;align-items:center;gap:12px;}
+#headerWho .hw-me{text-align:right;line-height:1.25;min-width:0;}
+#headerWho .hw-me b{display:block;font-size:14px;font-weight:500;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#headerWho .hw-me small{display:block;font-size:12px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#headerWho .hw-avatar{width:32px;height:32px;border-radius:50%;background:#E2E8F0;color:#0F172A;display:grid;place-items:center;font-size:14px;font-weight:600;flex-shrink:0;overflow:hidden;cursor:pointer;}
+#headerWho .hw-logout{width:36px;height:36px;border-radius:10px;border:0;background:transparent;color:#64748B;display:grid;place-items:center;cursor:pointer;flex-shrink:0;}
+#headerWho .hw-logout:hover{background:rgba(241,245,249,.9);color:#0F172A;}
+#headerWho .hw-logout svg{width:20px;height:20px;}
+.top-co-pick{position:relative;}
+.top-co-btn{height:34px;padding:0 28px 0 12px;border:1px solid #CBD5E1;border-radius:10px;background:#fff;font-family:Inter,sans-serif;font-size:13px;font-weight:600;color:#0F172A;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;position:relative;}
+.top-es-btn{padding-left:28px;}
+.top-es-btn::before{content:'';position:absolute;left:10px;top:10px;width:8px;height:8px;border:2px solid #64748B;border-radius:50% 50% 50% 0;transform:rotate(-45deg);}
+.top-co-btn::after{content:'';position:absolute;right:10px;top:12px;width:7px;height:7px;border-right:2px solid #64748B;border-bottom:2px solid #64748B;transform:rotate(45deg);}
+.top-co-menu{display:none;position:absolute;left:0;top:40px;min-width:100%;width:max-content;max-width:60vw;max-height:60vh;overflow:auto;background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 16px 40px rgba(15,23,42,.16);padding:6px;z-index:400;}
+.top-co-menu.open{display:block;}
+.top-co-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font-family:Inter,sans-serif;font-size:13px;color:#0F172A;cursor:pointer;white-space:nowrap;}
+.top-co-menu button:hover{background:#F1F5F9;}
+.top-co-menu button.on{font-weight:700;color:#14532D;}
+.top-co-menu button.on::before{content:'\2713\00a0';color:#16A34A;}
+.top-co-menu button:not(.on)::before{content:'';display:inline-block;width:16px;}
+#switchOverlay{display:none;position:fixed;inset:0;z-index:9999;place-items:center;background:rgba(248,250,252,.92);backdrop-filter:blur(6px);font-family:Inter,sans-serif;font-weight:600;color:#14532D;font-size:15px;}
+#authRedirect{display:none;position:fixed;inset:0;z-index:9999;background:#F8FAFC;align-items:center;justify-content:center;font-family:Inter,sans-serif;font-size:15px;color:#64748B;}
+@keyframes spin{to{transform:rotate(360deg);}}
+#mainContent{padding-top:72px;padding-left:24px;padding-right:24px;padding-bottom:40px;max-width:1200px;margin:0 auto;}
+/* ── Management Report ── */
+.mr-toolbar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+.mr-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;font-family:Inter,sans-serif;}
+.mr-controls label{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:600;color:#475569;}
+.mr-controls input[type=month]{height:36px;padding:0 10px;border:1px solid #CBD5E1;border-radius:10px;background:#fff;font-size:13px;color:#0F172A;}
+.mr-notice{margin:-6px 0 12px;padding:8px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12.5px;}
+.mr-modal{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,sans-serif;}
+.mr-modal-box{background:#fff;border-radius:16px;padding:20px 22px;width:100%;max-width:520px;box-shadow:0 20px 50px rgba(0,0,0,.25);}
+.mr-modal-box h3{margin:0 0 2px;font-size:16px;font-weight:700;color:#14532D;}
+.mr-modal-box .mr-estate-label{font-size:12px;color:#64748B;margin:0 0 12px;}
+.mr-form{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
+.mr-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#334155;}
+.mr-form input{height:38px;padding:0 10px;border:1px solid #CBD5E1;border-radius:10px;font-size:14px;color:#0F172A;}
+.mr-form .mr-form-wide{grid-column:1 / -1;}
+@media(max-width:520px){.mr-form{grid-template-columns:1fr;}}
+.mr-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;}
+.mr-save-btn{display:inline-flex;align-items:center;padding:8px 16px;border-radius:10px;border:0;background:#166534;color:#fff;font-size:13px;font-weight:600;cursor:pointer;}
+.mr-save-btn[disabled]{opacity:.6;cursor:default;}
+.mr-back{display:inline-block;margin-bottom:4px;font-size:12.5px;font-weight:600;color:#166534;text-decoration:none;}
+.mr-back:hover{text-decoration:underline;}
+.mr-print-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;color:#0F172A;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;}
+.mr-print-btn:hover{background:#F1F5F9;}
+.mr-sheet{background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:22px 22px 18px;box-shadow:0 1px 3px rgba(0,0,0,.06);font-family:"Times New Roman",Times,serif;color:#111;}
+.mr-head{text-align:center;}
+.mr-head .mr-company{font-size:22px;font-weight:700;letter-spacing:.02em;}
+.mr-head .mr-title{font-size:14px;font-weight:700;text-decoration:underline;margin-top:2px;}
+.mr-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;font-weight:700;margin:12px 0 6px;}
+.mr-section{text-align:center;font-size:13px;font-weight:700;text-decoration:underline;margin:4px 0 10px;}
+.mr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+@media(max-width:900px){.mr-grid{grid-template-columns:1fr;}}
+.mr-card{border:1px solid #CBD5E1;border-radius:4px;padding:10px 10px 6px;background:#fff;break-inside:avoid;page-break-inside:avoid;}
+.mr-card h4{text-align:center;font-size:17px;font-weight:400;color:#555;margin:0;font-family:"Times New Roman",Times,serif;}
+.mr-card .mr-sub{text-align:center;font-size:12px;color:#888;margin:2px 0 0;}
+.mr-card .mr-canvas{position:relative;height:240px;margin-top:6px;}
+.mr-card .mr-pending{text-align:center;font-size:11.5px;color:#B45309;font-style:italic;margin:2px 0 0;}
+.mr-notes{display:flex;flex-wrap:wrap;gap:4px 40px;font-size:11.5px;margin-top:10px;}
+.mr-empty{padding:30px;text-align:center;color:#64748B;font-family:Inter,sans-serif;}
+.mr-err{font-size:13px;color:#B91C1C;margin-top:8px;}
+@page{size:A4 portrait;margin:1.5cm;}
+@media print{
+    *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}
+    body{background:#fff!important;}
+    #topHeaderBar,#authRedirect,#switchOverlay,.mr-toolbar,.mr-notice,#mrInputModal{display:none!important;}
+    #mainContent{padding:0!important;margin:0!important;max-width:100%!important;}
+    .mr-sheet{border:0!important;box-shadow:none!important;padding:0!important;}
+    .mr-head .mr-company{font-size:16px!important;}
+    .mr-head .mr-title{font-size:12px!important;}
+    .mr-meta{font-size:11px!important;margin:6px 0 4px!important;}
+    .mr-section{font-size:11px!important;margin:2px 0 6px!important;}
+    .mr-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;}
+    .mr-card{break-inside:avoid!important;page-break-inside:avoid!important;padding:6px 8px 4px!important;}
+    .mr-card h4{font-size:13px!important;}
+    .mr-card .mr-sub{font-size:10px!important;}
+    .mr-card .mr-canvas{height:150px!important;margin-top:4px!important;}
+    .mr-notes{font-size:10px!important;margin-top:6px!important;}
+}
+</style>
+</head>
+<body>
+
+<!-- Auth redirect -->
+<div id="authRedirect" style="display:flex;">
+    <div style="text-align:center;">
+        <div style="width:40px;height:40px;border:3px solid #BBF7D0;border-top-color:#166534;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px;"></div>
+        Redirecting to portal…
+    </div>
+</div>
+
+<!-- Switching company overlay -->
+<div id="switchOverlay"></div>
+
+<!-- Top header bar -->
+<div id="topHeaderBar" style="display:none;">
+    <div style="flex:1;display:flex;align-items:center;gap:10px;">
+        <button onclick="location.href='../'" title="Home"
+            style="display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:8px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;flex-shrink:0;"
+            onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Home
+        </button>
+        <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+            <button type="button" class="top-co-btn" id="topCompanyBtn"></button>
+            <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+        </div>
+        <div class="top-co-pick" id="topEstatePick" style="display:none;">
+            <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn"></button>
+            <div class="top-co-menu" id="topEstateMenu" role="listbox"></div>
+        </div>
+    </div>
+    <div style="flex:1;"></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+        <div style="display:flex;align-items:center;border-radius:8px;overflow:hidden;border:1px solid #D1FAE5;flex-shrink:0;">
+            <button id="topLangEN" onclick="setLang('en')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#2E7D32;color:#fff;">EN</button>
+            <button id="topLangMS" onclick="setLang('ms')"
+                style="padding:5px 11px;font-size:12px;font-weight:700;border:none;cursor:pointer;font-family:Inter,sans-serif;background:#F0FDF4;color:#2E7D32;">BM</button>
+        </div>
+        <div id="headerWho">
+            <div class="hw-me">
+                <b id="avatarName">—</b>
+                <small id="avatarEmail">—</small>
+            </div>
+            <div id="avatarCircle" class="hw-avatar">?</div>
+            <button class="hw-logout" onclick="logoutUser()" title="Log out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<main id="mainContent" style="display:none;">
+    <div class="mr-toolbar">
+        <div>
+            <h2 style="margin:0 0 2px;font-size:24px;font-weight:700;">&#128202; Management Report</h2>
+            <p style="margin:0;font-size:13px;color:#166534;">Estate performance evaluation, month by month.</p>
+        </div>
+        <div class="mr-controls">
+            <label>Report month
+                <input type="month" id="mrMonth" onchange="renderMgmtReport()">
+            </label>
+            <button type="button" id="mrInputBtn" class="mr-print-btn" onclick="openMgmtInput()" style="display:none;">&#9998; Input figures</button>
+            <button type="button" class="mr-print-btn" onclick="printMgmtReport()">&#128424; Print / PDF</button>
+        </div>
+    </div>
+    <p id="mrNotice" class="mr-notice" style="display:none;"></p>
+
+    <!-- Monthly figures input modal -->
+    <div id="mrInputModal" class="mr-modal" style="display:none;">
+        <div class="mr-modal-box">
+            <h3>Monthly figures</h3>
+            <p id="mrInputEstate" class="mr-estate-label"></p>
+            <div class="mr-form">
+                <label>Report month<input type="month" id="mrInMonth" onchange="fillMgmtInput()"></label>
+                <label>Hasil FFB (MT)<input type="number" id="mrInFfb" min="0" step="0.001" placeholder="0.000"></label>
+                <label>Grading Buah (%)<input type="number" id="mrInGrading" min="0" max="100" step="0.01" placeholder="0.00"></label>
+                <label>Jumlah Penombak (orang)<input type="number" id="mrInHarvesters" min="0" step="1" placeholder="0"></label>
+                <label class="mr-form-wide">Notes<input type="text" id="mrInNotes" maxlength="500"></label>
+            </div>
+            <p id="mrInputErr" class="mr-err" style="display:none;"></p>
+            <div class="mr-modal-actions">
+                <button type="button" class="mr-print-btn" onclick="closeMgmtInput()">Cancel</button>
+                <button type="button" id="mrInSave" class="mr-save-btn" onclick="saveMgmtInput()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="mgmtReportSheet" class="mr-sheet"></div>
+</main>
+
+<script>
+// ── Supabase ───────────────────────────────────────────────────────────────
+var SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+var SUPABASE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+
+function api(path, opt) {
+    opt = opt || {};
+    var url = SUPABASE_URL + '/rest/v1/' + path;
+    var headers = Object.assign({
+        'apikey': SUPABASE_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+    }, opt.headers || {});
+    return fetch(url, Object.assign({}, opt, { headers: headers }))
+        .then(function(r) {
+            return r.text().then(function(text) {
+                if (!r.ok) {
+                    var msg = r.statusText;
+                    if (text) { try { var d = JSON.parse(text); msg = d.message || d.hint || msg; } catch(e) {} }
+                    throw new Error(msg);
+                }
+                if (!text) return null;
+                return JSON.parse(text);
+            });
+        });
+}
+
+// ── Session ────────────────────────────────────────────────────────────────
+var SESSION_KEY = 'opp_auth_session';
+var COMPANY_ID_KEY = 'port_company_id';
+var COMPANY_KEY = 'port_company';
+
+function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e) { return null; }
+}
+function saveSession(s) {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e) {}
+}
+
+var session = loadSession();
+if (session && session.via !== 'intranet') session = null;
+
+var companies = (session && Array.isArray(session.companies))
+    ? session.companies.filter(function(c) { return c && c.id && c.name; })
+    : [];
+
+var _params = new URLSearchParams(location.search);
+
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) ||
+           companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+
+var _ctxEstate = (_params.get('gw_estate') || '').trim();
+var company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+
+(function cleanUrl() {
+    try {
+        var u = new URL(location.href);
+        ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(function(k) { u.searchParams.delete(k); });
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
+})();
+
+if (!company && session) {
+    company = findCompany(session.company_id) || null;
+}
+if (!company) {
+    try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
+}
+if (!company && companies.length === 1) company = companies[0];
+
+var locs = [];
+function loadEstates() {
+    locs = [];
+    if (!company) return '';
+    if (session && session.company_estates && Array.isArray(session.company_estates[company.id]))
+        locs = session.company_estates[company.id].filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = _ctxEstate;
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+
+var activeEstate = '';
+
+function setActiveEstate(est) {
+    activeEstate = est;
+    // Reset caches for new estate
+    _ffbAllRows = { estate: '', rows: [], loaded: false };
+    _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
+    _mrAreaHa = 0;
+    renderMgmtReport();
+}
+
+function setLang(lang) {
+    try { localStorage.setItem('opp_lang', lang); } catch(e) {}
+    var en = document.getElementById('topLangEN');
+    var ms = document.getElementById('topLangMS');
+    if (en) { en.style.background = lang === 'en' ? '#2E7D32' : '#F0FDF4'; en.style.color = lang === 'en' ? '#fff' : '#2E7D32'; }
+    if (ms) { ms.style.background = lang === 'ms' ? '#2E7D32' : '#F0FDF4'; ms.style.color = lang === 'ms' ? '#fff' : '#2E7D32'; }
+}
+
+function updateAvatarFromSession(sess) {
+    if (!sess) return;
+    var name = sess.name || '';
+    var email = sess.email || '';
+    var initials = name ? (name.trim().split(' ')[0][0] || '').toUpperCase() : (email[0] || '?').toUpperCase();
+    var circle = document.getElementById('avatarCircle');
+    var aname = document.getElementById('avatarName');
+    var aemail = document.getElementById('avatarEmail');
+    if (circle) circle.textContent = initials;
+    if (aname) aname.textContent = name || email;
+    if (aemail) aemail.textContent = email.replace(/@psms\.app$/, '');
+}
+
+function populateTopCompanyPicker() {
+    var pick = document.getElementById('topCompanyPick');
+    var btn = document.getElementById('topCompanyBtn');
+    var menu = document.getElementById('topCompanyMenu');
+    if (!pick) return;
+    if (!companies.length || !company) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = company.name;
+    if (menu) {
+        menu.innerHTML = companies.map(function(c) {
+            return '<button type="button" data-co="' + c.id + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + c.name + '</button>';
+        }).join('');
+        menu.onclick = function(e) {
+            var b = e.target.closest('[data-co]'); if (!b) return;
+            menu.classList.remove('open');
+            switchTopCompany(b.dataset.co);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function populateTopEstatePicker(allowedEstates, currentEstate) {
+    var pick = document.getElementById('topEstatePick');
+    var btn = document.getElementById('topEstateBtn');
+    var menu = document.getElementById('topEstateMenu');
+    if (!pick) return;
+    var show = !!(company && session && session.company_estates &&
+                  Array.isArray(session.company_estates[company.id]) &&
+                  session.company_estates[company.id].length > 0);
+    if (!show || !allowedEstates || !allowedEstates.length) { pick.style.display = 'none'; return; }
+    pick.style.display = '';
+    if (btn) btn.textContent = currentEstate || allowedEstates[0] || '— Location —';
+    if (menu) {
+        menu.innerHTML = allowedEstates.map(function(e) {
+            return '<button type="button" data-es="' + e + '" class="' + (e === currentEstate ? 'on' : '') + '">' + e + '</button>';
+        }).join('');
+        menu.onclick = function(ev) {
+            var b = ev.target.closest('[data-es]'); if (!b) return;
+            menu.classList.remove('open');
+            var est = b.dataset.es;
+            if (btn) btn.textContent = est;
+            menu.querySelectorAll('button').forEach(function(x) { x.classList.toggle('on', x.dataset.es === est); });
+            try { if (company && est) localStorage.setItem('port_location:' + company.id, est); } catch(e) {}
+            setActiveEstate(est);
+        };
+    }
+    if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+}
+
+function switchTopCompany(id) {
+    if (!session) return;
+    var c = findCompany(id);
+    if (!c || (company && c.id === company.id)) return;
+    var acc = session.company_access && session.company_access[c.id];
+    if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+    var est = session.company_estates && session.company_estates[c.id];
+    if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+    session.company_id = c.id; session.company_name = c.name;
+    saveSession(session);
+    try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(e) {}
+    var sw = document.getElementById('switchOverlay');
+    if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
+    setTimeout(function() { location.reload(); }, 350);
+}
+
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+}
+
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#topCompanyPick')) {
+        var m = document.getElementById('topCompanyMenu');
+        if (m) m.classList.remove('open');
+    }
+    if (!e.target.closest('#topEstatePick')) {
+        var m = document.getElementById('topEstateMenu');
+        if (m) m.classList.remove('open');
+    }
+});
+
+// ── Management Report constants ────────────────────────────────────────────
+var MR_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var MR_MONTHS_MS = ['JANUARI','FEBRUARI','MAC','APRIL','MEI','JUN','JULAI','OGOS','SEPTEMBER','OKTOBER','NOVEMBER','DISEMBER'];
+var MR_COLORS = {
+    y25blue: '#C9DAF8', y26yellow: '#FFD966', target: '#FF0000', pink25: '#F4CCCC',
+    rain25: '#3C78D8', round2: '#FCE5CD', open: '#FF0000', closed: '#B6D7A8', pending: '#FFD966', blue: '#3C78D8',
+};
+var _ = null; // month with no figure yet
+
+var MR_SAMPLE_FIGURES = {
+    'Sungai Mak Plantation': { '2026': {
+        notes: ['* Pusingan extra untuk blok 4 sahaja', '* Infilling - 46 Kes', '* Ganoderma - 11 Kes',
+                "Mar'26: 38 unsatisfactory bunches penalty waived as per management instruction."],
+        series: {
+            baja_sasaran: [0,2,2,2,2,4,4,6,6,8,8,8],
+            baja_pencapaian: [0,0,0,2,2,4,4,4,6,8,_,_],
+            penombak_prev: [6,6,6,6,7,6,6,8,6,6,7,15],
+            penombak: [10,8,10,10,10,9,9,9,9,9,_,_],
+            penombak_sasaran: [6,6,6,6,6,6,6,6,6,6,6,6],
+            produktiviti: [1.22,1.06,0.79,1.16,1.09,1.10,1.19,1.12,1.72,1.37,_,_],
+            produktiviti_sasaran: [2.3,2.3,2.3,2.3,2.3,2.3,2.3,2.3,2.3,2.3,2.3,2.3],
+            ffb_prev: [223,263,333,351,306,263,199,276,333,363,361,419],
+            ffb: [316,221,206,301,282,256,280,263,403,320,_,_],
+            ffb_kum_prev: [223,486,819,1170,1475,1738,1937,2213,2546,2909,3270,3688],
+            ffb_kum: [316,537,743,1044,1326,1583,1862,2126,2528,2848,_,_],
+            ffb_kum_sasaran: [229,499,841,1201,1515,1785,1989,2272,2614,2986,3356,3786],
+            grading_prev: [100,100,99.77,99.54,99.74,99.82,99.83,99.78,99.68,99.91,99.92,99.96],
+            grading: [99.98,99.92,99.69,99.95,99.96,99.89,99.90,99.85,99.86,99.83,_,_],
+            ha_kum_prev: [1.88,4.14,6.93,9.89,12.47,14.70,16.38,18.71,21.53,24.59,27.64,31.18],
+            ha_kum: [2.67,4.54,6.28,8.83,11.21,13.38,15.75,17.97,21.37,24.08,_,_],
+            ha_kum_sasaran: [1.94,4.22,7.11,10.15,12.81,15.09,16.82,19.21,22.10,25.25,28.37,32.01],
+            tanam: [50,0,26,1,73,90,236,74,120,180,_,_],
+            tanam_kum: [50,50,76,77,150,240,476,550,670,850,_,_],
+            hujan_prev: [635,266,230,218,105,241,89,333,281,333,190,234],
+            hujan: [593,200,41,74,284,272,305,163,277,248,_,_],
+            spray_r13: [27,93,100,_,33,_,_,33,100,_,_,_],
+            spray_r2x: [_,_,_,_,_,69,100,_,_,7,_,_],
+            spray_sasaran: [100,_,_,_,100,_,_,_,100,_,_,_],
+            slash_r1: [_,_,7,64,100,_,_,_,_,_,_,_],
+            slash_r2: [_,_,_,_,_,_,31,64,_,_,_,_],
+            slash_sasaran: [_,_,100,_,_,_,100,_,_,_,_,_],
+            carlos_buka: [51,10,32,19,73,137,259,150,85,171,_,_],
+            carlos_tutup: [49,5,28,8,76,87,318,99,124,132,_,_],
+            carlos_belum: [5,10,14,25,22,72,13,64,25,64,_,_],
+            penalti: [50,250,0,250,225,300,375,550,750,925,_,_],
+            downgraded: [2,10,0,10,9,12,15,22,30,37,_,_],
+        },
+    } },
+};
+
+// ── Data caches ────────────────────────────────────────────────────────────
+var _mrRows = { key: '', rows: [], loaded: false };
+var _ffbAllRows = { estate: '', rows: [], loaded: false };
+var _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
+var _mrAreaHa = 0;
+
+// ── Load estate total area from port_locations ─────────────────────────────
+function loadEstateArea(estate) {
+    _mrAreaHa = 0;
+    if (!estate) return Promise.resolve();
+    return api('port_locations?select=area&estate=eq.' + encodeURIComponent(estate))
+        .then(function(rows) {
+            if (rows) _mrAreaHa = rows.reduce(function(t, r) { return t + (parseFloat(r.area) || 0); }, 0);
+        })
+        .catch(function(e) { console.warn('[MR] loadEstateArea', e); });
+}
+
+// ── Load rainfall data for an estate into localStorage ─────────────────────
+function loadRainfallForMgmt(estate) {
+    if (!estate) return Promise.resolve();
+    var key = 'port_rainfall_txns::' + estate;
+    // If localStorage already has data for this estate, skip the API call
+    try {
+        var cached = localStorage.getItem(key);
+        var arr = cached ? JSON.parse(cached) : null;
+        if (Array.isArray(arr) && arr.length > 0) return Promise.resolve();
+    } catch(e) {}
+    return api('port_rainfall_txns?estate=eq.' + encodeURIComponent(estate) + '&select=date,mm&order=date.asc')
+        .then(function(rows) {
+            if (rows && rows.length > 0) {
+                try { localStorage.setItem(key, JSON.stringify(rows)); } catch(e) {}
+            }
+        })
+        .catch(function(e) { console.warn('[MR] loadRainfallForMgmt', e); });
+}
+
+// ── Load mgmt monthly rows ─────────────────────────────────────────────────
+function mrLoadRows(estate, year) {
+    var key = estate + '|' + year;
+    if (_mrRows.key === key && _mrRows.loaded) return Promise.resolve(_mrRows.rows);
+    _mrRows = { key: key, rows: [], loaded: false };
+    if (!estate) { _mrRows.loaded = true; return Promise.resolve([]); }
+    return api('port_mgmt_monthly?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=in.(' + year + ',' + (year - 1) + ')')
+        .then(function(rows) {
+            if (_mrRows.key !== key) return _mrRows.rows;
+            _mrRows.rows = rows || [];
+            _mrRows.loaded = true;
+            return _mrRows.rows;
+        })
+        .catch(function(e) {
+            console.warn('[MR] mrLoadRows', e);
+            _mrRows.loaded = true;
+            return [];
+        });
+}
+
+function mrRow(year, month) {
+    return _mrRows.rows.find(function(r) { return r.year === year && r.month === month; }) || null;
+}
+
+// ── Load FFB production rows ───────────────────────────────────────────────
+function ffbLoadAllRows(estate) {
+    if (_ffbAllRows.estate === estate && _ffbAllRows.loaded) return Promise.resolve(_ffbAllRows.rows);
+    _ffbAllRows = { estate: estate, rows: [], loaded: false };
+    if (!estate) { _ffbAllRows.loaded = true; return Promise.resolve([]); }
+    var curYear = new Date().getFullYear();
+    return api('port_ffb_production?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=gte.2015&year=lte.' + (curYear + 1) + '&order=year.asc,month.asc')
+        .then(function(rows) {
+            _ffbAllRows.rows = rows || [];
+            _ffbAllRows.loaded = true;
+            return _ffbAllRows.rows;
+        })
+        .catch(function(e) {
+            console.warn('[MR] ffbLoadAllRows', e);
+            _ffbAllRows.loaded = true;
+            return [];
+        });
+}
+
+// ── Load FFB penalty rows ──────────────────────────────────────────────────
+function ffbLoadPenaltyRows(estate) {
+    if (_ffbPenaltyRows.estate === estate && _ffbPenaltyRows.loaded) return Promise.resolve(_ffbPenaltyRows.rows);
+    _ffbPenaltyRows = { estate: estate, rows: [], loaded: false };
+    if (!estate) { _ffbPenaltyRows.loaded = true; return Promise.resolve([]); }
+    return api('port_ffb_penalty?select=*&estate=eq.' + encodeURIComponent(estate) + '&order=year.desc,month.asc')
+        .then(function(rows) {
+            _ffbPenaltyRows.rows = rows || [];
+            _ffbPenaltyRows.loaded = true;
+            return _ffbPenaltyRows.rows;
+        })
+        .catch(function(e) {
+            console.warn('[MR] ffbLoadPenaltyRows', e);
+            _ffbPenaltyRows.loaded = true;
+            return [];
+        });
+}
+
+// ── Area helpers ───────────────────────────────────────────────────────────
+function mrTotalAreaHa() { return _mrAreaHa; }
+function mrTotalArea() {
+    var ha = mrTotalAreaHa();
+    return ha > 0 ? ha.toFixed(2) + ' Ha' : '—';
+}
+
+// ── Chart specifications ───────────────────────────────────────────────────
+function mrChartSpecs(year) {
+    var prev = String(year - 1), cur = String(year);
+    return [
+        { title: 'Jumlah Baja Ditabur', yLabel: 'kg / pokok', yMax: 10, step: 2,
+          series: [
+            { key: 'baja_sasaran', type: 'line', label: 'Sasaran', color: MR_COLORS.target, dashed: true, labelPos: 'above' },
+            { key: 'baja_pencapaian', type: 'line', label: 'Pencapaian', color: '#E6B400', fill: 'rgba(255,217,102,.45)', labelPos: 'above', labelColor: '#E69138' },
+          ] },
+        { title: 'Jumlah Penombak', yLabel: 'Orang', yMax: 15, step: 5,
+          series: [
+            { key: 'penombak_prev', type: 'bar', label: prev, color: MR_COLORS.y25blue },
+            { key: 'penombak', type: 'bar', label: cur, color: MR_COLORS.y26yellow },
+            { key: 'penombak_sasaran', type: 'line', label: 'Sasaran', color: MR_COLORS.target, dashed: true, labelPos: 'above' },
+          ] },
+        { title: 'Produktiviti Penombak (MT/Hari)', yLabel: 'MT / Hari', yMax: 3, step: 1, decimals: 2,
+          series: [
+            { key: 'produktiviti', type: 'bar', label: 'Pencapaian', color: MR_COLORS.y26yellow },
+            { key: 'produktiviti_sasaran', type: 'line', label: 'Sasaran', color: MR_COLORS.target, dashed: true, labelPos: 'above', decimals: 1 },
+          ] },
+        { title: 'Hasil FFB Bulanan', yLabel: 'MT', yMax: 450, step: 50, decimals: 0,
+          series: [
+            { key: 'ffb_prev', type: 'bar', label: prev, color: MR_COLORS.pink25 },
+            { key: 'ffb', type: 'bar', label: cur, color: MR_COLORS.y26yellow, labelPos: 'middle' },
+          ] },
+        { title: 'Kumulatif Hasil FFB', yLabel: 'MT', yMax: 4500, step: 750, decimals: 0,
+          series: [
+            { key: 'ffb_kum_prev', type: 'bar', label: prev, color: MR_COLORS.y25blue },
+            { key: 'ffb_kum', type: 'bar', label: cur, color: MR_COLORS.y26yellow, labelPos: 'middle' },
+            { key: 'ffb_kum_sasaran', type: 'line', label: 'Sasaran', color: MR_COLORS.target, dashed: true, stepped: true, fill: 'rgba(255,0,0,.22)', noPoints: true, labelPos: 'above' },
+          ] },
+        { title: 'Grading Buah (%)', yLabel: '%', yMax: 100, step: 25, percent: true, decimals: 2,
+          series: [
+            { key: 'grading_prev', type: 'bar', label: prev, color: MR_COLORS.pink25 },
+            { key: 'grading', type: 'bar', label: cur, color: MR_COLORS.y26yellow, labelPos: 'middle' },
+          ] },
+        { title: 'Kumulatif Hasil Sehektar (MT/Ha)', yLabel: 'MT / Ha', yMax: 40, step: 5, decimals: 2,
+          series: [
+            { key: 'ha_kum_prev', type: 'bar', label: prev, color: MR_COLORS.y25blue },
+            { key: 'ha_kum', type: 'bar', label: cur, color: MR_COLORS.y26yellow, labelPos: 'middle' },
+            { key: 'ha_kum_sasaran', type: 'line', label: 'Sasaran', color: MR_COLORS.target, dashed: true, stepped: true, fill: 'rgba(255,0,0,.22)', noPoints: true, labelPos: 'above' },
+          ] },
+        { title: 'Penanaman Anak Sawit', yLabel: 'Bibit', yMax: 1000, step: 250,
+          series: [
+            { key: 'tanam', type: 'bar', label: 'Pencapaian', color: MR_COLORS.y26yellow },
+            { key: 'tanam_kum', type: 'line', label: 'Pencapaian (Kumulative)', color: MR_COLORS.blue, labelPos: 'above' },
+          ] },
+        { title: 'Hujan', yLabel: 'mm', yMax: 800, step: 200,
+          series: [
+            { key: 'hujan_prev', type: 'bar', label: prev, color: MR_COLORS.rain25, labelColor: '#fff' },
+            { key: 'hujan', type: 'bar', label: cur, color: MR_COLORS.y26yellow },
+          ] },
+        { title: 'Penyelenggaraan Ladang', subtitle: 'Pusingan 1-3 (Blanket Spray)', yLabel: '%', yMax: 100, step: 25, percent: true,
+          series: [
+            { key: 'spray_r13', type: 'bar', label: 'Pusingan 1, 3', color: MR_COLORS.y26yellow },
+            { key: 'spray_r2x', type: 'bar', label: 'Pusingan 2, Extra', color: MR_COLORS.round2 },
+            { key: 'spray_sasaran', type: 'bar', label: 'Sasaran (%)', color: 'rgba(255,0,0,.3)', border: MR_COLORS.target, dashedBar: true, labelColor: MR_COLORS.target, labelPos: 'top', wide: true },
+          ] },
+        { title: 'Penyelenggaraan Ladang', subtitle: 'Pusingan 1-2 (Selective Slashing)', yLabel: '%', yMax: 100, step: 25, percent: true,
+          series: [
+            { key: 'slash_r1', type: 'bar', label: 'Pusingan 1', color: MR_COLORS.y26yellow },
+            { key: 'slash_r2', type: 'bar', label: 'Pusingan 2', color: MR_COLORS.round2 },
+            { key: 'slash_sasaran', type: 'bar', label: 'Sasaran (%)', color: 'rgba(255,0,0,.3)', border: MR_COLORS.target, dashedBar: true, labelColor: MR_COLORS.target, labelPos: 'top', wide: true },
+          ] },
+        { title: 'Kes CARLOS', yLabel: 'Jumlah Kes', yMax: 400, step: 100,
+          series: [
+            { key: 'carlos_buka', type: 'bar', label: 'Buka', color: MR_COLORS.open, labelColor: MR_COLORS.target, labelPos: 'top' },
+            { key: 'carlos_tutup', type: 'bar', label: 'Tutup', color: MR_COLORS.closed, labelPos: 'middle' },
+            { key: 'carlos_belum', type: 'bar', label: 'Belum', color: MR_COLORS.pending },
+          ] },
+        { title: 'Penalti Isu kepada Penombak (' + cur + ')', yLabel: 'RM', yMax: 1000, step: 250,
+          series: [
+            { key: 'penalti', type: 'bar', label: 'Jumlah Penalti', color: MR_COLORS.y26yellow, labelPos: 'top' },
+            { key: 'downgraded', type: 'line', label: 'Jumlah Downgraded FFB (Bunch)', color: MR_COLORS.blue, labelPos: 'above' },
+          ] },
+    ];
+}
+
+// ── Figures for one estate and report month ────────────────────────────────
+function mgmtReportFigures(estate, ym) {
+    var year = parseInt(ym.slice(0, 4), 10);
+    var hit = MR_SAMPLE_FIGURES[estate] && MR_SAMPLE_FIGURES[estate][String(year)];
+    var series = Object.assign({}, hit ? hit.series : {});
+    var rows = _mrRows.key === estate + '|' + year ? _mrRows.rows : [];
+    var got = function(y, field) {
+        return MR_MONTHS.map(function(m, i) {
+            var r = rows.find(function(x) { return x.year === y && x.month === i + 1; });
+            return r && r[field] != null ? Number(r[field]) : null;
+        });
+    };
+    var cum = function(arr) {
+        var t = 0;
+        return arr.map(function(v) { if (v == null) return null; t += v; return Math.round(t * 1000) / 1000; });
+    };
+    var area = mrTotalAreaHa();
+    var perHa = function(arr) {
+        return arr.map(function(v) { return (v == null || !area) ? null : Math.round((v / area) * 100) / 100; });
+    };
+    var put = function(key, arr) { if (arr.some(function(v) { return v != null; })) series[key] = arr; };
+    var fromDb = rows.length > 0;
+
+    // port_mgmt_monthly overrides sample data for core FFB metrics
+    if (fromDb) {
+        var ffb = got(year, 'ffb_mt'), ffbPrev = got(year - 1, 'ffb_mt');
+        put('ffb', ffb); put('ffb_prev', ffbPrev);
+        put('ffb_kum', cum(ffb)); put('ffb_kum_prev', cum(ffbPrev));
+        put('ha_kum', perHa(cum(ffb))); put('ha_kum_prev', perHa(cum(ffbPrev)));
+        put('grading', got(year, 'grading_pct')); put('grading_prev', got(year - 1, 'grading_pct'));
+    }
+
+    // port_ffb_production — authoritative source for FFB, harvesters, grading
+    if (_ffbAllRows.loaded && _ffbAllRows.estate === estate) {
+        delete series.ffb; delete series.ffb_prev;
+        delete series.ffb_kum; delete series.ffb_kum_prev;
+        delete series.ha_kum; delete series.ha_kum_prev;
+        delete series.ffb_kum_sasaran; delete series.ha_kum_sasaran;
+        delete series.grading; delete series.grading_prev;
+        delete series.penombak; delete series.penombak_prev; delete series.penombak_sasaran;
+        delete series.produktiviti;
+        var ffbRows = _ffbAllRows.rows;
+        var gotFfb = function(y, field) {
+            return MR_MONTHS.map(function(m, i) {
+                var r = ffbRows.find(function(x) { return x.year === y && x.month === i + 1; });
+                return r && r[field] != null ? Number(r[field]) : null;
+            });
+        };
+        var ffb2 = gotFfb(year, 'ffb_mt'), ffbPrev2 = gotFfb(year - 1, 'ffb_mt');
+        var harv = gotFfb(year, 'harvesters');
+        var target = gotFfb(year, 'ffb_target');
+        put('ffb', ffb2); put('ffb_prev', ffbPrev2);
+        put('ffb_kum', cum(ffb2)); put('ffb_kum_prev', cum(ffbPrev2));
+        put('ha_kum', perHa(cum(ffb2))); put('ha_kum_prev', perHa(cum(ffbPrev2)));
+        put('ffb_kum_sasaran', cum(target)); put('ha_kum_sasaran', perHa(cum(target)));
+        put('grading', gotFfb(year, 'grading_pct')); put('grading_prev', gotFfb(year - 1, 'grading_pct'));
+        put('penombak', harv); put('penombak_prev', gotFfb(year - 1, 'harvesters'));
+        put('penombak_sasaran', gotFfb(year, 'harvester_target'));
+        put('produktiviti', ffb2.map(function(v, i) {
+            return (v != null && harv[i] != null && harv[i] > 0) ? Math.round(v / harv[i] / 26 * 100) / 100 : null;
+        }));
+    }
+
+    // port_ffb_penalty — authoritative penalty source
+    if (_ffbPenaltyRows.loaded && _ffbPenaltyRows.estate === estate) {
+        delete series.penalti; delete series.downgraded;
+        var penRows = _ffbPenaltyRows.rows;
+        var getPen = function(y, field) {
+            return MR_MONTHS.map(function(m, i) {
+                var r = penRows.find(function(x) { return x.year === y && x.month === i + 1; });
+                return r && r[field] != null ? Number(r[field]) : null;
+            });
+        };
+        put('penalti', getPen(year, 'penalty_rm'));
+        put('downgraded', getPen(year, 'downgraded_bunch'));
+    }
+
+    // Rainfall — from localStorage key set by rainfall module, or loaded from API
+    var _rfData = (function() {
+        try {
+            var lsData = JSON.parse(localStorage.getItem('port_rainfall_txns::' + estate));
+            if (Array.isArray(lsData) && lsData.length > 0) return lsData;
+        } catch(e) {}
+        return [];
+    })();
+    var _rfMonth = function(yr) {
+        var totals = new Array(12).fill(null);
+        _rfData.forEach(function(t) {
+            if (!t.date || t.mm == null) return;
+            if (parseInt(t.date.slice(0, 4), 10) !== yr) return;
+            var mo = parseInt(t.date.slice(5, 7), 10) - 1;
+            if (mo >= 0 && mo < 12) totals[mo] = (totals[mo] || 0) + (parseFloat(t.mm) || 0);
+        });
+        return totals;
+    };
+    put('hujan', _rfMonth(year));
+    put('hujan_prev', _rfMonth(year - 1));
+
+    return { series: series, notes: hit ? hit.notes || [] : [], sample: !!hit && !fromDb, fromDb: fromDb };
+}
+
+// ── Report month ───────────────────────────────────────────────────────────
+function mrReportMonth() {
+    var el = document.getElementById('mrMonth');
+    var now = new Date();
+    var cur = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    if (el && !el.value) el.value = cur;
+    return (el && el.value) || cur;
+}
+
+// ── Build chart data ───────────────────────────────────────────────────────
+function mgmtReportData() {
+    var estate = activeEstate || '';
+    var ym = mrReportMonth();
+    var year = parseInt(ym.slice(0, 4), 10), mi = parseInt(ym.slice(5, 7), 10) - 1;
+    var fig = mgmtReportFigures(estate, ym);
+    var upTo = function(arr) {
+        return MR_MONTHS.map(function(m, i) { return (arr && i <= mi && arr[i] != null) ? arr[i] : null; });
+    };
+    var prevYear = function(arr) {
+        return MR_MONTHS.map(function(m, i) { return (arr && arr[i] != null) ? arr[i] : null; });
+    };
+    var charts = mrChartSpecs(year).map(function(c) {
+        var series = c.series.map(function(sr) {
+            return Object.assign({}, sr, {
+                data: /_prev$/.test(sr.key) ? prevYear(fig.series[sr.key]) : upTo(fig.series[sr.key]),
+            });
+        });
+        var pending = !series.some(function(sr) {
+            return !/_prev$|_sasaran$/.test(sr.key) && sr.data.some(function(v) { return v != null; });
+        });
+        return Object.assign({}, c, { series: series, pending: pending });
+    });
+    return {
+        estate: estate, ym: ym, sample: fig.sample, fromDb: fig.fromDb,
+        company: estate ? estate.toUpperCase() : '—',
+        title: 'PENILAIAN PRESTASI LADANG (' + MR_MONTHS_MS[mi] + ' ' + year + ')',
+        totalArea: 'Total Area: ' + mrTotalArea(),
+        section: 'OPERASI LADANG',
+        year: year, notes: fig.notes, charts: charts,
+    };
+}
+
+// ── Value-label Chart.js plugin ────────────────────────────────────────────
+var mrValueLabels = {
+    id: 'mrValueLabels',
+    afterDatasetsDraw: function(chart) {
+        var ctx = chart.ctx;
+        chart.data.datasets.forEach(function(ds, di) {
+            var meta = chart.getDatasetMeta(di);
+            if (meta.hidden) return;
+            var cfg = ds._mr || {};
+            var fmt = function(v) {
+                var n = cfg.decimals != null ? Number(v).toFixed(cfg.decimals) : Number(v).toLocaleString('en-US');
+                return cfg.percent ? n + '%' : n;
+            };
+            ctx.save();
+            ctx.font = (cfg.isLine ? 'bold 11px' : 'bold 10.5px') + ' "Times New Roman", serif';
+            ctx.textAlign = 'center';
+            meta.data.forEach(function(el, i) {
+                var v = ds.data[i];
+                if (v == null) return;
+                var text = fmt(v);
+                var x = el.x, y;
+                if (cfg.isLine) {
+                    if (cfg.noPoints && i > 0 && ds.data[i - 1] === v) return;
+                    y = el.y - 6; ctx.textBaseline = 'bottom';
+                } else if (cfg.labelPos === 'top') {
+                    y = el.y - 4; ctx.textBaseline = 'bottom';
+                } else if (cfg.labelPos === 'middle') {
+                    y = (el.y + el.base) / 2; ctx.textBaseline = 'middle';
+                } else {
+                    y = el.base - 6; ctx.textBaseline = 'bottom';
+                    if (el.base - el.y < 18) { y = el.y - 4; }
+                }
+                if (!cfg.isLine && cfg.labelPos !== 'top') {
+                    var w = ctx.measureText(text).width + 8;
+                    ctx.fillStyle = cfg.labelColor === '#fff' ? 'rgba(0,0,0,0)' : 'rgba(255,255,255,.85)';
+                    var by = ctx.textBaseline === 'middle' ? y - 8 : y - 14;
+                    ctx.beginPath(); ctx.roundRect(x - w / 2, by, w, 16, 4); ctx.fill();
+                }
+                ctx.fillStyle = cfg.labelColor || (cfg.isLine ? ds.borderColor : '#111');
+                ctx.fillText(text, x, y);
+            });
+            ctx.restore();
+        });
+    },
+};
+
+var _mrCharts = [];
+
+// ── Render: draw charts ────────────────────────────────────────────────────
+function drawMgmtReport() {
+    var sheet = document.getElementById('mgmtReportSheet');
+    if (!sheet) return;
+    _mrCharts.forEach(function(c) { try { c.destroy(); } catch(e) {} });
+    _mrCharts = [];
+    var R = mgmtReportData();
+    var notice = document.getElementById('mrNotice');
+    if (!R.estate) {
+        sheet.innerHTML = '<p class="mr-empty">Choose an estate at the top of the page first.</p>';
+        if (notice) notice.style.display = 'none';
+        return;
+    }
+    if (notice) {
+        notice.style.display = R.fromDb ? 'none' : '';
+        notice.textContent = R.sample
+            ? 'Figures on this sheet are typed in from the printed report. Use “Input figures” to key in the real monthly figures.'
+            : 'No figures for this estate and month yet. Use “Input figures” to key in the monthly figures.';
+    }
+    var esc = function(t) {
+        return String(t == null ? '' : t).replace(/[&<>"]/g, function(c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+        });
+    };
+    sheet.innerHTML =
+        '<div class="mr-head"><div class="mr-company">' + esc(R.company) + '</div><div class="mr-title">' + esc(R.title) + '</div></div>' +
+        '<div class="mr-meta"><span>' + esc(R.totalArea) + '</span></div>' +
+        (R.section ? '<div class="mr-section">' + esc(R.section) + '</div>' : '') +
+        '<div class="mr-grid">' + R.charts.map(function(c, i) {
+            return '<div class="mr-card"><h4>' + esc(c.title) + '</h4>' +
+                (c.subtitle ? '<p class="mr-sub">' + esc(c.subtitle) + '</p>' : '') +
+                (c.pending ? '<p class="mr-pending">Pending input</p>' : '') +
+                '<div class="mr-canvas"><canvas id="mrChart' + i + '"></canvas></div></div>';
+        }).join('') + '</div>' +
+        (R.notes && R.notes.length ? '<div class="mr-notes">' + R.notes.map(function(n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</div>' : '');
+
+    if (typeof Chart === 'undefined') return;
+    R.charts.forEach(function(c, i) {
+        var canvas = document.getElementById('mrChart' + i);
+        if (!canvas) return;
+        var datasets = c.series.map(function(sr) {
+            var isLine = sr.type === 'line';
+            var base = {
+                label: sr.label, data: sr.data, order: isLine ? 0 : 1,
+                _mr: { isLine: isLine, decimals: sr.decimals != null ? sr.decimals : c.decimals, percent: !!c.percent, labelPos: sr.labelPos, labelColor: sr.labelColor, noPoints: sr.noPoints },
+            };
+            if (isLine) return Object.assign(base, {
+                type: 'line', borderColor: sr.color, borderWidth: 2, borderDash: sr.dashed ? [6, 4] : [],
+                pointRadius: sr.noPoints ? 0 : 4, pointHoverRadius: 5, pointBackgroundColor: sr.color, pointBorderColor: sr.color,
+                stepped: sr.stepped ? 'middle' : false, tension: 0, spanGaps: false,
+                fill: sr.fill ? 'origin' : false, backgroundColor: sr.fill || sr.color,
+            });
+            return Object.assign(base, {
+                type: 'bar', backgroundColor: sr.color, borderColor: sr.border || 'rgba(0,0,0,.35)', borderWidth: sr.dashedBar ? 0 : 1,
+                borderRadius: 3, borderSkipped: 'bottom', categoryPercentage: 0.78, barPercentage: sr.wide ? 1.9 : 0.9, grouped: !sr.wide,
+            });
+        });
+        // Auto-scale Y-axis if data exceeds the spec's yMax
+        var chartMax = c.yMax, chartStep = c.step;
+        if (!c.percent) {
+            var allVals = datasets.reduce(function(acc, ds) {
+                return acc.concat((ds.data || []).filter(function(v) { return v != null && !isNaN(v); }));
+            }, []);
+            var dataMax = allVals.length > 0 ? Math.max.apply(null, allVals) : 0;
+            if (dataMax > c.yMax) {
+                var target = dataMax * 1.12;
+                var rawStep = target / 5;
+                var mag = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
+                chartStep = Math.ceil(rawStep / mag) * mag;
+                chartMax = Math.ceil(target / chartStep) * chartStep;
+            }
+        }
+        _mrCharts.push(new Chart(canvas, {
+            type: 'bar',
+            data: { labels: MR_MONTHS, datasets: datasets },
+            plugins: [mrValueLabels],
+            options: {
+                responsive: true, maintainAspectRatio: false, animation: false,
+                layout: { padding: { top: 14 } },
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    x: { grid: { display: false }, ticks: { font: { family: '"Times New Roman", serif', size: 11 }, color: '#111' } },
+                    y: { beginAtZero: true, max: chartMax,
+                         ticks: { stepSize: chartStep, font: { family: '"Times New Roman", serif', size: 11 }, color: '#111',
+                             callback: function(v) {
+                                 return c.percent ? v + '%' : (c.decimals === 2 && chartMax <= 40 ? Number(v).toFixed(2) : Number(v).toLocaleString('en-US'));
+                             }
+                         },
+                         title: { display: !!c.yLabel, text: c.yLabel, font: { family: '"Times New Roman", serif', size: 12 }, color: '#111' },
+                         grid: { color: '#D9D9D9' } },
+                },
+                plugins: {
+                    legend: { position: 'bottom', labels: { sort: function(a, b) { return a.datasetIndex - b.datasetIndex; }, boxWidth: 12, boxHeight: 12,
+                              font: { family: '"Times New Roman", serif', size: 12 }, color: '#111', usePointStyle: false }, onClick: null },
+                    tooltip: { callbacks: { label: function(t) { return ' ' + t.dataset.label + ': ' + (t.raw == null ? '-' : t.raw) + (c.percent ? '%' : ''); } } },
+                },
+            },
+        }));
+    });
+}
+
+// ── Render: trigger data loads then draw ───────────────────────────────────
+function renderMgmtReport() {
+    var estate = activeEstate || '';
+    var year = parseInt(mrReportMonth().slice(0, 4), 10);
+    var btn = document.getElementById('mrInputBtn');
+    if (btn) btn.style.display = estate ? '' : 'none';
+    drawMgmtReport();
+    if (!estate) return;
+    var redraw = function() { drawMgmtReport(); };
+    if (!(_mrRows.key === estate + '|' + year && _mrRows.loaded)) {
+        mrLoadRows(estate, year).then(redraw);
+    }
+    if (!(_ffbAllRows.estate === estate && _ffbAllRows.loaded)) {
+        ffbLoadAllRows(estate).then(redraw);
+    }
+    if (!(_ffbPenaltyRows.estate === estate && _ffbPenaltyRows.loaded)) {
+        ffbLoadPenaltyRows(estate).then(redraw);
+    }
+    if (_mrAreaHa === 0) {
+        loadEstateArea(estate).then(redraw);
+    }
+    // Load rainfall into localStorage if not already there
+    loadRainfallForMgmt(estate).then(redraw);
+}
+
+// ── Input modal ────────────────────────────────────────────────────────────
+function openMgmtInput() {
+    var estate = activeEstate || '';
+    if (!estate) return;
+    document.getElementById('mrInputEstate').textContent = estate;
+    document.getElementById('mrInMonth').value = mrReportMonth();
+    document.getElementById('mrInputErr').style.display = 'none';
+    document.getElementById('mrInputModal').style.display = '';
+    var year = parseInt(mrReportMonth().slice(0, 4), 10);
+    mrLoadRows(estate, year).then(fillMgmtInput);
+    fillMgmtInput();
+}
+
+function closeMgmtInput() {
+    document.getElementById('mrInputModal').style.display = 'none';
+}
+
+function fillMgmtInput() {
+    var ym = document.getElementById('mrInMonth').value || mrReportMonth();
+    var year = parseInt(ym.slice(0, 4), 10), month = parseInt(ym.slice(5, 7), 10);
+    var estate = activeEstate || '';
+    var go = function() {
+        var r = mrRow(year, month) || {};
+        var set = function(id, v) { document.getElementById(id).value = v == null ? '' : v; };
+        set('mrInFfb', r.ffb_mt); set('mrInGrading', r.grading_pct);
+        set('mrInHarvesters', r.harvesters); set('mrInNotes', r.notes);
+    };
+    if (_mrRows.key === estate + '|' + year && _mrRows.loaded) go();
+    else mrLoadRows(estate, year).then(go);
+}
+
+function saveMgmtInput() {
+    var estate = activeEstate || '';
+    var ym = document.getElementById('mrInMonth').value;
+    var err = document.getElementById('mrInputErr');
+    if (!estate || !/^\d{4}-\d{2}$/.test(ym)) {
+        err.textContent = 'Choose the month first.';
+        err.style.display = '';
+        return;
+    }
+    var num = function(id) {
+        var v = document.getElementById(id).value.trim();
+        return v === '' ? null : Number(v);
+    };
+    var row = {
+        estate: estate,
+        company_id: session ? session.company_id || null : null,
+        year: parseInt(ym.slice(0, 4), 10),
+        month: parseInt(ym.slice(5, 7), 10),
+        ffb_mt: num('mrInFfb'),
+        grading_pct: num('mrInGrading'),
+        harvesters: num('mrInHarvesters'),
+        notes: document.getElementById('mrInNotes').value.trim() || null,
+        source: 'manual',
+        updated_by: session ? session.name || null : null,
+        updated_at: new Date().toISOString(),
+    };
+    if ([row.ffb_mt, row.grading_pct, row.harvesters].some(function(v) { return v != null && !(v >= 0); }) ||
+        (row.grading_pct != null && row.grading_pct > 100)) {
+        err.textContent = 'Please check the numbers.';
+        err.style.display = '';
+        return;
+    }
+    var btn = document.getElementById('mrInSave');
+    btn.disabled = true;
+    err.style.display = 'none';
+    api('port_mgmt_monthly?on_conflict=estate,year,month&select=*', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(row),
+    }).then(function(data) {
+        var saved = (Array.isArray(data) && data[0]) ? data[0] : row;
+        if (_mrRows.key === estate + '|' + row.year) {
+            _mrRows.rows = _mrRows.rows.filter(function(r) { return !(r.year === row.year && r.month === row.month); }).concat([saved]);
+        } else {
+            _mrRows = { key: estate + '|' + row.year, rows: [saved], loaded: false };
+        }
+        closeMgmtInput();
+        renderMgmtReport();
+        btn.disabled = false;
+    }).catch(function(e) {
+        console.error('[MR] save figures', e);
+        err.textContent = 'Could not save. ' + (e && e.message ? '(' + e.message + ')' : '');
+        err.style.display = '';
+        btn.disabled = false;
+    });
+}
+
+// ── Print ──────────────────────────────────────────────────────────────────
+// A4 portrait with 1.5cm margins → printable width ≈ 680px.
+// 2 columns with 6px gap → each column ≈ 337px wide.
+var PRINT_COL_W = 337, PRINT_COL_H = 150;
+var _printActive = false;
+
+function _resizeChartsForPrint() {
+    if (_printActive) return;
+    _printActive = true;
+    _mrCharts.forEach(function(c) {
+        try { c.resize(PRINT_COL_W, PRINT_COL_H); } catch(e) {}
+    });
+}
+
+function _restoreChartsAfterPrint() {
+    _mrCharts.forEach(function(c) {
+        try { c.resize(); } catch(e) {}
+    });
+    _printActive = false;
+}
+
+window.addEventListener('beforeprint', _resizeChartsForPrint);
+window.addEventListener('afterprint', _restoreChartsAfterPrint);
+
+function printMgmtReport() {
+    _resizeChartsForPrint();
+    // Give the resize a tick to flush before the print dialog opens
+    setTimeout(function() { window.print(); }, 150);
+}
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+(function boot() {
+    if (!session) {
+        window.location.href = '../';
+        return;
+    }
+    document.getElementById('authRedirect').style.display = 'none';
+    document.getElementById('topHeaderBar').style.display = '';
+    document.getElementById('mainContent').style.display = '';
+    var lang = localStorage.getItem('opp_lang') || 'en';
+    setLang(lang);
+    updateAvatarFromSession(session);
+    populateTopCompanyPicker();
+    var def = loadEstates();
+    populateTopEstatePicker(locs, def);
+    activeEstate = def;
+    renderMgmtReport();
+})();
+</script>
+</body>
+</html>
