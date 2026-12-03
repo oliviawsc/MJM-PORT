@@ -342,7 +342,7 @@
 
     async function api(path, opt) {
         const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
-        if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = j.message || j.hint || m; } catch (e) {} throw new Error(m); }
+        if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = (j.message || j.hint || m) + (j.details ? ' | ' + j.details : ''); } catch (e) {} throw new Error(m); }
         return res.status === 204 ? null : res.json();
     }
     const note = (html, kind) => { $('note').innerHTML = html ? '<p class="note ' + (kind || 'warn') + '">' + html + '</p>' : ''; };
@@ -693,8 +693,13 @@
         // check
         const missing = draft.find((r) => !(r.block || '').trim());
         if (missing) { toast('Every row needs a block'); const tr = $('gridBody').querySelector('tr[data-key="' + missing._key + '"] input[data-k="block"]'); if (tr) tr.focus(); return; }
-        const seen = new Set();
-        for (const r of draft) { const k = [r.division || '', r.phase || '', r.block].join('|'); if (seen.has(k)) { toast('Block ' + r.block + ' is listed twice under the same division and phase'); return; } seen.add(k); }
+        const seen = new Map();
+        $('gridBody').querySelectorAll('input.bad').forEach((i) => i.classList.remove('bad'));
+        for (let i = 0; i < draft.length; i++) {
+            const r = draft[i], k = [r.division || '', r.phase || '', r.block].map((x) => String(x).trim().toLowerCase()).join('|');
+            if (seen.has(k)) { const j = seen.get(k); [i, j].forEach((n) => { const inp = $('gridBody').querySelector('tr[data-key="' + draft[n]._key + '"] input[data-k="block"]'); if (inp) inp.classList.add('bad'); }); toast('Block ' + r.block.trim() + ' is listed twice (rows ' + (j + 1) + ' and ' + (i + 1) + ')' + (r.phase || r.division ? ' under ' + [r.division, r.phase && 'phase ' + r.phase].filter(Boolean).join(' / ') : '')); return; }
+            seen.set(k, i);
+        }
         const now = new Date().toISOString(), who = session.email || '';
         const toBody = (r, i) => {
             const yr = String(r.year_planted == null ? '' : r.year_planted).trim();
@@ -715,7 +720,7 @@
             toast('Saved'); load();
         } catch (e) {
             $('saveBtn').disabled = false;
-            toast(/duplicate|unique/i.test(e.message) ? 'A block is listed twice under the same division and phase' : /area_ha_prev|palm_count_prev|project_id/.test(e.message) ? 'Run docs/run-after-setup.sql in Supabase first' : 'Save failed: ' + e.message);
+            toast(/duplicate|unique/i.test(e.message) ? 'The database already has this block: ' + (e.message.match(/\(([^)]*)\)=\(([^)]*)\)/) ? e.message.match(/\(([^)]*)\)=\(([^)]*)\)/)[2] : '') + (/port_estate_blocks_estate_division_phase_block_key/.test(e.message) ? ' (old rule: run docs/run-after-setup.sql again)' : '') : /area_ha_prev|palm_count_prev|project_id/.test(e.message) ? 'Run docs/run-after-setup.sql in Supabase first' : 'Save failed: ' + e.message);
         }
     }
     // Map dates: on the project (or, before History is set up, on port_estate_meta)
