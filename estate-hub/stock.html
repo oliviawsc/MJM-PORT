@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#166534">
+    <title>Stock · Estate Hub</title>
+    <link rel="icon" type="image/png" href="../public/palm-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #F0FDF4; min-height: 100vh; }
+
+        /* ── Top bar ── */
+        #topBar { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 56px; background: linear-gradient(90deg,rgba(220,252,231,.92),rgba(187,247,208,.85)); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(167,243,208,.8); position: fixed; top: 0; left: 0; right: 0; z-index: 90; }
+        .tb-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+        .tb-back { display: flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 8px; border: 1px solid #BBF7D0; background: #DCFCE7; color: #166534; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0; text-decoration: none; }
+        .tb-back:hover { background: #BBF7D0; }
+        .tb-pick { position: relative; }
+        .tb-btn { height: 32px; padding: 0 26px 0 10px; border: 1px solid #BBF7D0; border-radius: 8px; background: #fff; font-family: Inter, sans-serif; font-size: 12px; font-weight: 600; color: #166534; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; position: relative; }
+        .tb-btn::after { content: ''; position: absolute; right: 8px; top: 11px; width: 6px; height: 6px; border-right: 2px solid #166534; border-bottom: 2px solid #166534; transform: rotate(45deg); }
+        .tb-es-btn::before { content: ''; position: absolute; left: 8px; top: 10px; width: 7px; height: 7px; border: 2px solid #166534; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+        .tb-es-btn { padding-left: 24px; }
+        .tb-menu { display: none; position: absolute; left: 0; top: 38px; min-width: 100%; width: max-content; max-width: 70vw; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #BBF7D0; border-radius: 10px; box-shadow: 0 12px 32px rgba(22,101,52,.12); padding: 4px; z-index: 400; }
+        .tb-menu.open { display: block; }
+        .tb-menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 12px; border-radius: 6px; font-family: Inter, sans-serif; font-size: 13px; color: #0F172A; cursor: pointer; white-space: nowrap; }
+        .tb-menu button:hover { background: #F0FDF4; }
+        .tb-menu button.on { font-weight: 700; color: #166534; }
+        .tb-who { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .tb-name b { display: block; font-size: 13px; font-weight: 500; color: #0F172A; white-space: nowrap; max-width: 100px; overflow: hidden; text-overflow: ellipsis; }
+        .tb-name small { display: block; font-size: 11px; color: #64748B; }
+        .tb-avatar { width: 30px; height: 30px; border-radius: 50%; background: #DCFCE7; color: #166534; display: grid; place-items: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+        .tb-logout { width: 32px; height: 32px; border: 0; background: transparent; color: #64748B; cursor: pointer; display: grid; place-items: center; border-radius: 8px; }
+        .tb-logout:hover { background: #DCFCE7; }
+
+        /* ── Tabs ── */
+        #tabBar { display: flex; gap: 0; border-bottom: 2px solid #DCFCE7; margin-bottom: 16px; }
+        .tab-btn { flex: 1; padding: 10px 8px; border: 0; background: transparent; font-family: Inter, sans-serif; font-size: 13px; font-weight: 600; color: #64748B; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; }
+        .tab-btn.active { color: #166534; border-bottom-color: #166534; }
+
+        /* ── Main ── */
+        #main { padding: 68px 16px 60px; max-width: 540px; margin: 0 auto; }
+        .page-title { font-size: 20px; font-weight: 800; color: #166534; margin: 0 0 2px; }
+        .page-sub { font-size: 12px; color: #64748B; margin: 0 0 14px; }
+
+        /* ── Add button ── */
+        .add-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 13px; border: 0; border-radius: 12px; color: #fff; font-family: Inter, sans-serif; font-size: 14px; font-weight: 700; cursor: pointer; margin-bottom: 16px; }
+        .add-btn-fert { background: #166534; }
+        .add-btn-fert:hover { background: #15803D; }
+        .add-btn-chem { background: #7C3AED; }
+        .add-btn-chem:hover { background: #6D28D9; }
+
+        /* ── Form ── */
+        .form-panel { background: #fff; border-radius: 14px; border: 1px solid #DCFCE7; padding: 18px; margin-bottom: 16px; }
+        .form-panel h3 { font-size: 14px; font-weight: 700; margin: 0 0 14px; }
+        .field { margin-bottom: 12px; }
+        .field label { display: block; font-size: 11px; font-weight: 600; color: #64748B; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 5px; }
+        .field input, .field select, .field textarea { width: 100%; border: 1.5px solid #E2E8F0; border-radius: 8px; padding: 10px 12px; font-family: Inter, sans-serif; font-size: 14px; color: #0F172A; background: #fff; outline: none; }
+        .field input:focus, .field select:focus, .field textarea:focus { border-color: #166534; box-shadow: 0 0 0 3px rgba(22,101,52,.08); }
+        .btn-row { display: flex; gap: 10px; margin-top: 6px; }
+        .btn-save { flex: 1; padding: 12px; border: 0; border-radius: 10px; background: #166534; color: #fff; font-family: Inter, sans-serif; font-size: 14px; font-weight: 700; cursor: pointer; }
+        .btn-save:hover { background: #15803D; }
+        .btn-cancel { padding: 12px 18px; border: 1.5px solid #E2E8F0; border-radius: 10px; background: #fff; color: #64748B; font-family: Inter, sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .btn-cancel:hover { background: #F1F5F9; }
+
+        /* ── Record cards ── */
+        .rec-card { background: #fff; border-radius: 12px; border: 1px solid #E2E8F0; padding: 14px; margin-bottom: 10px; }
+        .rec-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+        .rec-info { flex: 1; min-width: 0; }
+        .rec-item { font-size: 15px; font-weight: 700; color: #0F172A; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rec-meta { font-size: 12px; color: #64748B; }
+        .rec-qty { font-size: 14px; font-weight: 700; color: #166534; white-space: nowrap; }
+        .rec-actions { display: flex; gap: 6px; }
+        .rec-btn { width: 32px; height: 32px; border: 1px solid #E2E8F0; border-radius: 8px; background: #fff; cursor: pointer; display: grid; place-items: center; }
+        .rec-btn:hover { background: #F1F5F9; }
+        .rec-btn.del:hover { background: #FEF2F2; border-color: #FCA5A5; color: #DC2626; }
+
+        .empty { text-align: center; padding: 32px; color: #94A3B8; font-size: 14px; }
+        .loading-txt { text-align: center; padding: 24px; color: #94A3B8; font-size: 13px; }
+
+        #authOverlay { display: flex; position: fixed; inset: 0; z-index: 9999; background: #F0FDF4; align-items: center; justify-content: center; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .toast { position: fixed; top: 68px; right: 16px; z-index: 9999; padding: 10px 16px; border-radius: 10px; color: #fff; font-size: 13px; font-weight: 600; max-width: 320px; box-shadow: 0 4px 14px rgba(0,0,0,.2); animation: fadeIn .2s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+
+        .no-estate { background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 12px; padding: 16px; text-align: center; font-size: 13px; color: #9A3412; margin-bottom: 16px; }
+        .cat-badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; margin-bottom: 4px; }
+        .cat-fertilizer { background: #DCFCE7; color: #166534; }
+        .cat-chemical { background: #EDE9FE; color: #7C3AED; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="../port-auth.js?v=1"></script>
+</head>
+<body>
+
+<div id="authOverlay">
+    <div style="text-align:center;">
+        <div style="width:36px;height:36px;border:3px solid #BBF7D0;border-top-color:#166534;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 10px;"></div>
+        <span style="font-size:14px;color:#64748B;">Loading…</span>
+    </div>
+</div>
+
+<div id="topBar" style="display:none;">
+    <div class="tb-left">
+        <a class="tb-back" id="backBtn" href="index.html">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m15 18-6-6 6-6"/></svg>
+            Hub
+        </a>
+        <div class="tb-pick" id="coPick" style="display:none;">
+            <button type="button" class="tb-btn" id="coBtn"></button>
+            <div class="tb-menu" id="coMenu" role="listbox"></div>
+        </div>
+        <div class="tb-pick" id="esPick" style="display:none;">
+            <button type="button" class="tb-btn tb-es-btn" id="esBtn"></button>
+            <div class="tb-menu" id="esMenu" role="listbox"></div>
+        </div>
+    </div>
+    <div class="tb-who">
+        <div class="tb-name"><b id="tbName">—</b><small id="tbEmail">—</small></div>
+        <div class="tb-avatar" id="tbAvatar">?</div>
+        <button class="tb-logout" onclick="logout()" title="Sign out">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+    </div>
+</div>
+
+<div id="main" style="display:none;">
+    <p class="page-title">📦 Stock</p>
+    <p class="page-sub" id="subEstate">Fertilizer &amp; Chemical usage</p>
+
+    <div id="noEstate" class="no-estate" style="display:none;">
+        Please select a location from the top bar to continue.
+    </div>
+
+    <div id="pageContent">
+        <!-- Tabs -->
+        <div id="tabBar">
+            <button class="tab-btn active" id="tab_fert" onclick="switchTab('fert')">🌿 Fertilizer</button>
+            <button class="tab-btn" id="tab_chem" onclick="switchTab('chem')">⚗️ Chemical</button>
+        </div>
+
+        <!-- Fertilizer panel -->
+        <div id="panel_fert">
+            <button class="add-btn add-btn-fert" onclick="showForm('fert')">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Record Fertilizer Usage
+            </button>
+            <div id="list_fert"><div class="loading-txt">Loading…</div></div>
+        </div>
+
+        <!-- Chemical panel -->
+        <div id="panel_chem" style="display:none;">
+            <button class="add-btn add-btn-chem" onclick="showForm('chem')">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Record Chemical Usage
+            </button>
+            <div id="list_chem"><div class="loading-txt">Loading…</div></div>
+        </div>
+
+        <!-- Form (shared) -->
+        <div id="formPanel" class="form-panel" style="display:none;position:fixed;bottom:0;left:0;right:0;z-index:200;border-radius:16px 16px 0 0;border:1px solid #DCFCE7;max-height:90vh;overflow-y:auto;border-bottom:0;">
+            <div style="text-align:center;padding-bottom:4px;">
+                <div style="width:36px;height:4px;background:#E2E8F0;border-radius:2px;margin:0 auto 14px;"></div>
+            </div>
+            <h3 id="formTitle" style="color:#166534;">Record Usage</h3>
+            <input type="hidden" id="editId">
+            <input type="hidden" id="editCat">
+            <div class="field">
+                <label>Date</label>
+                <input type="date" id="fDate">
+            </div>
+            <div class="field">
+                <label id="fItemLabel">Item</label>
+                <select id="fItem">
+                    <option value="">— Select item —</option>
+                </select>
+            </div>
+            <div class="field" id="fBlockWrap">
+                <label>Block / Location</label>
+                <select id="fBlock">
+                    <option value="">— Select block —</option>
+                </select>
+            </div>
+            <div class="field">
+                <label id="fQtyLabel">Quantity</label>
+                <input type="number" id="fQty" step="0.01" min="0" placeholder="0.00">
+            </div>
+            <div class="field" id="fUnitWrap" style="display:none;">
+                <label>Unit</label>
+                <input type="text" id="fUnit" placeholder="kg, L, bags…">
+            </div>
+            <div class="field">
+                <label>Notes (optional)</label>
+                <textarea id="fNotes" rows="2" placeholder="Any remarks…" style="resize:none;"></textarea>
+            </div>
+            <div class="btn-row" style="margin-bottom:24px;">
+                <button class="btn-save" id="saveBtn" onclick="saveRecord()">Save</button>
+                <button class="btn-cancel" onclick="hideForm()">Cancel</button>
+            </div>
+        </div>
+        <div id="formBackdrop" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:199;" onclick="hideForm()"></div>
+    </div>
+</div>
+
+<script>
+var SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+var KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+var SESSION_KEY = 'opp_auth_session';
+var COMPANY_ID_KEY = 'port_company_id';
+var COMPANY_KEY = 'port_company';
+
+function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+async function api(path, opt) {
+    var H = { apikey: KEY, 'Content-Type': 'application/json' };
+    var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
+    if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.hint || m; } catch(e) {} throw new Error(m); }
+    if (res.status === 204) return null;
+    var text = await res.text(); return text ? JSON.parse(text) : null;
+}
+
+var session = null;
+try { session = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch(e) {}
+if (session && session.via !== 'intranet') session = null;
+if (!session) { window.location.href = '../'; }
+
+var companies = session && Array.isArray(session.companies) ? session.companies.filter(function(c) { return c && c.id && c.name; }) : [];
+var params = new URLSearchParams(location.search);
+function findCompany(v) {
+    var x = String(v || '').trim().toLowerCase();
+    if (!x) return null;
+    return companies.find(function(c) { return c.id === v; }) || companies.find(function(c) { return [c.code, c.short_name, c.name].some(function(k) { return (k || '').toLowerCase() === x; }); }) || null;
+}
+var company = findCompany(params.get('gw_company_id')) || findCompany(params.get('gw_company'));
+if (!company) { try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {} }
+if (!company && companies.length === 1) company = companies[0];
+
+var locs = [];
+function loadLocs() {
+    locs = [];
+    if (!company) return '';
+    if (session && session.company_estates && Array.isArray(session.company_estates[company.id])) locs = session.company_estates[company.id].filter(Boolean);
+    if (!locs.length) locs = [company.name];
+    var want = (params.get('gw_estate') || '').trim();
+    try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+    return locs.includes(want) ? want : (locs[0] || '');
+}
+var activeEstate = loadLocs();
+
+var _items = [];      // port_items for active estate
+var _blocks = [];     // port_estate_blocks
+var _fertTxns = [];
+var _chemTxns = [];
+var _activeTab = 'fert';
+
+// ── Toast ──
+function toast(msg, ok) {
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    t.style.background = ok ? '#166534' : '#991b1b';
+    t.onclick = function() { t.remove(); };
+    document.body.appendChild(t);
+    setTimeout(function() { t.remove(); }, 5000);
+}
+
+// ── Load all data for active estate ──
+async function loadAll() {
+    if (!activeEstate) {
+        renderList('fert', []); renderList('chem', []);
+        return;
+    }
+    try {
+        var est = encodeURIComponent(activeEstate);
+        var [items, blocks, txns] = await Promise.all([
+            api('port_items?select=id,name,category,unit&estate=eq.' + est + '&order=name').catch(function() { return []; }),
+            api('port_estate_blocks?select=block,division,phase&estate=eq.' + est + '&order=division&order=phase&order=block').catch(function() { return []; }),
+            api('port_transactions?select=id,date,type,item_id,item_name,qty,unit,location,category,notes,created_at&estate=eq.' + est + '&type=eq.issue&order=date.desc&limit=80').catch(function() { return []; })
+        ]);
+        _items = items || [];
+        _blocks = blocks || [];
+        var all = txns || [];
+        _fertTxns = all.filter(function(t) { return !t.category || t.category === 'fertilizer' || t.category === 'baja'; });
+        _chemTxns = all.filter(function(t) { return t.category === 'chemical' || t.category === 'racun'; });
+    } catch(e) {
+        _items = []; _blocks = [];
+        _fertTxns = []; _chemTxns = [];
+        toast('Could not load data: ' + e.message, false);
+    }
+    renderList('fert', _fertTxns);
+    renderList('chem', _chemTxns);
+}
+
+function renderList(cat, rows) {
+    var el = document.getElementById('list_' + cat);
+    if (!rows || !rows.length) {
+        el.innerHTML = '<div class="empty">No ' + (cat === 'fert' ? 'fertilizer' : 'chemical') + ' records for this location.</div>';
+        return;
+    }
+    el.innerHTML = rows.map(function(r) {
+        var qty = r.qty != null ? r.qty : '—';
+        var unit = r.unit || '';
+        return '<div class="rec-card">' +
+            '<div class="rec-top">' +
+            '<div class="rec-info">' +
+            '<div class="rec-item">' + esc(r.item_name || r.item_id || '—') + '</div>' +
+            '<div class="rec-meta">' + esc(r.date || '') + (r.location ? ' · ' + esc(r.location) : '') + '</div>' +
+            (r.notes ? '<div class="rec-meta" style="margin-top:2px;font-style:italic;">' + esc(r.notes) + '</div>' : '') +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
+            '<span class="rec-qty">' + qty + (unit ? ' ' + esc(unit) : '') + '</span>' +
+            '<div class="rec-actions">' +
+            '<button class="rec-btn" onclick="editRecord(\'' + esc(cat) + '\',' + JSON.stringify(JSON.stringify(r)) + ')" title="Edit">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>' +
+            '<button class="rec-btn del" onclick="deleteRecord(\'' + esc(r.id) + '\')" title="Delete">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="m19 6-.867 13.142A2 2 0 0 1 16.138 21H7.862a2 2 0 0 1-1.995-1.858L5 6m5 0V4h4v2"/></svg></button>' +
+            '</div></div></div></div>';
+    }).join('');
+}
+
+// ── Tabs ──
+function switchTab(tab) {
+    _activeTab = tab;
+    document.getElementById('panel_fert').style.display = tab === 'fert' ? '' : 'none';
+    document.getElementById('panel_chem').style.display = tab === 'chem' ? '' : 'none';
+    document.getElementById('tab_fert').classList.toggle('active', tab === 'fert');
+    document.getElementById('tab_chem').classList.toggle('active', tab === 'chem');
+}
+
+// ── Form ──
+function populateItemSelect(cat) {
+    var sel = document.getElementById('fItem');
+    var catFilter = cat === 'fert' ? ['fertilizer', 'baja'] : ['chemical', 'racun', 'herbicide', 'pesticide'];
+    var filtered = _items.filter(function(i) { return !i.category || catFilter.includes((i.category || '').toLowerCase()); });
+    if (!filtered.length) filtered = _items; // fallback: show all items
+    sel.innerHTML = '<option value="">— Select item —</option>' +
+        filtered.map(function(i) { return '<option value="' + esc(i.id) + '" data-unit="' + esc(i.unit || '') + '">' + esc(i.name) + (i.unit ? ' (' + i.unit + ')' : '') + '</option>'; }).join('');
+}
+
+function populateBlockSelect() {
+    var sel = document.getElementById('fBlock');
+    if (!_blocks.length) {
+        sel.innerHTML = '<option value="">— No blocks found —</option>';
+        return;
+    }
+    sel.innerHTML = '<option value="">— Select block —</option>' +
+        _blocks.map(function(b) {
+            var label = b.block || '';
+            if (b.division) label = b.division + ' / ' + label;
+            return '<option value="' + esc(b.block || '') + '">' + esc(label) + '</option>';
+        }).join('');
+}
+
+document.getElementById('fItem').addEventListener('change', function() {
+    var opt = this.options[this.selectedIndex];
+    var unit = opt ? (opt.dataset.unit || '') : '';
+    if (unit) {
+        document.getElementById('fUnit').value = unit;
+        document.getElementById('fUnitWrap').style.display = '';
+    }
+});
+
+function showForm(cat, rec) {
+    document.getElementById('editCat').value = cat;
+    var isFert = cat === 'fert';
+    document.getElementById('formTitle').textContent = (rec ? 'Edit' : 'Record') + (isFert ? ' Fertilizer' : ' Chemical') + ' Usage';
+    document.getElementById('formTitle').style.color = isFert ? '#166534' : '#7C3AED';
+    document.getElementById('saveBtn').style.background = isFert ? '#166534' : '#7C3AED';
+    document.getElementById('fItemLabel').textContent = isFert ? 'Fertilizer' : 'Chemical';
+    document.getElementById('fQtyLabel').textContent = 'Quantity Used';
+
+    populateItemSelect(cat);
+    populateBlockSelect();
+
+    document.getElementById('editId').value = rec ? (rec.id || '') : '';
+    var today = new Date().toISOString().slice(0, 10);
+    document.getElementById('fDate').value = rec ? (rec.date || today) : today;
+    document.getElementById('fQty').value = rec ? (rec.qty != null ? rec.qty : '') : '';
+    document.getElementById('fNotes').value = rec ? (rec.notes || '') : '';
+
+    if (rec && rec.item_id) {
+        document.getElementById('fItem').value = rec.item_id;
+    }
+    if (rec && rec.location) {
+        document.getElementById('fBlock').value = rec.location;
+    }
+
+    var unit = rec ? (rec.unit || '') : '';
+    document.getElementById('fUnit').value = unit;
+    document.getElementById('fUnitWrap').style.display = unit ? '' : 'none';
+
+    document.getElementById('formPanel').style.display = '';
+    document.getElementById('formBackdrop').style.display = '';
+    document.body.style.overflow = 'hidden';
+}
+
+function hideForm() {
+    document.getElementById('formPanel').style.display = 'none';
+    document.getElementById('formBackdrop').style.display = 'none';
+    document.body.style.overflow = '';
+}
+
+function editRecord(cat, jsonStr) { var r = JSON.parse(jsonStr); showForm(cat, r); }
+
+async function saveRecord() {
+    var cat = document.getElementById('editCat').value;
+    var date = document.getElementById('fDate').value;
+    var itemId = document.getElementById('fItem').value;
+    var block = document.getElementById('fBlock').value;
+    var qty = parseFloat(document.getElementById('fQty').value);
+    var unit = document.getElementById('fUnit').value.trim();
+    var notes = document.getElementById('fNotes').value.trim();
+
+    if (!date) { toast('Please enter a date.', false); return; }
+    if (!itemId) { toast('Please select an item.', false); return; }
+    if (!activeEstate) { toast('Please select a location.', false); return; }
+
+    var itemName = '';
+    var selOpt = document.getElementById('fItem').options[document.getElementById('fItem').selectedIndex];
+    if (selOpt) { itemName = selOpt.text.replace(/ \([^)]*\)$/, ''); }
+
+    var btn = document.getElementById('saveBtn');
+    btn.disabled = true; btn.textContent = 'Saving…';
+
+    try {
+        var editId = document.getElementById('editId').value;
+        var rec = {
+            estate: activeEstate,
+            date: date,
+            type: 'issue',
+            item_id: itemId,
+            item_name: itemName,
+            qty: isNaN(qty) ? null : qty,
+            unit: unit || null,
+            location: block || null,
+            category: cat === 'fert' ? 'fertilizer' : 'chemical',
+            notes: notes || null
+        };
+        if (company) rec.company_id = company.id;
+
+        if (editId) {
+            await api('port_transactions?id=eq.' + encodeURIComponent(editId), {
+                method: 'PATCH',
+                body: JSON.stringify(rec),
+                headers: { 'Prefer': 'return=minimal' }
+            });
+        } else {
+            rec.id = crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+            await api('port_transactions', { method: 'POST', body: JSON.stringify(rec), headers: { 'Prefer': 'return=minimal' } });
+        }
+
+        toast('Saved!', true);
+        hideForm();
+        await loadAll();
+    } catch(e) {
+        toast('Error: ' + e.message, false);
+    } finally {
+        btn.disabled = false; btn.textContent = 'Save';
+    }
+}
+
+async function deleteRecord(id) {
+    if (!confirm('Delete this record?')) return;
+    try {
+        await api('port_transactions?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+        toast('Deleted.', true);
+        await loadAll();
+    } catch(e) { toast('Error: ' + e.message, false); }
+}
+
+// ── Company / estate pickers ──
+function drawPickers() {
+    var coPick = document.getElementById('coPick'), coBtn = document.getElementById('coBtn'), coMenu = document.getElementById('coMenu');
+    if (companies.length > 1) {
+        coPick.style.display = '';
+        coBtn.textContent = company ? company.name : '— Company —';
+        coMenu.innerHTML = companies.map(function(c) {
+            return '<button type="button" data-co="' + esc(c.id) + '" class="' + (company && c.id === company.id ? 'on' : '') + '">' + esc(c.name) + '</button>';
+        }).join('');
+    } else { coPick.style.display = 'none'; }
+
+    var esPick = document.getElementById('esPick'), esBtn = document.getElementById('esBtn'), esMenu = document.getElementById('esMenu');
+    if (locs.length) {
+        esPick.style.display = '';
+        esBtn.textContent = activeEstate || '— Location —';
+        esMenu.innerHTML = locs.map(function(e) {
+            return '<button type="button" data-es="' + esc(e) + '" class="' + (e === activeEstate ? 'on' : '') + '">' + esc(e) + '</button>';
+        }).join('');
+    } else { esPick.style.display = 'none'; }
+
+    var noEstate = document.getElementById('noEstate'), pageContent = document.getElementById('pageContent');
+    if (!activeEstate) { noEstate.style.display = ''; pageContent.style.display = 'none'; }
+    else { noEstate.style.display = 'none'; pageContent.style.display = ''; }
+
+    document.getElementById('subEstate').textContent = activeEstate ? ('Recording for: ' + activeEstate) : 'Select a location above';
+
+    var name = session.name || session.email || '';
+    document.getElementById('tbName').textContent = name;
+    document.getElementById('tbEmail').textContent = (session.email || '').replace(/@psms\.app$/, '');
+    document.getElementById('tbAvatar').textContent = (name.trim()[0] || '?').toUpperCase();
+
+    var backBtn = document.getElementById('backBtn');
+    var back = 'index.html';
+    if (company) back += '?gw_company_id=' + encodeURIComponent(company.id);
+    if (activeEstate) back += (back.includes('?') ? '&' : '?') + 'gw_estate=' + encodeURIComponent(activeEstate);
+    backBtn.href = back;
+}
+
+document.addEventListener('click', function(e) {
+    var coBtn = e.target.closest('#coBtn'), esBtn = e.target.closest('#esBtn');
+    if (coBtn) { var m = document.getElementById('coMenu'); var open = !m.classList.contains('open'); document.querySelectorAll('.tb-menu.open').forEach(function(x) { x.classList.remove('open'); }); if (open) m.classList.add('open'); return; }
+    if (esBtn) { var m2 = document.getElementById('esMenu'); var open2 = !m2.classList.contains('open'); document.querySelectorAll('.tb-menu.open').forEach(function(x) { x.classList.remove('open'); }); if (open2) m2.classList.add('open'); return; }
+    var co = e.target.closest('#coMenu [data-co]');
+    if (co) {
+        document.getElementById('coMenu').classList.remove('open');
+        var c = findCompany(co.dataset.co);
+        if (!c || (company && c.id === company.id)) return;
+        company = c;
+        var acc = session.company_access && session.company_access[c.id];
+        if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+        session.company_id = c.id; session.company_name = c.name;
+        try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch(ee) {}
+        activeEstate = loadLocs();
+        drawPickers(); loadAll();
+        return;
+    }
+    var es = e.target.closest('#esMenu [data-es]');
+    if (es) {
+        document.getElementById('esMenu').classList.remove('open');
+        activeEstate = es.dataset.es;
+        try { if (company && activeEstate) localStorage.setItem('port_location:' + company.id, activeEstate); } catch(ee) {}
+        drawPickers(); loadAll();
+        return;
+    }
+    if (!e.target.closest('.tb-pick')) document.querySelectorAll('.tb-menu.open').forEach(function(x) { x.classList.remove('open'); });
+});
+
+window.logout = function() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+};
+
+// ── Boot ──
+document.getElementById('authOverlay').style.display = 'none';
+document.getElementById('topBar').style.display = '';
+document.getElementById('main').style.display = '';
+drawPickers();
+loadAll();
+</script>
+</body>
+</html>
