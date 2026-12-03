@@ -450,6 +450,14 @@
             session = r.session || null;
             error = r.error || '';
         }
+        // The database answers only a signed-in person: a saved session whose
+        // Supabase sign-in is gone is not a session (sign in from the Intranet again)
+        if (session && window.supabase) {
+            try {
+                const { data } = await window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY).auth.getSession();
+                if (!data || !data.session) { session = null; localStorage.removeItem(SESSION_KEY); }
+            } catch (e) {}
+        }
         cleanUrl();
         // Company list: only what the Intranet gave this person (saved in the
         // session at sign-in). An old session without company ids gets none.
