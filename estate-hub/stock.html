@@ -166,7 +166,7 @@
 <!-- ── Main area ── -->
 <div id="mainArea" style="display:none;">
 
-<!-- ══ SCREEN: Stock Hub ══ -->
+<!-- ══ SCREEN: Main Hub (Stok + Hujan) ══ -->
 <div id="scrn_hub" class="scrn" style="min-height:100vh;background:linear-gradient(160deg,#F0FDF4 0%,#E8F5E9 40%,#F8FAFC 100%);padding-bottom:48px;">
     <div style="padding:32px 20px 20px;">
         <p style="font-size:13px;color:#64748B;margin:0 0 4px;font-family:Inter,sans-serif;">Welcome</p>
@@ -174,6 +174,30 @@
     </div>
     <div id="hubNoEstate" class="no-estate-msg" style="display:none;">Please select a location from the top bar to continue.</div>
     <div id="hubCards" style="padding:0 16px;display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <!-- Stok -->
+        <button class="estate-card" onclick="showStockHub()" style="padding:28px 12px;">
+            <div style="width:56px;height:56px;border-radius:18px;background:linear-gradient(135deg,#16a34a,#166534);display:flex;align-items:center;justify-content:center;margin-bottom:12px;box-shadow:0 4px 16px rgba(22,163,74,.28);">
+                <span style="font-size:30px;">📦</span>
+            </div>
+            <div style="font-size:16px;font-weight:800;color:#0F172A;">Stok</div>
+        </button>
+        <!-- Hujan -->
+        <a id="rainfallHubLink" class="estate-card" href="rainfall.html" style="padding:28px 12px;text-decoration:none;">
+            <div style="width:56px;height:56px;border-radius:18px;background:linear-gradient(135deg,#0ea5e9,#0369a1);display:flex;align-items:center;justify-content:center;margin-bottom:12px;box-shadow:0 4px 16px rgba(14,165,233,.28);">
+                <span style="font-size:30px;">🌧️</span>
+            </div>
+            <div style="font-size:16px;font-weight:800;color:#0F172A;">Hujan</div>
+        </a>
+    </div>
+</div>
+
+<!-- ══ SCREEN: Stock Sub-Hub (4 categories) ══ -->
+<div id="scrn_stock_hub" class="scrn" style="display:none;min-height:100vh;background:linear-gradient(160deg,#F0FDF4 0%,#E8F5E9 40%,#F8FAFC 100%);padding-bottom:48px;">
+    <div class="sub-header">
+        <button class="sub-back" onclick="showScreen('scrn_hub')">‹</button>
+        <h2 class="sub-title">📦 Stok</h2>
+    </div>
+    <div style="padding:20px 16px;display:grid;grid-template-columns:1fr 1fr;gap:14px;">
         <!-- Baja -->
         <button class="estate-card" onclick="navToCategory('Fertilizer')" style="padding:22px 12px;">
             <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#16a34a,#166534);display:flex;align-items:center;justify-content:center;margin-bottom:10px;box-shadow:0 4px 14px rgba(22,163,74,.25);">
@@ -252,7 +276,7 @@
 <!-- ══ SCREEN: Tools (Peralatan) ══ -->
 <div id="scrn_tools" class="scrn" style="display:none;min-height:100vh;background:#F8FAFC;padding-bottom:80px;">
     <div class="sub-header">
-        <button class="sub-back" onclick="showToolsCardGrid()">‹</button>
+        <button class="sub-back" id="toolsBackBtn" onclick="toolsBack()">‹</button>
         <h2 id="toolsTitle" class="sub-title">Peralatan</h2>
     </div>
     <!-- Card grid -->
@@ -462,9 +486,10 @@ async function fetchTxns(category) {
 // ── Navigation ────────────────────────────────────────────────────────
 var _activeCat = 'Fertilizer';    // current category for scrn_cat
 var _activeFormBack = 'cat';      // 'cat' or 'tools'
+var _toolsOnCardGrid = true;
 
 function showScreen(id) {
-    ['scrn_hub','scrn_cat','scrn_tools','scrn_form'].forEach(function(s) {
+    ['scrn_hub','scrn_stock_hub','scrn_cat','scrn_tools','scrn_form'].forEach(function(s) {
         var el = document.getElementById(s);
         if (el) el.style.display = s === id ? '' : 'none';
     });
@@ -473,6 +498,11 @@ function showScreen(id) {
 
 function goBackToHub() {
     showScreen('scrn_hub');
+}
+
+function showStockHub() {
+    if (!activeEstate) return;
+    showScreen('scrn_stock_hub');
 }
 
 function navToCategory(category) {
@@ -496,7 +526,7 @@ function showCatCardGrid() {
     document.getElementById('catCardGrid').style.display = 'grid';
     document.getElementById('catPaneBaki').style.display = 'none';
     document.getElementById('catPaneTransaksi').style.display = 'none';
-    document.getElementById('catBackBtn').onclick = function() { showScreen('scrn_hub'); };
+    document.getElementById('catBackBtn').onclick = function() { showScreen('scrn_stock_hub'); };
     document.getElementById('catTitle').textContent = { 'Fertilizer':'Baja', 'Chemical':'Racun', 'Oil Palm Seedling':'Anak Sawit' }[_activeCat] || _activeCat;
 }
 
@@ -565,9 +595,15 @@ function showToolsCardGrid() {
     document.getElementById('toolsPaneBaki').style.display = 'none';
     document.getElementById('toolsPaneTransaksi').style.display = 'none';
     document.getElementById('toolsTitle').textContent = 'Peralatan';
+    _toolsOnCardGrid = true;
+}
+
+function toolsBack() {
+    if (_toolsOnCardGrid) { showScreen('scrn_stock_hub'); } else { showToolsCardGrid(); }
 }
 
 function showToolsTab(tab) {
+    _toolsOnCardGrid = false;
     document.getElementById('toolsCardGrid').style.display = 'none';
     document.getElementById('toolsPaneBaki').style.display = tab === 'baki' ? '' : 'none';
     document.getElementById('toolsPaneTransaksi').style.display = tab === 'transaksi' ? '' : 'none';
@@ -877,6 +913,12 @@ function drawPickers() {
     if (company) back += '?gw_company_id=' + encodeURIComponent(company.id);
     if (activeEstate) back += (back.includes('?') ? '&' : '?') + 'gw_estate=' + encodeURIComponent(activeEstate);
     document.getElementById('backBtn').href = back;
+
+    var rainfall = 'rainfall.html';
+    if (company) rainfall += '?gw_company_id=' + encodeURIComponent(company.id);
+    if (activeEstate) rainfall += (rainfall.includes('?') ? '&' : '?') + 'gw_estate=' + encodeURIComponent(activeEstate);
+    var rl = document.getElementById('rainfallHubLink');
+    if (rl) rl.href = rainfall;
 }
 
 document.addEventListener('click', function(e) {
