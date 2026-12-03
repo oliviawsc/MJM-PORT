@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#0F766E">
+    <title>Estate Hub · Plantation Operation</title>
+    <link rel="icon" type="image/png" href="../public/palm-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *{box-sizing:border-box;}
+        body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F0FDF4;min-height:100vh;}
+        /* header */
+        #topBar{display:flex;align-items:center;justify-content:space-between;padding:0 20px;height:56px;background:linear-gradient(90deg,#0F766E,#166534);position:sticky;top:0;z-index:90;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+        #topBar .left{display:flex;align-items:center;gap:8px;}
+        #topBar .title{font-size:17px;font-weight:700;color:#fff;white-space:nowrap;letter-spacing:-.01em;}
+        #topBar .right{display:flex;align-items:center;gap:8px;}
+        .back-btn{display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;}
+        .back-btn:hover{background:rgba(255,255,255,.22);}
+        .back-btn svg{width:14px;height:14px;flex-shrink:0;}
+        /* user chip */
+        #userChip{display:flex;align-items:center;gap:8px;}
+        #userChip .me{text-align:right;}
+        #userChip .me b{display:block;font-size:13px;font-weight:600;color:#fff;white-space:nowrap;}
+        #userChip .me small{display:block;font-size:11px;color:rgba(255,255,255,.75);white-space:nowrap;}
+        #userChip .avatar{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.25);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;flex-shrink:0;}
+        #logoutBtn{background:none;border:none;color:rgba(255,255,255,.8);cursor:pointer;padding:4px;border-radius:6px;display:grid;place-items:center;}
+        #logoutBtn:hover{background:rgba(255,255,255,.15);color:#fff;}
+        #logoutBtn svg{width:18px;height:18px;}
+        /* company chips */
+        #contextBar{background:rgba(5,150,105,.18);border-bottom:1px solid rgba(5,150,105,.22);padding:7px 20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+        #contextBar .ctx-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.75);font-size:12px;font-weight:600;color:#065F46;}
+        #contextBar .ctx-chip svg{width:12px;height:12px;flex-shrink:0;}
+        /* main */
+        main{max-width:600px;margin:0 auto;padding:32px 20px 48px;}
+        .hub-lead{text-align:center;margin-bottom:32px;}
+        .hub-lead h1{font-size:22px;font-weight:800;color:#065F46;margin:0 0 6px;}
+        .hub-lead p{font-size:14px;color:#6B7280;margin:0;}
+        /* module grid */
+        .mod-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+        @media(max-width:420px){.mod-grid{grid-template-columns:1fr;}}
+        .mod-card{display:flex;flex-direction:column;align-items:center;gap:14px;padding:28px 16px 24px;border-radius:18px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);text-decoration:none;border:2px solid transparent;transition:all .18s;}
+        .mod-card:hover{box-shadow:0 6px 24px rgba(0,0,0,.14);transform:translateY(-2px);}
+        .mod-card:active{transform:translateY(0);box-shadow:0 2px 8px rgba(0,0,0,.1);}
+        .mod-icon{width:60px;height:60px;border-radius:16px;display:grid;place-items:center;}
+        .mod-icon svg{width:30px;height:30px;stroke:#fff;}
+        .mod-name{font-size:16px;font-weight:700;color:#0F172A;text-align:center;line-height:1.2;}
+        .mod-desc{font-size:12px;color:#64748B;text-align:center;line-height:1.5;}
+        /* auth redirect */
+        #authRedirect{display:none;position:fixed;inset:0;z-index:9999;background:#F0FDF4;align-items:center;justify-content:center;font-family:Inter,sans-serif;font-size:14px;color:#6B7280;}
+        @keyframes spin{to{transform:rotate(360deg);}}
+    </style>
+</head>
+<body>
+<div id="authRedirect" style="display:flex;">
+    <div style="text-align:center;">
+        <div style="width:36px;height:36px;border:3px solid #A7F3D0;border-top-color:#0F766E;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 10px;"></div>
+        Checking session…
+    </div>
+</div>
+
+<div id="topBar" style="display:none;">
+    <div class="left">
+        <a class="back-btn" href="../" id="backBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            Portal
+        </a>
+        <span class="title">Estate Hub</span>
+    </div>
+    <div class="right">
+        <div id="userChip">
+            <div class="me"><b id="uName"></b><small id="uEmail"></small></div>
+            <div class="avatar" id="uAvatar">?</div>
+            <button class="logout" id="logoutBtn" title="Log out" onclick="logoutUser()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="contextBar" style="display:none;">
+    <span class="ctx-chip" id="companyChip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/></svg>
+        <span id="companyChipLabel">—</span>
+    </span>
+    <span class="ctx-chip" id="estateChip" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5.4 7 12 8 12s8-6.6 8-12a8 8 0 0 0-8-8Z"/></svg>
+        <span id="estateChipLabel">—</span>
+    </span>
+</div>
+
+<main id="mainContent" style="display:none;">
+    <div class="hub-lead">
+        <h1>Estate Mobile Hub</h1>
+        <p>Select a module to record or view data for your estate.</p>
+    </div>
+    <div class="mod-grid">
+        <a class="mod-card" href="stock.html" id="stockCard">
+            <div class="mod-icon" style="background:linear-gradient(135deg,#16a34a,#166534);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            </div>
+            <div class="mod-name">Stock</div>
+            <div class="mod-desc">Fertilizer &amp; Chemical<br>Issuance Recording</div>
+        </a>
+        <a class="mod-card" href="rainfall.html" id="rainfallCard">
+            <div class="mod-icon" style="background:linear-gradient(135deg,#0ea5e9,#1e3a5f);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 0 9H7"/><path d="M8 19v2M12 19v2M16 19v2"/></svg>
+            </div>
+            <div class="mod-name">Rainfall</div>
+            <div class="mod-desc">Daily Rainfall<br>Recording</div>
+        </a>
+    </div>
+</main>
+
+<script>
+var SESSION_KEY = 'opp_auth_session';
+var COMPANY_ID_KEY = 'port_company_id';
+
+function loadSession() {
+    try { var s = JSON.parse(localStorage.getItem(SESSION_KEY)); return s && s.via === 'intranet' ? s : null; } catch(e) { return null; }
+}
+function logoutUser() {
+    if (!confirm('Sign out?')) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch(e) {}
+    window.location.href = 'https://mjm.opispro.com/?gw_logout=1';
+}
+
+(function boot() {
+    var session = loadSession();
+    if (!session) { document.getElementById('authRedirect').style.display = 'flex'; window.location.href = 'https://mjm.opispro.com/'; return; }
+
+    var companies = Array.isArray(session.companies) ? session.companies.filter(function(c){return c&&c.id&&c.name;}) : [];
+    var company = null;
+    try { var cid = localStorage.getItem(COMPANY_ID_KEY); company = companies.find(function(c){return c.id===cid;})||null; } catch(e){}
+    if (!company && session.company_id) company = companies.find(function(c){return c.id===session.company_id;})||null;
+    if (!company && companies.length===1) company = companies[0];
+
+    var estate = '';
+    if (company && session.company_estates && Array.isArray(session.company_estates[company.id])) {
+        var locs = session.company_estates[company.id].filter(Boolean);
+        try { var el = localStorage.getItem('port_location:' + company.id); if (el && locs.includes(el)) estate = el; } catch(e){}
+        if (!estate && locs.length) estate = locs[0];
+    }
+
+    // Build links with context
+    var qs = '';
+    if (company) qs += (qs?'&':'?') + 'gw_company_id=' + encodeURIComponent(company.id);
+    if (estate)  qs += (qs?'&':'?') + 'gw_estate=' + encodeURIComponent(estate);
+    document.getElementById('stockCard').href    = 'stock.html' + qs;
+    document.getElementById('rainfallCard').href = 'rainfall.html' + qs;
+
+    // Update back button with company context
+    var backU = new URL('../', location.href);
+    if (company) backU.searchParams.set('gw_company_id', company.id);
+    document.getElementById('backBtn').href = backU.pathname + backU.search;
+
+    // Show user info
+    var name = session.name || '';
+    var email = session.email || '';
+    document.getElementById('uName').textContent  = name || email;
+    document.getElementById('uEmail').textContent = email.replace(/@psms\.app$/, '');
+    document.getElementById('uAvatar').textContent = (name.trim()[0] || email[0] || '?').toUpperCase();
+
+    // Company/estate chips
+    if (company) {
+        document.getElementById('companyChipLabel').textContent = company.name;
+        if (estate) {
+            document.getElementById('estateChipLabel').textContent = estate;
+            document.getElementById('estateChip').style.display = '';
+        }
+        document.getElementById('contextBar').style.display = '';
+    }
+
+    document.getElementById('authRedirect').style.display = 'none';
+    document.getElementById('topBar').style.display = '';
+    document.getElementById('mainContent').style.display = '';
+})();
+</script>
+</body>
+</html>
