@@ -125,6 +125,26 @@
         table.grid:not(.editing) tbody tr:not(.sub):not(.total) td { padding-top: 7px; padding-bottom: 7px; }
         table.grid small { font-size: 11px; font-weight: 500; color: var(--mute); }
         .wrap { overflow: visible; }
+        table.grid thead th { background: #ECFDF5; color: #14532D; border-bottom: 1px solid #D1FAE5; position: sticky; top: 56px; z-index: 5; }
+        table.grid thead tr:nth-child(2) th { top: calc(56px + var(--h1, 34px)); }
+        #newWrap table.grid thead th { top: 0; }
+        #newWrap table.grid thead tr:nth-child(2) th { top: var(--h1, 34px); }
+        .dlg .xclose { position: absolute; right: 12px; top: 12px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #64748B; font-size: 20px; cursor: pointer; }
+        .dlg .xclose:hover { background: #F1F5F9; color: var(--ink); }
+        .dlg { position: relative; }
+        .draft-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; margin-left: 4px; vertical-align: top; }
+        .iconbtn.on { background: #DCFCE7; border-color: #86EFAC; color: #14532D; }
+        body.calc #gridBody tr[data-key] { cursor: cell; }
+        #gridBody tr.sel td { background: #FEF9C3 !important; }
+        .calcbox { position: fixed; right: 20px; bottom: 20px; z-index: 25; background: #fff; border: 1px solid #FDE68A; border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.18); padding: 12px 14px; min-width: 260px; font-size: 13px; }
+        .calcbox h3 { margin: 0 0 6px; font-size: 13px; color: #92400E; display: flex; align-items: center; gap: 8px; }
+        .calcbox h3 .sp { flex: 1; }
+        .calcbox table { width: 100%; font-size: 13px; }
+        .calcbox td { padding: 3px 4px; border: 0; }
+        .calcbox td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+        .calcbox .k { color: var(--mute); }
+        .ask { text-align: center; }
+        .ask .acts { justify-content: center; }
         table.grid td.lvl { background: #FAFAF9; vertical-align: middle; font-weight: 600; }
         table.grid input { width: 100%; min-width: 0; height: 32px; border: 1px solid #CBD5E1; border-radius: 7px; padding: 0 6px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; }
         table.grid input.num { font-variant-numeric: tabular-nums; }
@@ -244,11 +264,21 @@
 
     <!-- "+": a new estate info. The latest figures move to the Before column; the new figures are keyed in -->
     <div class="modal" id="newModal"><div class="dlg xwide">
+        <button type="button" class="xclose" id="newX" aria-label="Close">&times;</button>
         <h2>New estate info</h2>
         <div class="newhead"><label>Map date<input type="month" id="newDate"></label><span class="muted">The latest figures move to <b>Before</b>. Key in the new figures; the blocks stay.</span></div>
         <div class="wrap" id="newWrap"></div>
-        <div class="acts"><button class="btn" type="button" id="newAdd">+ Add row</button><span style="flex:1"></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="newGo">Save</button></div>
+        <div class="acts"><button class="btn" type="button" id="newAdd">+ Add row</button><span style="flex:1"></span><button class="btn" type="button" id="newDraft">Save as draft</button><button class="btn primary" type="button" id="newGo">Save</button></div>
     </div></div>
+
+    <!-- Closing the new estate info with changes -->
+    <div class="modal" id="askModal"><div class="dlg ask" style="max-width:420px">
+        <h2>Keep your changes?</h2>
+        <p class="hint" style="margin:0">The new estate info is not saved yet.</p>
+        <div class="acts"><button class="btn" type="button" id="askDiscard">Discard</button><button class="btn" type="button" id="askKeep">Keep editing</button><button class="btn primary" type="button" id="askDraft">Save as draft</button></div>
+    </div></div>
+
+    <div class="calcbox" id="calcbox" style="display:none"></div>
 
     <div class="toast" id="toast"></div>
 <script>
@@ -401,6 +431,7 @@
             catch (e) { prevMap = null; }
         }
         applyPrev(rows);
+        rows.forEach((r) => { r._key = 'r' + r.id; }); // view rows are addressable too (calculator)
         drawBlocks();
     }
     // The first project of a location: the blocks and map dates already there move into it
@@ -448,7 +479,7 @@
     const sum = (list, k) => list.reduce((a, r) => a + (r[k] == null || r[k] === '' ? 0 : +r[k]), 0);
     const densOf = (area, palms) => (area > 0 && palms != null && palms !== '' ? palms / area : null);
     const avgDens = (list, ak, pk) => { const a = sum(list, ak), p = sum(list, pk); return a > 0 && p ? p / a : null; };
-    const diff = (a, b, d) => (a == null || b == null ? '' : (b - a < 0 ? '−' + num(a - b, d) : b - a > 0 ? '+' + num(b - a, d) : '0'));
+    const diff = (a, b, d) => { if (a == null || b == null) return ''; const x = +(b - a).toFixed(d); return x < 0 ? '−' + num(-x, d) : x > 0 ? '+' + num(x, d) : '0'; };
     const FIELDS = [
         { k: 'division',        type: 'text', lvl: true,  w: 110, h: 'Division' },
         { k: 'phase',           type: 'text', lvl: true,  w: 85,  h: 'Phase' },
@@ -508,16 +539,19 @@
         // title row: table title (rename), History, Columns, Archive & start new, Edit
         // title: "Latest estate info : <map date>" (an archived one: "Estate info : <map date>")
         const title = '<div class="ptitle"><h2 id="projTitle">' + (archived() ? 'Estate info' : 'Latest estate info') + (meta.map_date ? ' : ' + esc(monthLabel(meta.map_date)) : '') + '</h2></div>';
-        const tools = legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>';
+        const tools = (list.length && !edit ? '<button type="button" class="iconbtn' + (calcOn ? ' on' : '') + '" id="calcBtn" title="Calculator: click a row and drag to sum up">&#128425;</button>' : '') + (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>');
         const bar = edit
             ? '<div class="bar">' + title + '<span class="sp"></span><button class="btn sm" id="addBtn">+ Add row</button><button class="btn sm" id="cancelBtn">Cancel</button><button class="btn sm primary" id="saveBtn">Save</button></div>'
-            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before">&#43;</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
+            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before' + (hasDraft() ? ' (a draft is kept)' : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
         const viewing = archived() ? '<p class="note info viewing"><span>Viewing the estate info of <b>' + esc(monthLabel(project.map_date) || 'an earlier date') + '</b> (archived ' + esc(dayLabel(project.archived_at)) + '). This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
         const sqlNote = legacy && canEdit() ? '<p class="note warn">History is not set up yet: run <b>docs/run-after-setup.sql</b> in Supabase (SQL Editor) to keep every table of this location.</p>' : '';
         $('blocksSec').innerHTML = viewing + sqlNote + '<div class="sheet">' + bar + '<div class="wrap"><table class="grid' + (edit ? ' editing' : '') + '" style="width:' + total + 'px' + (list.length ? '' : ';display:none') + '">' + head + '<tbody id="gridBody">' + body + '</tbody></table>' + empty + '</div></div>';
         const bc = $('backCur'); if (bc) bc.onclick = () => { viewId = null; load(); };
         const hb = $('histBtn'); if (hb) hb.onclick = openHistory;
         const lt = $('lvlTog'); if (lt) lt.onclick = () => { colPref.lvl = !vis.division; saveColPref(); redraw(); };
+        const cbtn = $('calcBtn'); if (cbtn) cbtn.onclick = () => setCalc(!calcOn);
+        if (calcOn && edit) setCalc(false); else if (calcOn) enableCalc($('gridBody'));
+        freezeHeads($('blocksSec').querySelector('table.grid'));
         if (!canEditNow()) return;
         $('blocksSec').querySelectorAll('button.hdate').forEach((b) => { b.onclick = () => { const inp = b.nextElementSibling; try { inp.showPicker(); } catch (e) { inp.style.position = 'static'; inp.focus(); } }; });
         $('blocksSec').querySelectorAll('input.hdate-in').forEach((inp) => { inp.onchange = () => saveMeta(inp.dataset.meta, inp.value); });
@@ -709,11 +743,23 @@
     // latest table and makes the new one current.
     let newRows = [];
     const NEWF = [{ k: 'division', h: 'Division' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Block' }, { k: 'year_planted', h: 'Year planted' }];
+    const draftKey = () => 'port_estate_draft:' + estate + ':' + (project ? project.id : 0);
+    const hasDraft = () => { try { return !!localStorage.getItem(draftKey()); } catch (e) { return false; } };
+    let newOrig = '';
+    const newState = () => JSON.stringify({ date: $('newDate').value, rows: newRows.map((r) => Object.assign({}, r, { _key: undefined })) });
+    const newDirty = () => newState() !== newOrig;
     function openNew() {
         if (editing) return toast('Save or cancel the edit first');
-        newRows = rows.map((r) => ({ division: r.division || '', phase: r.phase || '', block: r.block || '', year_planted: r.year_planted == null ? '' : r.year_planted, remark: r.remark || '', area_ha_prev: r.area_ha, palm_count_prev: r.palm_count, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }));
-        $('newDate').value = '';
+        let d = null; try { d = JSON.parse(localStorage.getItem(draftKey())); } catch (e) {}
+        if (d && Array.isArray(d.rows)) { // carry on from the draft
+            newRows = d.rows.map((r) => Object.assign(r, { _key: 'n' + (++keyN) })); $('newDate').value = d.date || '';
+            toast('Draft restored');
+        } else {
+            newRows = rows.map((r) => ({ division: r.division || '', phase: r.phase || '', block: r.block || '', year_planted: r.year_planted == null ? '' : r.year_planted, remark: r.remark || '', area_ha_prev: r.area_ha, palm_count_prev: r.palm_count, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }));
+            $('newDate').value = '';
+        }
         drawNew();
+        newOrig = newState();
         $('newModal').classList.add('open');
         const first = $('newWrap').querySelector('input[data-k="area_ha"]'); if (first) first.focus();
     }
@@ -728,7 +774,21 @@
             '<td class="calc prevv">' + num(r.area_ha_prev, 2) + '</td>' + cellIn(r, 'area_ha', 'num') + '<td class="calc prevv">' + (r.palm_count_prev == null ? '—' : num(r.palm_count_prev, 0)) + '</td>' + cellIn(r, 'palm_count', 'num') +
             '<td><button class="x" data-del title="Delete row">&times;</button></td></tr>').join('');
         $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No blocks. Press + Add row.</div>');
+        freezeHeads($('newWrap').querySelector('table.grid'));
     }
+    function saveDraft() {
+        try { localStorage.setItem(draftKey(), JSON.stringify({ date: $('newDate').value, rows: newRows.map((r) => Object.assign({}, r, { _key: undefined })) })); } catch (e) { return toast('Could not keep the draft'); }
+        $('newModal').classList.remove('open'); toast('Draft kept on this device'); drawBlocks();
+    }
+    function closeNew() { // X / outside click: ask when there are changes
+        if (!newDirty()) { $('newModal').classList.remove('open'); return; }
+        $('askModal').classList.add('open');
+    }
+    $('newX').onclick = closeNew;
+    $('askKeep').onclick = () => $('askModal').classList.remove('open');
+    $('askDraft').onclick = () => { $('askModal').classList.remove('open'); saveDraft(); };
+    $('askDiscard').onclick = () => { if (!confirm('Discard the changes? A kept draft is removed too.')) return; try { localStorage.removeItem(draftKey()); } catch (e) {} $('askModal').classList.remove('open'); $('newModal').classList.remove('open'); drawBlocks(); };
+    $('newDraft').onclick = saveDraft;
     $('newDate').onchange = () => { const b = $('newWrap').querySelectorAll('thead tr:nth-child(2) th'); const l = monthLabel($('newDate').value) || 'New'; if (b[1]) b[1].textContent = l; if (b[3]) b[3].textContent = l; };
     $('newWrap').addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const r = newRows.find((x) => x._key === inp.closest('tr').dataset.key); if (!r) return; const v = inp.value.trim(); r[inp.dataset.k] = inp.classList.contains('num') ? (v === '' ? null : +v.replace(/,/g, '')) : v; });
     $('newWrap').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; const k = b.closest('tr').dataset.key; newRows = newRows.filter((r) => r._key !== k); drawNew(); });
@@ -748,13 +808,57 @@
                 body: JSON.stringify({ estate, company_id: company.id, title: 'Estate info ' + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: project.id, prev_map_date: project.map_date || null, status: 'current', created_by: who }) }))[0];
             if (newRows.length) await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(newRows.map((r, i) => { const yr = String(r.year_planted || '').trim(); return { estate, company_id: company.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block.trim(), year_planted: /^\d{4}$/.test(yr) ? +yr : null, remark: r.remark || '',
                 area_ha: r.area_ha, palm_count: r.palm_count, area_ha_prev: r.area_ha_prev, palm_count_prev: r.palm_count_prev, sort_order: i + 1, updated_by: who, updated_at: now }; })) });
+            try { localStorage.removeItem(draftKey()); } catch (e2) {}
             $('newModal').classList.remove('open'); viewId = null; toast('New estate info saved'); load();
         } catch (e) { toast('Could not save: ' + e.message); }
         $('newGo').disabled = false;
     };
 
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('.modal').classList.remove('open'); });
-    document.querySelectorAll('.modal').forEach((m) => { m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); }); });
+    document.querySelectorAll('.modal').forEach((m) => { m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'newModal') closeNew(); else if (m.id !== 'askModal') m.classList.remove('open'); }); });
+
+    // ---- Frozen header: the second header row sits under the first
+    function freezeHeads(t) {
+        if (!t) return;
+        const tr = t.querySelector('thead tr'); if (!tr) return;
+        const h = tr.getBoundingClientRect().height; if (h) t.style.setProperty('--h1', h + 'px');
+    }
+
+    // ---- Calculator: click a row and drag over others to sum them up
+    let calcOn = false, calcSel = [];
+    function setCalc(on) {
+        calcOn = on; calcSel = [];
+        document.body.classList.toggle('calc', on);
+        $('calcbox').style.display = 'none';
+        const b = $('calcBtn'); if (b) b.classList.toggle('on', on);
+        $('blocksSec').querySelectorAll('#gridBody tr.sel').forEach((tr) => tr.classList.remove('sel'));
+        if (on) { enableCalc($('gridBody')); toast('Click a row and drag down to sum up'); }
+    }
+    function enableCalc(gb) {
+        if (!gb || gb._calc) return; gb._calc = true;
+        let anchor = null, dragging = false;
+        const rowsIn = () => [...gb.querySelectorAll('tr[data-key]')];
+        const mark = (a, b) => { const all = rowsIn(), i = all.indexOf(a), j = all.indexOf(b), lo = Math.min(i, j), hi = Math.max(i, j); calcSel = all.slice(lo, hi + 1); all.forEach((tr, n) => tr.classList.toggle('sel', n >= lo && n <= hi)); showCalc(); };
+        gb.addEventListener('pointerdown', (e) => { if (!calcOn || e.button) return; const tr = e.target.closest('tr[data-key]'); if (!tr) return; e.preventDefault(); anchor = tr; dragging = true; mark(tr, tr); });
+        gb.addEventListener('pointermove', (e) => { if (!calcOn || !dragging) return; const el = document.elementFromPoint(e.clientX, e.clientY), tr = el && el.closest('#gridBody tr[data-key]'); if (tr) mark(anchor, tr); });
+        const end = () => { dragging = false; };
+        gb.addEventListener('pointerup', end); gb.addEventListener('pointercancel', end); document.addEventListener('pointerup', end);
+    }
+    function showCalc() {
+        const list = calcSel.map((tr) => rows.find((r) => r._key === tr.dataset.key) || null).filter(Boolean);
+        const box = $('calcbox');
+        if (!list.length) { box.style.display = 'none'; return; }
+        const d0 = avgDens(list, 'area_ha_prev', 'palm_count_prev'), d1 = avgDens(list, 'area_ha', 'palm_count');
+        const before = monthLabel(meta.prev_map_date || (linked() ? (projects.find((p) => p.id === project.prev_project_id) || {}).map_date : '')) || 'Before', after = monthLabel(meta.map_date) || 'After';
+        box.innerHTML = '<h3>&#128425; ' + list.length + ' row' + (list.length > 1 ? 's' : '') + ' selected<span class="sp"></span><button type="button" class="x" id="calcClose" title="Close">&times;</button></h3><table>' +
+            '<tr><td class="k"></td><td class="num">' + esc(before) + '</td><td class="num">' + esc(after) + '</td><td class="num">&plusmn;</td></tr>' +
+            '<tr><td class="k">Area (ha)</td><td class="num">' + num(sum(list, 'area_ha_prev'), 2) + '</td><td class="num">' + num(sum(list, 'area_ha'), 2) + '</td><td class="num">' + diff(sum(list, 'area_ha_prev'), sum(list, 'area_ha'), 2) + '</td></tr>' +
+            '<tr><td class="k">Palm count</td><td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td></tr>' +
+            '<tr><td class="k">Density</td><td class="num">' + num(d0, 0) + '</td><td class="num">' + num(d1, 0) + '</td><td class="num">' + diff(d0, d1, 0) + '</td></tr></table>';
+        box.style.display = 'block';
+        $('calcClose').onclick = () => setCalc(false);
+    }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calcOn) setCalc(false); });
 
     (async () => {
         drawTop();
