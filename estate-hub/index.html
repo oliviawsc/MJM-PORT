@@ -98,9 +98,9 @@
         <p>Select a module to record or view data for your estate.</p>
     </div>
     <div class="mod-grid">
-        <a class="mod-card" href="stock.html" id="stockCard">
+        <a class="mod-card" href="https://mjmelon.github.io/Mantap/#/m" id="stockCard" target="_blank" rel="noopener">
             <div class="mod-icon" style="background:linear-gradient(135deg,#16a34a,#166534);">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
             </div>
             <div class="mod-name">Stock</div>
             <div class="mod-desc">Fertilizer &amp; Chemical<br>Issuance Recording</div>
@@ -145,11 +145,29 @@ function logoutUser() {
         if (!estate && locs.length) estate = locs[0];
     }
 
-    // Build links with context
+    // Build Mantap URL with auth token pass-through (same pattern as workers/index.html)
+    (function handoff() {
+        var tok = null;
+        try {
+            var k = Object.keys(localStorage).find(function(x){ return /^sb-.*-auth-token$/.test(x); });
+            var v = k && JSON.parse(localStorage.getItem(k));
+            var sess = v && (v.currentSession || v);
+            if (sess && sess.access_token && sess.refresh_token) tok = sess;
+        } catch(e) {}
+        var stockCard = document.getElementById('stockCard');
+        var mantapBase = 'https://mjmelon.github.io/Mantap/#/m';
+        if (tok) {
+            stockCard.href = mantapBase + '?pt=' + encodeURIComponent(tok.access_token) + '&pr=' + encodeURIComponent(tok.refresh_token) +
+                (company ? '&co=' + encodeURIComponent(company.id) + '&con=' + encodeURIComponent(company.name) : '');
+        } else {
+            stockCard.href = mantapBase;
+        }
+    })();
+
+    // Build rainfall link with context
     var qs = '';
     if (company) qs += (qs?'&':'?') + 'gw_company_id=' + encodeURIComponent(company.id);
     if (estate)  qs += (qs?'&':'?') + 'gw_estate=' + encodeURIComponent(estate);
-    document.getElementById('stockCard').href    = 'stock.html' + qs;
     document.getElementById('rainfallCard').href = 'rainfall.html' + qs;
 
     // Update back button with company context
