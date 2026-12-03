@@ -98,7 +98,7 @@
         <p>Select a module to record or view data for your estate.</p>
     </div>
     <div class="mod-grid">
-        <a class="mod-card" href="https://mjmelon.github.io/Mantap/#/m" id="stockCard" target="_blank" rel="noopener">
+        <a class="mod-card" href="stock.html" id="stockCard">
             <div class="mod-icon" style="background:linear-gradient(135deg,#16a34a,#166534);">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
             </div>
@@ -145,24 +145,11 @@ function logoutUser() {
         if (!estate && locs.length) estate = locs[0];
     }
 
-    // Build Mantap URL with auth token pass-through (same pattern as workers/index.html)
-    (function handoff() {
-        var tok = null;
-        try {
-            var k = Object.keys(localStorage).find(function(x){ return /^sb-.*-auth-token$/.test(x); });
-            var v = k && JSON.parse(localStorage.getItem(k));
-            var sess = v && (v.currentSession || v);
-            if (sess && sess.access_token && sess.refresh_token) tok = sess;
-        } catch(e) {}
-        var stockCard = document.getElementById('stockCard');
-        var mantapBase = 'https://mjmelon.github.io/Mantap/#/m';
-        if (tok) {
-            stockCard.href = mantapBase + '?pt=' + encodeURIComponent(tok.access_token) + '&pr=' + encodeURIComponent(tok.refresh_token) +
-                (company ? '&co=' + encodeURIComponent(company.id) + '&con=' + encodeURIComponent(company.name) : '');
-        } else {
-            stockCard.href = mantapBase;
-        }
-    })();
+    // Build stock link with company/estate context
+    var stockQs = '';
+    if (company) stockQs += (stockQs?'&':'?') + 'gw_company_id=' + encodeURIComponent(company.id);
+    if (estate)  stockQs += (stockQs?'&':'?') + 'gw_estate=' + encodeURIComponent(estate);
+    document.getElementById('stockCard').href = 'stock.html' + stockQs;
 
     // Build rainfall link with context
     var qs = '';
