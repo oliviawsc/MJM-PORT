@@ -7256,10 +7256,10 @@ function renderDashComments(comments) {
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;">'
             + '<div style="display:flex;align-items:center;gap:6px;min-width:0;">'
             + '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
-            + '<span style="font-size:12.5px;font-weight:700;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (c.author_name || 'Unknown') + '</span>'
+            + '<span style="font-size:12.5px;font-weight:700;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + String(c.author_name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</span>'
             + '<span style="font-size:10.5px;padding:1px 7px;border-radius:99px;background:' + color + '22;color:' + color + ';font-weight:700;white-space:nowrap;">' + roleLabel + '</span>'
             + '</div>'
-            + (canDelete ? '<button onclick="deleteDashComment(\'' + c.id + '\')" style="background:none;border:none;cursor:pointer;color:#9CA3AF;font-size:13px;flex-shrink:0;padding:0 2px;" title="Delete">✕</button>' : '')
+            + (canDelete ? '<button onclick="deleteDashComment(\'' + Number(c.id) + '\')" style="background:none;border:none;cursor:pointer;color:#9CA3AF;font-size:13px;flex-shrink:0;padding:0 2px;" title="Delete">✕</button>' : '')
             + '</div>'
             + '<p style="margin:0 0 5px;font-size:13px;color:#374151;line-height:1.5;white-space:pre-wrap;">' + c.comment.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</p>'
             + '<p style="margin:0;font-size:10.5px;color:#9CA3AF;">' + dtStr + '</p>'
@@ -9811,7 +9811,7 @@ function userToRow(u) {
 // offline) so the User Management screen still shows something.
 async function fetchUsersFromSupabase() {
     try {
-        const { data, error } = await supabaseClient.from(USERS_TABLE).select('*');
+        const { data, error } = await supabaseClient.from(USERS_TABLE).select('id,name,email,estates,permissions,status,last_active');
         if (error) throw error;
         const users = (data || []).map(rowToUser);
         saveUsersCache(users);
@@ -9827,7 +9827,7 @@ async function fetchUsersFromSupabase() {
 async function fetchUserByEmail(email) {
     try {
         const { data, error } = await supabaseClient
-            .from(USERS_TABLE).select('*').eq('email', email).maybeSingle();
+            .from(USERS_TABLE).select('id,name,email,estates,permissions,status,last_active').eq('email', email).maybeSingle();
         if (error) throw error;
         return data ? rowToUser(data) : null;
     } catch (err) {
