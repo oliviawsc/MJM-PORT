@@ -944,18 +944,6 @@ var APP_BUILD = '20261203-115';
                         <span class="home-card-title" data-i18n="home_card_settings">Settings</span>
                         <span class="home-card-badge">Super Admin</span>
                     </button>
-                    <!-- User Management (superadmin only) -->
-                    <button class="home-card hidden" id="homeCardUserAdmin" onclick="navigateToSection('useradmin')">
-                        <div class="home-card-icon">
-                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                                <circle cx="9" cy="7" r="4"/>
-                                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-                            </svg>
-                        </div>
-                        <span class="home-card-title" data-i18n="home_card_user_mgmt">User Management</span>
-                        <span class="home-card-badge">Super Admin</span>
-                    </button>
                 </div>
             </div>
         </section>
@@ -2143,119 +2131,6 @@ var APP_BUILD = '20261203-115';
             </div>
         </section>
 
-        <!-- ============ PAGE 12: USER MANAGEMENT (Super Admin only) ============ -->
-        <section id="useradmin" class="page-section">
-            <h2 class="text-3xl font-bold mb-2" data-i18n="page_useradmin">👤 User Management</h2>
-            <p class="text-sm text-green-700 mb-6">Register users and manage their access to the system.</p>
-
-            <!-- Panel 1: User list (shown by default) -->
-            <div id="userListPanel">
-                <!-- Header -->
-                <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;gap:12px;flex-wrap:wrap;">
-                    <div>
-                        <h3 style="font-size:22px;font-weight:800;color:#0f172a;margin:0;font-family:Inter,sans-serif;display:flex;align-items:center;gap:10px;">
-                            <span style="font-size:24px;">👥</span> Registered Users
-                        </h3>
-                        <p style="font-size:13px;color:#64748b;margin:5px 0 0;font-family:Inter,sans-serif;">Manage user accounts and individual access permissions</p>
-                    </div>
-                    <button onclick="showRegisterPanel()" style="display:flex;align-items:center;gap:7px;padding:9px 18px;background:#0f172a;color:#fff;border:none;border-radius:9px;font-size:13px;font-weight:700;font-family:Inter,sans-serif;cursor:pointer;white-space:nowrap;" onmouseover="this.style.background='#1e293b'" onmouseout="this.style.background='#0f172a'">
-                        + Add User
-                    </button>
-                </div>
-                <!-- Filter bar -->
-                <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center;">
-                    <div style="position:relative;flex:1;min-width:200px;">
-                        <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:14px;">🔍</span>
-                        <input id="userSearch" type="text" placeholder="Search users by name, ID or email..."
-                            oninput="applyUserFilters()"
-                            style="width:100%;box-sizing:border-box;padding:8px 10px 8px 32px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:Inter,sans-serif;outline:none;color:#374151;"
-                            onfocus="this.style.borderColor='#94a3b8'" onblur="this.style.borderColor='#e2e8f0'" />
-                    </div>
-                    <div style="position:relative;">
-                        <select id="userRoleFilter" onchange="applyUserFilters()" style="padding:8px 30px 8px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:Inter,sans-serif;color:#374151;background:#fff;outline:none;cursor:pointer;appearance:none;min-width:120px;">
-                            <option value="">All Roles</option>
-                            <option value="superadmin">Super Admin</option>
-                            <option value="hq_user">HQ User</option>
-                            <option value="estate_user">Estate User</option>
-                        </select>
-                        <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none;font-size:11px;">▼</span>
-                    </div>
-                    <div style="position:relative;">
-                        <select id="userEstateFilter" onchange="applyUserFilters()" style="padding:8px 30px 8px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:Inter,sans-serif;color:#374151;background:#fff;outline:none;cursor:pointer;appearance:none;min-width:130px;">
-                            <option value="">All Estates</option>
-                        </select>
-                        <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none;font-size:11px;">▼</span>
-                    </div>
-                    <button onclick="resetUserFilters()" style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid #e2e8f0;background:#fff;color:#64748b;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;white-space:nowrap;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'">
-                        ↺ Reset
-                    </button>
-                </div>
-                <!-- Table -->
-                <div style="background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.08);border:1px solid #e2e8f0;overflow:hidden;">
-                    <div class="overflow-x-auto">
-                        <table style="width:100%;border-collapse:collapse;font-family:Inter,sans-serif;">
-                            <thead>
-                                <tr style="border-bottom:2px solid #e2e8f0;background:#f8fafc;">
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;width:44px;">#</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">User</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">User ID</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">Role</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">Estate</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">Access Permissions</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">Status</th>
-                                    <th style="padding:11px 14px;text-align:left;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody id="usersTableBody"></tbody>
-                        </table>
-                    </div>
-                    <div id="usersPaginationInfo" style="padding:10px 14px;font-size:12px;color:#94a3b8;font-family:Inter,sans-serif;border-top:1px solid #f1f5f9;"></div>
-                </div>
-            </div>
-
-            <!-- Panel 2: Register new user (hidden by default) -->
-            <div id="registerUserPanel" class="hidden">
-                <div class="bg-white p-6 rounded-xl shadow" style="max-width:520px;">
-                    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-                        <button onclick="showUserListPanel()"
-                            style="display:flex;align-items:center;gap:5px;padding:6px 14px;border:1px solid #D1FAE5;background:#F0FDF4;color:#1B5E20;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;"
-                            onmouseover="this.style.background='#D1FAE5'" onmouseout="this.style.background='#F0FDF4'">
-                            ← Back
-                        </button>
-                        <h3 class="text-xl font-bold">Register New User</h3>
-                    </div>
-                    <div class="grid grid-cols-1 gap-4">
-                        <div>
-                            <label class="block text-sm font-semibold mb-1">Full Name <span class="text-red-500">*</span></label>
-                            <input id="regName" type="text" placeholder="e.g. Ahmad bin Ali"
-                                class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                        </div>
-                        <div>
-                            <label class="block text-sm font-semibold mb-1">User ID <span class="text-red-500">*</span></label>
-                            <input id="regEmail" type="text" placeholder="e.g. ahmad.ali or admin01"
-                                class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                        </div>
-                        <div>
-                            <label class="block text-sm font-semibold mb-1">Password <span class="text-red-500">*</span></label>
-                            <input id="regPassword" type="password" placeholder="Min 6 characters"
-                                class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                        </div>
-                        <!-- Hidden fields kept for JS compatibility -->
-                        <select id="regRole" style="display:none;"><option value="estate_user">estate_user</option></select>
-                        <div id="regEstatesSection" style="display:none;"><div id="regEstatesGrid"></div></div>
-                        <div id="regPermissionsSection" style="display:none;"><div id="regPermissionsGrid"></div></div>
-                        <div id="regAdminNotice" style="display:none;"></div>
-                        <div>
-                            <button onclick="registerUser()"
-                                style="width:100%;padding:10px;background:linear-gradient(135deg,#2E7D32,#43A047);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;font-family:Inter,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(46,125,50,.25);"
-                                onmouseover="this.style.filter='brightness(1.07)'" onmouseout="this.style.filter='none'">
-                                ✅ Register User
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
 
         <!-- ================================================================
              SETTINGS (super admin only)
@@ -8523,8 +8398,6 @@ const ESTATE_MODULES = [
     { name: 'Rainfall',    icon: '🌧️', iconBg: '#f59e0b', sections: ['mobile_rainfall'] },
     { name: 'Tools',       icon: '🔧', iconBg: '#f97316', sections: ['tools_mobile_cat'] },
 ];
-let _cachedUsers = [];
-
 // Super Admin — identified by email; password is managed in Supabase Auth.
 const SUPER_ADMIN = {
     email: 'hqadmin.puigroups@gmail.com',
@@ -8749,12 +8622,6 @@ function closeTxnPhotoMenu() {
 
 
 
-function buildRoleOptions(selectedValue) {
-    return ROLES.map(r =>
-        `<option value="${r.value}" ${r.value === selectedValue ? 'selected' : ''}>${r.icon} ${r.fullLabel}</option>`
-    ).join('');
-}
-
 // ── Helpers ────────────────────────────────────────────────────────
 // Local cache only — instant render while Supabase request is pending.
 function loadUsersCache()    { try { return JSON.parse(localStorage.getItem(AUTH_KEYS.users)) || []; } catch (_e) { return []; } }
@@ -8846,19 +8713,9 @@ async function fetchAuthUsers() {
     }
 }
 
-async function insertUserToSupabase(user) {
-    const { error } = await supabaseClient.from(USERS_TABLE).insert(userToRow(user));
-    if (error) throw error;
-}
-
 async function updateUserInSupabase(user) {
     const { error } = await supabaseClient
         .from(USERS_TABLE).update(userToRow(user)).eq('id', user.id);
-    if (error) throw error;
-}
-
-async function deleteUserFromSupabase(id) {
-    const { error } = await supabaseClient.from(USERS_TABLE).delete().eq('id', id);
     if (error) throw error;
 }
 
@@ -8909,15 +8766,6 @@ function refreshEstateSidebar(session) {
         resizeTopEstateSelect(topLbl);
     }
 }
-
-function populateRegEstatesGrid() {
-    const grid = document.getElementById('regEstatesGrid');
-    if (!grid) return;
-    grid.innerHTML = GLOBAL_ESTATES.map(e =>
-        `<label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" class="reg-estate-cb accent-green-700 w-4 h-4" value="${e}" /> ${e}</label>`
-    ).join('');
-}
-
 
 // ── Login attempt ──────────────────────────────────────────────────
 async function attemptLogin() {
@@ -9376,7 +9224,6 @@ function bootApp(session) {
     // stay in sync with whatever the super admin has configured in Settings.
     loadEstatesFromSupabase().then(() => {
         refreshEstateSidebar(session);
-        populateRegEstatesGrid();
     });
 
     // Update sidebar user info
@@ -9442,8 +9289,6 @@ function bootApp(session) {
         wbShowTab('ffb');
         if (typeof loadWeighbridgeData === 'function') loadWeighbridgeData();
     }
-    renderUsersTable();
-
     // Deep link from MJM Intranet: ?module=stock opens Home, ?module=report
     // opens Management Report. The parameter is removed after use so a
     // later reload resumes the last page as before.
@@ -9497,9 +9342,6 @@ function bootApp(session) {
 }
 
 function navToSection(sectionId) {
-    // User Management moved to PORT → User Access (roles and page access;
-    // users and companies come from MJM Intranet)
-    if (sectionId === 'useradmin') { window.location.href = '../access/index.html'; return; }
     // Permission guard: applies to every call path (sidebar, direct calls).
     {
         const _gs = loadSession();
@@ -9543,16 +9385,13 @@ function applyNavPermissions(session) {
     if (adjBtn) adjBtn.style.display = (isSuperAdmin || isHQ || isAdmin) ? 'flex' : 'none';
 
     // Show/hide admin-only nav items (setup pages now consolidated in Settings)
-    var _navUA = document.getElementById('navUserAdmin'); if (_navUA) _navUA.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
     var _navSt = document.getElementById('navSettings');   if (_navSt) _navSt.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
     var _nm = document.getElementById('navManuring'); if (_nm) _nm.classList.toggle('hidden', !isSuperAdmin);
     var _nf = document.getElementById('navFieldmaint'); if (_nf) _nf.classList.toggle('hidden', !isSuperAdmin);
 
     // Show/hide admin-only home page cards
     const homeCardSettings  = document.getElementById('homeCardSettings');
-    const homeCardUserAdmin = document.getElementById('homeCardUserAdmin');
     if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
-    if (homeCardUserAdmin) homeCardUserAdmin.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
 
     // Dashboard home card: visible only if dashboard is accessible
     const homeCardDashboard = document.getElementById('homeCardDashboard');
@@ -9956,18 +9795,6 @@ function onSidebarEstateChange() {
     loadFromSupabase();
 }
 
-// ── User Management (Super Admin) ─────────────────────────────────
-function toggleRegPermissionsSection() {
-    const role        = (document.getElementById('regRole') || {}).value || 'estate_user';
-    const isAdmin     = role === 'superadmin';
-    const permsSection = document.getElementById('regPermissionsSection');
-    const estSection   = document.getElementById('regEstatesSection');
-    const adminNotice  = document.getElementById('regAdminNotice');
-    if (permsSection) permsSection.classList.toggle('hidden', isAdmin);
-    if (estSection)   estSection.classList.toggle('hidden', isAdmin);
-    if (adminNotice)  adminNotice.classList.toggle('hidden', !isAdmin);
-}
-
 function toggleEditPermissionsSection() {
     const roleEl      = document.getElementById('editUserRole');
     const role        = roleEl ? roleEl.value : 'estate_user';
@@ -9999,33 +9826,6 @@ function toggleEditPermissionsSection() {
             }).join('');
         }
     }
-}
-
-// Render permission checkboxes in the registration form
-function renderPermissionCheckboxes() {
-    const grid = document.getElementById('regPermissionsGrid');
-    if (!grid) return;
-    let lastGroup = null;
-    grid.innerHTML = ALL_SECTIONS.map(s => {
-        let header = '';
-        if (s.group && s.group !== lastGroup) {
-            lastGroup = s.group;
-            header = `<div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;letter-spacing:.06em;padding:10px 0 4px;border-bottom:1px solid #bbf7d0;margin-bottom:2px;">${s.group}</div>`;
-        }
-        return header + `
-        <div class="flex items-center gap-3 py-1 border-b border-green-50 last:border-0">
-            <span class="text-sm flex-1">${s.label}</span>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" class="reg-perm-radio accent-gray-500" name="perm_reg_${s.id}" value="none" checked /> None
-            </label>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" class="reg-perm-radio accent-blue-600" name="perm_reg_${s.id}" value="view" /> View
-            </label>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" class="reg-perm-radio accent-green-700" name="perm_reg_${s.id}" value="edit" /> Edit
-            </label>
-        </div>`;
-    }).join('');
 }
 
 function normalisePermissions(perms) {
@@ -10112,543 +9912,7 @@ function isEditAllowed(sectionId) {
     return getSectionAccess(session, sectionId) === 'edit';
 }
 
-function showRegisterPanel() {
-    document.getElementById('userListPanel').classList.add('hidden');
-    document.getElementById('registerUserPanel').classList.remove('hidden');
-    document.getElementById('regName').value  = '';
-    document.getElementById('regEmail').value = '';
-    const pw = document.getElementById('regPassword');
-    if (pw) pw.value = '';
-}
-
-function showUserListPanel() {
-    document.getElementById('registerUserPanel').classList.add('hidden');
-    document.getElementById('userListPanel').classList.remove('hidden');
-}
-
-async function registerUser() {
-    const name     = document.getElementById('regName').value.trim();
-    const rawId    = document.getElementById('regEmail').value.trim().toLowerCase();
-    const password = (document.getElementById('regPassword') || {}).value || '';
-    const role     = 'estate_user';
-    const estates  = [];
-    const perms    = {};
-
-    if (!name || !rawId)     { alert('Please fill in Full Name and User ID.'); return; }
-    if (password.length < 6) { alert('Password must be at least 6 characters.'); return; }
-
-    const email = toAuthEmail(rawId);
-    if (email === SUPER_ADMIN.email) { alert('That User ID is reserved for the Super Admin.'); return; }
-
-    const regBtn = document.querySelector('#registerUserPanel button[onclick="registerUser()"]');
-    if (regBtn) { regBtn.disabled = true; regBtn.textContent = 'Saving…'; }
-
-    try {
-        // Hash the password before storing (no Supabase Auth signup needed)
-        const passwordHash = await sha256Hex(password);
-
-        const existing = await fetchUserByEmail(email);
-        if (existing) {
-            await updateUserInSupabase({ ...existing, name, passwordHash, estates, permissions: perms, role });
-            alert(`User "${name}" updated successfully.`);
-        } else {
-            await insertUserToSupabase({ id: Date.now(), name, email, passwordHash, estates, permissions: perms, role });
-            alert(`User "${name}" registered successfully.`);
-        }
-
-        await fetchUsersFromSupabase();
-        document.getElementById('regName').value  = '';
-        document.getElementById('regEmail').value = '';
-        const pwEl = document.getElementById('regPassword');
-        if (pwEl) pwEl.value = '';
-
-        await renderUsersTable();
-        showUserListPanel();
-    } catch (err) {
-        console.error('[Supabase] registerUser failed', err);
-        alert('Could not register user — ' + (err.message || 'please check your connection and try again.'));
-    } finally {
-        if (regBtn) { regBtn.disabled = false; regBtn.textContent = '✅ Register User'; }
-    }
-}
-
-async function deleteUser(id) {
-    if (!confirm('Delete this user?')) return;
-    try {
-        await deleteUserFromSupabase(id);
-        await fetchUsersFromSupabase();
-        await renderUsersTable();
-    } catch (err) {
-        console.error('[Supabase] deleteUser failed', err);
-        alert('Could not delete user — ' + (err.message || 'please check your connection and try again.'));
-    }
-}
-
-async function toggleUserStatus(id) {
-    document.querySelectorAll('[id^="kmenu-"]').forEach(function(m) { m.style.display = 'none'; });
-    var users = loadUsersCache();
-    var u = users.find(function(x) { return x.id === id; });
-    if (!u) return;
-    var newStatus = (u.status || 'active') === 'active' ? 'inactive' : 'active';
-    var label = newStatus === 'inactive' ? 'Deactivate' : 'Activate';
-    if (!confirm(label + ' user "' + u.name + '"?')) return;
-    try {
-        await updateUserInSupabase(Object.assign({}, u, { status: newStatus }));
-        await fetchUsersFromSupabase();
-        await renderUsersTable();
-    } catch (err) {
-        console.error('[Supabase] toggleUserStatus failed', err);
-        alert('Could not update status — ' + (err.message || 'please try again.'));
-    }
-}
-
-function getUserAccessSummary(u) {
-    if (u.role === 'superadmin') return { label: 'Full Access', bg: '#dcfce7', fg: '#166534', dot: '#16a34a' };
-    return { label: 'Custom Access', bg: '#dbeafe', fg: '#1e40af', dot: '#3b82f6' };
-}
-
-function getModulePermTags(u, mod) {
-    if (u.role === 'superadmin') {
-        var st = ['View', 'Create', 'Edit'];
-        if (mod.name === 'Reports' || mod.name === 'Rainfall') st.push('Export');
-        if (mod.name === 'Stock Record' || mod.name === 'Field Operations') st.push('Delete');
-        return st;
-    }
-    var perms = normalisePermissions(u.permissions);
-    var accessible = mod.sections.filter(function(s) { return (perms[s] || 'none') !== 'none'; });
-    if (!accessible.length) return [];
-    var hasEdit = accessible.some(function(s) { return (perms[s] || 'none') === 'edit'; });
-    var tags = ['View'];
-    if (hasEdit) { tags.push('Create'); tags.push('Edit'); }
-    if (mod.name === 'Reports' || mod.name === 'Rainfall') tags.push('Export');
-    return tags;
-}
-
-function buildExpandedUserRow(u) {
-    var isSuperAdmin = u.role === 'superadmin';
-    var initials = (u.name || '?').split(' ').map(function(w) { return w[0] || ''; }).slice(0, 2).join('').toUpperCase();
-    var displayId = (u.email || '').replace(/@psms\.app$/, '');
-    var roleDef = getRoleDef(u.role);
-    var roleC = { superadmin: { bg: '#f3e8ff', fg: '#7e22ce' }, hq_user: { bg: '#dbeafe', fg: '#1d4ed8' }, estate_user: { bg: '#dcfce7', fg: '#166534' } };
-    var rc = roleC[u.role] || { bg: '#f1f5f9', fg: '#475569' };
-    var createdAt = u.id ? (function() {
-        var d = new Date(u.id);
-        return d.toLocaleDateString('en-MY', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' +
-               d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
-    })() : '—';
-    var mods = u.role === 'estate_user' ? ESTATE_MODULES : USER_MODULES;
-    var SECTION_NAMES = {
-        dashboard:       'Dashboard',
-        transactions:    'Record Stock',
-        summary:         'Stock Transactions',
-        ledger:          'Stock Summary',
-        roundprogress:   'Fertilizer Issuance',
-        maintprogress:   'Maintenance Progress',
-        chemusage:       'Chemical Usage',
-        fertrecord:      'Fertilizer Application Record',
-        chemrecord:      'Chemical Application Record',
-        plantrecord:     'Field Planting Record',
-        rainfall:        'Rainfall Transactions',
-        rainfallreport:  'Monthly Rainfall Record',
-        rainfallsummary: 'Yearly Rainfall Record',
-        tools:           'Tools Transactions',
-        toolsrecord:     'Tools Record',
-        estate_baja:     'Fertilizer (Baja)',
-        estate_racun:    'Chemical (Racun)',
-        estate_anak:     'Oil Palm Seedling',
-        mobile_rainfall: 'Rainfall',
-        tools_mobile_cat:'Tools',
-        ffbrecord:       'FFB Production Record'
-    };
-    var moduleCards = mods.map(function(mod) {
-        var accCount = mod.sections.filter(function(s) { return getSectionAccess(u, s) !== 'none'; }).length;
-        var sectionRows = mod.sections.map(function(s, idx) {
-            var level = getSectionAccess(u, s);
-            var badge;
-            if (level === 'edit') {
-                badge = '<span style="background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;">Edit</span>';
-            } else if (level === 'view') {
-                badge = '<span style="background:#dcfce7;color:#166534;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;">View</span>';
-            } else {
-                badge = '<span style="background:#f1f5f9;color:#94a3b8;font-size:10px;font-weight:600;padding:2px 8px;border-radius:4px;">No Access</span>';
-            }
-            var border = idx < mod.sections.length - 1 ? 'border-bottom:1px solid #f8fafc;' : '';
-            return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;' + border + '">' +
-                '<span style="font-size:12px;color:#475569;">' + (SECTION_NAMES[s] || s) + '</span>' + badge + '</div>';
-        }).join('');
-        return '<div style="' + (!accCount ? 'opacity:.45;' : '') + 'border:1px solid #e2e8f0;border-radius:10px;padding:14px;background:#fff;">' +
-            '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">' +
-            '<div style="width:36px;height:36px;border-radius:10px;background:' + mod.iconBg + ';display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">' + mod.icon + '</div>' +
-            '<div><div style="font-weight:700;font-size:13px;color:#0f172a;">' + mod.name + '</div>' +
-            '<div style="font-size:11px;color:#94a3b8;">' + accCount + ' of ' + mod.sections.length + ' section' + (mod.sections.length !== 1 ? 's' : '') + ' accessible</div></div></div>' +
-            '<div>' + sectionRows + '</div>' +
-            '</div>';
-    }).join('');
-    return '<div style="width:100%;box-sizing:border-box;padding:20px;display:flex;flex-direction:row;gap:20px;font-family:Inter,sans-serif;align-items:flex-start;">' +
-        '<div style="width:220px;flex-shrink:0;background:#fff;border-radius:12px;border:1px solid #e2e8f0;padding:20px;">' +
-        '<div style="display:flex;flex-direction:column;align-items:center;margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid #f1f5f9;">' +
-        '<div style="width:60px;height:60px;border-radius:50%;background:#16a34a;color:#fff;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center;margin-bottom:10px;">' + initials + '</div>' +
-        '<div style="font-weight:800;font-size:15px;color:#0f172a;text-align:center;">' + u.name + '</div>' +
-        '<span style="background:' + rc.bg + ';color:' + rc.fg + ';font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;margin-top:6px;display:inline-block;">' + roleDef.icon + ' ' + roleDef.label + '</span>' +
-        '<div style="font-size:11px;color:#94a3b8;margin-top:6px;">' + (u.email || '') + '</div></div>' +
-        '<div style="font-size:12px;color:#475569;display:flex;flex-direction:column;gap:10px;">' +
-        '<div><div style="font-weight:700;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">User ID</div><div>' + displayId + '</div></div>' +
-        '<div><div style="font-weight:700;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Estate</div><div>' + ((u.estates || []).join(', ') || '—') + '</div></div>' +
-        '<div><div style="font-weight:700;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Created At</div><div>' + createdAt + '</div></div>' +
-        '<div><div style="font-weight:700;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Last Active</div>' +
-        '<div>' + (u.lastActive ? (function() {
-            var d = new Date(u.lastActive);
-            return d.toLocaleDateString('en-MY', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' +
-                   d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
-        })() : '—') + '</div></div>' +
-        '<div><div style="font-weight:700;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Status</div>' +
-        ((u.status || 'active') === 'active'
-            ? '<div style="display:flex;align-items:center;gap:5px;color:#166534;font-weight:600;"><span style="width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block;"></span>Active</div>'
-            : '<div style="display:flex;align-items:center;gap:5px;color:#dc2626;font-weight:600;"><span style="width:7px;height:7px;border-radius:50%;background:#dc2626;display:inline-block;"></span>Inactive</div>') +
-        '</div></div></div>' +
-        '<div style="flex:1;min-width:0;">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">' +
-        '<div style="font-weight:800;font-size:15px;color:#0f172a;">Module Access</div>' +
-        '<button onclick="openEditUserModal(' + u.id + ')" style="display:flex;align-items:center;gap:5px;padding:6px 14px;border:1px solid #e2e8f0;background:#fff;color:#475569;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;" onmouseover="this.style.background=\'#f8fafc\'" onmouseout="this.style.background=\'#fff\'">↺ Reset Permissions</button>' +
-        '</div>' +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' + moduleCards + '</div>' +
-        '</div></div>';
-}
-
-function toggleUserExpand(id) {
-    var expandRow = document.getElementById('expand-' + id);
-    if (!expandRow) return;
-    var isHidden = expandRow.style.display === 'none';
-    document.querySelectorAll('[id^="expand-"]').forEach(function(r) {
-        r.style.display = 'none';
-        var uid = r.id.replace('expand-', '');
-        var urow = document.getElementById('urow-' + uid);
-        if (urow) urow.style.background = '';
-    });
-    if (isHidden) {
-        expandRow.style.display = '';
-        var userRow = document.getElementById('urow-' + id);
-        if (userRow) userRow.style.background = '#f0fdf4';
-    }
-}
-
-function toggleUserKebab(id, event) {
-    event.stopPropagation();
-    var menu = document.getElementById('kmenu-' + id);
-    if (!menu) return;
-    var isShown = menu.style.display !== 'none';
-    document.querySelectorAll('[id^="kmenu-"]').forEach(function(m) { m.style.display = 'none'; });
-    if (!isShown) menu.style.display = 'block';
-}
-document.addEventListener('click', function() {
-    document.querySelectorAll('[id^="kmenu-"]').forEach(function(m) { m.style.display = 'none'; });
-});
-
-function applyUserFilters() {
-    var search = ((document.getElementById('userSearch') || {}).value || '').toLowerCase();
-    var roleF = ((document.getElementById('userRoleFilter') || {}).value || '');
-    var estateF = ((document.getElementById('userEstateFilter') || {}).value || '');
-    var visible = 0;
-    _cachedUsers.forEach(function(u) {
-        var row = document.getElementById('urow-' + u.id);
-        var expRow = document.getElementById('expand-' + u.id);
-        if (!row) return;
-        var did = (u.email || '').replace(/@psms\.app$/, '');
-        var ok = (!search || u.name.toLowerCase().includes(search) || did.toLowerCase().includes(search) || (u.email || '').toLowerCase().includes(search)) &&
-                 (!roleF || u.role === roleF) &&
-                 (!estateF || (u.estates || []).includes(estateF));
-        row.style.display = ok ? '' : 'none';
-        if (expRow) expRow.style.display = 'none';
-        if (ok) visible++;
-    });
-    var info = document.getElementById('usersPaginationInfo');
-    if (info) info.textContent = 'Showing ' + visible + ' of ' + _cachedUsers.length + ' users';
-}
-
-function resetUserFilters() {
-    var s = document.getElementById('userSearch'); if (s) s.value = '';
-    var r = document.getElementById('userRoleFilter'); if (r) r.value = '';
-    var e = document.getElementById('userEstateFilter'); if (e) e.value = '';
-    applyUserFilters();
-}
-
-function buildUserRow(u, rowNum) {
-    var initials = (u.name || '?').split(' ').map(function(w) { return w[0] || ''; }).slice(0, 2).join('').toUpperCase();
-    var avatarColors = ['#16a34a', '#0284c7', '#9333ea', '#f59e0b', '#ef4444', '#14b8a6', '#ec4899'];
-    var avatarBg = avatarColors[rowNum % avatarColors.length];
-    var displayId = (u.email || '').replace(/@psms\.app$/, '');
-    var displayEmail = (u.email && u.email.includes('@') && !u.email.endsWith('@psms.app')) ? u.email : displayId + '@psms.app';
-    var roleDef = getRoleDef(u.role);
-    var roleC = { superadmin: { bg: '#f3e8ff', fg: '#7e22ce' }, hq_user: { bg: '#dbeafe', fg: '#1d4ed8' }, estate_user: { bg: '#dcfce7', fg: '#166534' } };
-    var rc = roleC[u.role] || { bg: '#f1f5f9', fg: '#475569' };
-    var roleBadge = '<span style="background:' + rc.bg + ';color:' + rc.fg + ';font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;display:inline-block;">' + roleDef.icon + ' ' + roleDef.label + '</span>';
-    var estatesText = (u.estates || []).join(', ') || '—';
-    var acc = getUserAccessSummary(u);
-    var accessBadge = '<span style="background:' + acc.bg + ';color:' + acc.fg + ';font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;display:inline-flex;align-items:center;gap:5px;">' +
-        '<span style="width:7px;height:7px;border-radius:50%;background:' + acc.dot + ';display:inline-block;"></span>' + acc.label + '</span>';
-    var isActive = (u.status || 'active') === 'active';
-    var statusHtml = isActive
-        ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#166534;"><span style="width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block;"></span>Active</span>'
-        : '<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#dc2626;"><span style="width:7px;height:7px;border-radius:50%;background:#dc2626;display:inline-block;"></span>Inactive</span>';
-    var cs = 'padding:13px 14px;vertical-align:middle;';
-    return '<tr id="urow-' + u.id + '" style="border-bottom:1px solid #f1f5f9;cursor:pointer;transition:background .1s;" onclick="toggleUserExpand(' + u.id + ')" onmouseover="if(document.getElementById(\'expand-\'+' + u.id + ').style.display===\'none\')this.style.background=\'#f8fafc\'" onmouseout="if(document.getElementById(\'expand-\'+' + u.id + ').style.display===\'none\')this.style.background=\'\'">' +
-        '<td style="' + cs + 'color:#94a3b8;font-size:12px;width:44px;">' + rowNum + '</td>' +
-        '<td style="' + cs + '"><div style="display:flex;align-items:center;gap:10px;">' +
-        '<div style="width:38px;height:38px;border-radius:50%;background:' + avatarBg + ';color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">' + initials + '</div>' +
-        '<div><div style="font-weight:700;color:#0f172a;font-size:13px;">' + u.name + '</div>' +
-        '<div style="font-size:11px;color:#94a3b8;">' + displayEmail + '</div></div></div></td>' +
-        '<td style="' + cs + 'color:#64748b;font-size:13px;">' + displayId + '</td>' +
-        '<td style="' + cs + '">' + roleBadge + '</td>' +
-        '<td style="' + cs + 'color:#374151;font-size:13px;">' + estatesText + '</td>' +
-        '<td style="' + cs + '">' + accessBadge + '</td>' +
-        '<td style="' + cs + '">' + statusHtml + '</td>' +
-        '<td style="' + cs + '" onclick="event.stopPropagation()">' +
-        '<div style="display:flex;align-items:center;gap:6px;">' +
-        '<button onclick="openEditUserModal(' + u.id + ')" style="display:flex;align-items:center;gap:4px;padding:6px 12px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;" onmouseover="this.style.background=\'#dbeafe\'" onmouseout="this.style.background=\'#eff6ff\'">✏️ Edit</button>' +
-        '<div style="position:relative;">' +
-        '<button onclick="toggleUserKebab(' + u.id + ',event)" style="width:30px;height:30px;border-radius:7px;border:1px solid #e2e8f0;background:#fff;color:#64748b;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;" onmouseover="this.style.background=\'#f8fafc\'" onmouseout="this.style.background=\'#fff\'">⋮</button>' +
-        '<div id="kmenu-' + u.id + '" style="display:none;position:absolute;right:0;top:34px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.1);z-index:200;min-width:160px;overflow:hidden;">' +
-        (isActive
-            ? '<button onclick="toggleUserStatus(' + u.id + ')" style="width:100%;text-align:left;padding:9px 14px;font-size:12px;font-family:Inter,sans-serif;color:#92400e;background:none;border:none;border-bottom:1px solid #f1f5f9;cursor:pointer;display:flex;align-items:center;gap:8px;" onmouseover="this.style.background=\'#fef3c7\'" onmouseout="this.style.background=\'\'">⏸️ Deactivate</button>'
-            : '<button onclick="toggleUserStatus(' + u.id + ')" style="width:100%;text-align:left;padding:9px 14px;font-size:12px;font-family:Inter,sans-serif;color:#166534;background:none;border:none;border-bottom:1px solid #f1f5f9;cursor:pointer;display:flex;align-items:center;gap:8px;" onmouseover="this.style.background=\'#f0fdf4\'" onmouseout="this.style.background=\'\'">▶️ Activate</button>') +
-        '<button onclick="deleteUser(' + u.id + ')" style="width:100%;text-align:left;padding:9px 14px;font-size:12px;font-family:Inter,sans-serif;color:#dc2626;background:none;border:none;cursor:pointer;display:flex;align-items:center;gap:8px;" onmouseover="this.style.background=\'#fef2f2\'" onmouseout="this.style.background=\'\'">🗑️ Delete User</button>' +
-        '</div></div></div></td>' +
-        '</tr>' +
-        '<tr id="expand-' + u.id + '" style="display:none;">' +
-        '<td colspan="8" style="padding:0;background:#f8fafc;border-bottom:2px solid #e2e8f0;">' +
-        buildExpandedUserRow(u) +
-        '</td></tr>';
-}
-
-async function renderUsersTable() {
-    var tbody = document.getElementById('usersTableBody');
-    if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="8" style="padding:24px;text-align:center;color:#94a3b8;font-family:Inter,sans-serif;">Loading users…</td></tr>';
-
-    const [profiles, authUsers] = await Promise.all([
-        fetchUsersFromSupabase(),
-        fetchAuthUsers(),
-    ]);
-    profiles.sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); });
-    _cachedUsers = profiles;
-
-    // Populate estate filter
-    var estSel = document.getElementById('userEstateFilter');
-    if (estSel) {
-        var prevEst = estSel.value;
-        var allEsts = new Set();
-        profiles.forEach(function(u) { (u.estates || []).forEach(function(e) { allEsts.add(e); }); });
-        estSel.innerHTML = '<option value="">All Estates</option>' +
-            Array.from(allEsts).sort().map(function(e) {
-                return '<option value="' + e + '"' + (e === prevEst ? ' selected' : '') + '>' + e + '</option>';
-            }).join('');
-    }
-
-    var profileRows = profiles.map(function(u, i) { return buildUserRow(u, i + 1); }).join('');
-
-    var superEmail = SUPER_ADMIN.email.toLowerCase();
-    var profileEmails = new Set(profiles.map(function(p) { return p.email.toLowerCase(); }));
-    var noProfileRows = authUsers
-        .filter(function(au) { return au.email.toLowerCase() !== superEmail && !profileEmails.has(au.email.toLowerCase()); })
-        .map(function(au) {
-            return '<tr style="border-bottom:1px solid #fef9c3;background:#fffbeb;">' +
-                '<td style="padding:13px 14px;color:#94a3b8;font-size:12px;">—</td>' +
-                '<td style="padding:13px 14px;"><div style="display:flex;align-items:center;gap:10px;">' +
-                '<div style="width:38px;height:38px;border-radius:50%;background:#f59e0b;color:#fff;font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center;">?</div>' +
-                '<div><div style="font-size:13px;color:#374151;font-weight:600;font-family:Inter,sans-serif;">' + au.email + '</div>' +
-                '<div style="font-size:11px;color:#94a3b8;">No profile</div></div></div></td>' +
-                '<td style="padding:13px 14px;color:#64748b;font-size:13px;">' + au.email + '</td>' +
-                '<td style="padding:13px 14px;"><span style="background:#fef9c3;color:#92400e;font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;">⚠️ No Profile</span></td>' +
-                '<td style="padding:13px 14px;color:#94a3b8;">—</td><td style="padding:13px 14px;color:#94a3b8;">—</td><td style="padding:13px 14px;color:#94a3b8;">—</td>' +
-                '<td style="padding:13px 14px;"><button onclick="prefillRegisterForm(\'' + au.email + '\')" style="padding:6px 12px;background:#eef2ff;color:#4f46e5;border:1px solid #c7d2fe;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;">➕ Assign Profile</button></td>' +
-                '</tr>';
-        }).join('');
-
-    var allRows = profileRows + noProfileRows;
-    tbody.innerHTML = allRows || '<tr><td colspan="8" style="padding:24px;text-align:center;color:#94a3b8;font-family:Inter,sans-serif;">No users registered yet.</td></tr>';
-
-    var info = document.getElementById('usersPaginationInfo');
-    if (info) info.textContent = 'Showing 1–' + profiles.length + ' of ' + profiles.length + ' users';
-}
-
-// Pre-fill the register form with an email from an unprovisioned auth user
-function prefillRegisterForm(email) {
-    const emailEl = document.getElementById('regEmail');
-    if (emailEl) {
-        emailEl.value = email;
-        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        emailEl.focus();
-    }
-}
-
-async function openEditUserModal(id) {
-    const users = await fetchUsersFromSupabase();
-    const user  = users.find(u => u.id === id);
-    if (!user) return;
-
-    const existing = document.getElementById('editUserModal');
-    if (existing) existing.remove();
-
-    const userEstates = user.estates || (user.estate ? [user.estate] : []);
-    const userPerms   = normalisePermissions(user.permissions);
-
-    const estateChecks = GLOBAL_ESTATES.map(e => `
-        <label class="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" class="edit-estate-cb accent-green-700 w-4 h-4" value="${e}"
-                ${userEstates.includes(e) ? 'checked' : ''} />
-            ${e}
-        </label>`).join('');
-
-    const userRole    = user.role || 'estate_user';
-    const isAdminEdit = userRole === 'superadmin';
-
-    let _permGroup = null;
-    const _editSections = (userRole === 'estate_user') ? ESTATE_SECTIONS : ALL_SECTIONS;
-    const permsRows = _editSections.map(s => {
-        const stored = userPerms[s.id];
-        const cur = stored !== undefined
-            ? stored
-            : (userRole === 'estate_user' && s.id in ESTATE_MOBILE_DEFAULTS
-                ? ESTATE_MOBILE_DEFAULTS[s.id]
-                : 'none');
-        let header = '';
-        if (s.group && s.group !== _permGroup) {
-            _permGroup = s.group;
-            header = `<div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;letter-spacing:.06em;padding:10px 0 4px;border-bottom:1px solid #bbf7d0;margin-bottom:2px;">${s.group}</div>`;
-        }
-        return header + `
-        <div class="flex items-center gap-3 py-1 border-b border-green-50 last:border-0">
-            <span class="text-sm flex-1">${s.label}</span>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" name="perm_edit_${s.id}" value="none" ${cur === 'none' ? 'checked' : ''} /> None
-            </label>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" name="perm_edit_${s.id}" value="view" ${cur === 'view' ? 'checked' : ''} /> View
-            </label>
-            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                <input type="radio" name="perm_edit_${s.id}" value="edit" ${cur === 'edit' ? 'checked' : ''} /> Edit
-            </label>
-        </div>`;
-    }).join('');
-    const hideEstEdit  = isAdminEdit;
-    const hidePermEdit = isAdminEdit;
-
-    const modal = document.createElement('div');
-    modal.id = 'editUserModal';
-    modal.className = 'fixed inset-0 bg-black bg-opacity-50 z-[9998] flex items-center justify-center';
-    modal.innerHTML = `
-        <div class="bg-white rounded-xl shadow-xl p-6 w-full max-w-lg mx-4 max-h-screen overflow-y-auto">
-            <h3 class="text-xl font-bold mb-4 text-green-800">✏️ Edit User</h3>
-            <input type="hidden" id="editUserId" value="${user.id}" />
-            <div class="grid grid-cols-1 gap-4">
-                <div>
-                    <label class="block text-sm font-semibold mb-1">Full Name</label>
-                    <input id="editUserName" type="text" value="${user.name}"
-                        class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
-                </div>
-                <div>
-                    <p class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded p-2">
-                        🔒 Password management is handled by <b>Supabase Auth</b>. To reset a user's password, ask them to use <b>Change Password</b> in the app, or reset it from the Supabase Auth dashboard.
-                    </p>
-                </div>
-                <div>
-                    <label class="block text-sm font-semibold mb-1">Account Type</label>
-                    <select id="editUserRole" onchange="toggleEditPermissionsSection()"
-                        class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600 bg-white">
-                        ${buildRoleOptions(userRole)}
-                    </select>
-                </div>
-                <div id="editEstatesSection" ${hideEstEdit ? 'class="hidden"' : ''}>
-                    <label class="block text-sm font-semibold mb-2">Estates <span class="text-red-500">*</span></label>
-                    <div class="grid grid-cols-2 gap-2">${estateChecks}</div>
-                </div>
-                <div id="editPermissionsSection" ${hidePermEdit ? 'class="hidden"' : ''}>
-                    <label class="block text-sm font-semibold mb-2">Sections Allowed</label>
-                    <div id="editPermissionsGrid" class="border border-green-200 rounded-lg p-3 bg-green-50">${permsRows}</div>
-                    <p class="text-xs text-gray-400 mt-1"><b>View</b> = read-only. <b>Edit</b> = full access.</p>
-                </div>
-                <div id="editAdminNotice" ${!isAdminEdit ? 'class="hidden"' : ''}>
-                    <div class="border border-purple-200 rounded-lg p-3 bg-purple-50 text-sm text-purple-800">
-                        ⭐ <b>Admin</b> has full access to all sections and all estates, including User Management.
-                    </div>
-                </div>
-                <div class="flex gap-3 pt-2">
-                    <button id="saveEditUserBtn" onclick="saveEditUser()"
-                        class="btn btn-primary">Save Changes</button>
-                    <button onclick="document.getElementById('editUserModal').remove()"
-                        class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-6 py-2 rounded-lg font-semibold">Cancel</button>
-                </div>
-            </div>
-        </div>`;
-    document.body.appendChild(modal);
-}
-
-async function saveEditUser() {
-    const id      = parseInt(document.getElementById('editUserId').value, 10);
-    const name    = document.getElementById('editUserName').value.trim();
-    const role    = (document.getElementById('editUserRole') || {}).value || 'user';
-    const isAdmin = role === 'superadmin';
-    const estates = isAdmin ? [] : [...document.querySelectorAll('.edit-estate-cb:checked')].map(cb => cb.value);
-
-    const perms = {};
-    if (!isAdmin) {
-        const _saveSections = role === 'estate_user' ? ESTATE_SECTIONS : ALL_SECTIONS;
-        _saveSections.forEach(s => {
-            const checked = document.querySelector(`input[name="perm_edit_${s.id}"]:checked`);
-            const val = checked ? checked.value : 'none';
-            if (val !== 'none' || (role === 'estate_user' && s.id in ESTATE_MOBILE_DEFAULTS)) {
-                perms[s.id] = val;
-            }
-        });
-        // Mark as explicitly configured so getSectionAccess uses these values
-        // instead of the 'view' fallback for hq_user with empty perms.
-        if (role === 'hq_user') perms.__configured = true;
-    }
-
-    if (!name)                          { alert('Name is required.'); return; }
-    if (!isAdmin && estates.length === 0) { alert('Please select at least one Estate.'); return; }
-
-    const saveBtn = document.getElementById('saveEditUserBtn');
-    btnLoad(saveBtn, 'Saving…');
-
-    try {
-        const users = await fetchUsersFromSupabase();
-        const existing = users.find(u => u.id === id);
-        if (!existing) { alert('User not found.'); return; }
-
-        const updatedUser = {
-            id,
-            name,
-            email:        existing.email,    // email is immutable here
-            passwordHash: existing.passwordHash,
-            estates,
-            permissions:  perms,
-            role,
-        };
-
-        await updateUserInSupabase(updatedUser);
-        await fetchUsersFromSupabase();
-
-        // If the admin just changed their own account (or the currently-logged-in user),
-        // update the live session immediately so the nav reflects the new permissions.
-        const _cur = loadSession();
-        if (_cur && _cur.email === existing.email) {
-            const _refreshed = { ..._cur, name, estates, permissions: perms, role };
-            saveSession(_refreshed);
-            applyNavPermissions(_refreshed);
-        }
-
-        document.getElementById('editUserModal').remove();
-        await renderUsersTable();
-        alert(`User "${name}" updated successfully.`);
-    } catch (err) {
-        console.error('[Supabase] saveEditUser failed', err);
-        alert('Could not save changes — ' + (err.message || 'please check your connection and try again.'));
-    } finally {
-        btnDone(saveBtn);
-    }
-}
-
+// useradmin UI functions removed
 // ── Auto-resume session on page load ──────────────────────────────
 // Last-resort blank-page recovery: if window finishes loading and neither the
 // app layout nor the auth overlay is visible, something in the boot sequence
@@ -10710,13 +9974,7 @@ window.addEventListener('load', function () {
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
-    // Populate the Account Type select in the register form from the ROLES constant
     try {
-        const regRoleEl = document.getElementById('regRole');
-        if (regRoleEl) regRoleEl.innerHTML = buildRoleOptions('estate_user');
-        // Populate estate checkboxes in the register form from the global list
-        populateRegEstatesGrid();
-        renderPermissionCheckboxes();
         // Apply saved language preference regardless of login state
         setLang(localStorage.getItem('opp_lang') || 'en');
     } catch (_initErr) {
@@ -14014,7 +13272,6 @@ function navigateToFirstToolsSection() {
 }
 
 function navigateToSection(target) {
-    if (target === 'useradmin') { window.location.href = '../access/index.html'; return; }
     if (target === 'toolsrecord') {
         const _trSession = loadSession();
         if (_trSession && _trSession.role !== 'superadmin') {
