@@ -130,8 +130,11 @@
           icon: svg('<path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7Z"/><circle cx="12" cy="9" r="2.5"/>') },
         { module: 'rainfall',  title: 'Rainfall',          bg: '#0C4A6E', href: 'rainfall/index.html',
           icon: svg('<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 0 9H7"/><path d="M8 19v2M12 19v2M16 19v2"/>') },
-        { module: 'workers',   title: 'Worker Manage', sub: '(MANTAP)', bg: '#1D4ED8', href: 'workers/index.html',
+        { module: 'workers',   title: 'Worker List',       bg: '#1D4ED8', href: 'workers/list.html',
           icon: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>') },
+        // The MANTAP phone app (repo MJMElon/Mantap), opened as this person: no second login
+        { module: 'mantap',    title: 'MANTAP', sub: 'Mobile View', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/m',
+          icon: svg('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>') },
         { module: 'carlos',    title: 'Carlos',            bg: '#4338CA', href: 'carlos/index.html',
           icon: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/>') },
         { module: 'weighbridge', title: 'Weighbridge',      bg: '#6B21A8', href: 'weighbridge/index.html',
@@ -158,7 +161,7 @@
         if (!session) return false;
         if (session.role === 'superadmin') return true;
         if (m.admin) return session.role === 'admin';
-        if (m.module === 'workers') { // Worker Manage: Admins, or Worker list = View / Edit in User Access
+        if (m.module === 'workers' || m.module === 'mantap') { // Worker List and MANTAP Mobile View: Admins, or Worker list = View / Edit in User Access
             if (session.role === 'admin') return true;
             const wp = session.permissions && !Array.isArray(session.permissions) ? session.permissions : {};
             return wp.workers === 'view' || wp.workers === 'edit';
@@ -245,9 +248,9 @@
         const u = new URL((m && m.href) || APP, location.href);
         if (m && /^https?:/.test(m.href || '')) {
             // Another site of this system (Mantap): hand over this sign-in so no second login is needed
-            if (m.module === 'workers' && authTokens) u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(authTokens.access_token) + '&pr=' + encodeURIComponent(authTokens.refresh_token);
-            // ...and the chosen company, so Worker Manage shows only that company's workers
-            if (m.module === 'workers' && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
+            if (m.module === 'mantap' && authTokens) u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(authTokens.access_token) + '&pr=' + encodeURIComponent(authTokens.refresh_token);
+            // ...and the chosen company, so MANTAP opens on that company
+            if (m.module === 'mantap' && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
             return u.toString();
         }
         // Always pass ?module= for standalone stock-app pages (mgmtreport, ffbrecord, etc.)
@@ -255,6 +258,7 @@
         if (!(m && m.href) || ['report','ffbrecord','rainfall','carlos','weighbridge'].includes(module))
             u.searchParams.set('module', module);
         Object.keys(ctx).forEach((k) => u.searchParams.set(k, ctx[k]));
+        if (module === 'workers') u.searchParams.set('loc', ''); // Worker List opens on All locations
         return u.pathname + u.search;
     }
     function appLinkFresh(module) {
@@ -475,7 +479,7 @@
             if (last) pickCompany(last);
         }
         // An Intranet icon that points straight at one module (Management Report: ?module=report,
-        // Mantap: ?module=mantap → Worker Manage): open it for the company the Intranet chose
+        // Mantap: ?module=mantap → Worker List): open it for the company the Intranet chose
         // (else the first), if this person may open it there; otherwise the front page.
         const wantMod = wanted === 'mantap' ? 'workers' : wanted;
         const wantM = wantMod && MODULES.find((m) => m.module === wantMod);
