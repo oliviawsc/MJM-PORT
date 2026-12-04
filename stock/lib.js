@@ -670,6 +670,14 @@ navButtons.forEach(btn => {
             }
         }
 
+        // Cross-module routing: if the target section lives on a different
+        // module page, navigate there instead of manipulating the current DOM.
+        if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
+            sessionStorage.setItem('opp_active_section', target);
+            window.location.href = './' + SECTION_MODULE_MAP[target];
+            return;
+        }
+
         // Toggle home-mode (hides sidebar on home page)
         const _layout = document.getElementById('appLayout');
         if (_layout) _layout.classList.toggle('home-mode', target === 'home');
