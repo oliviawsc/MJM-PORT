@@ -152,7 +152,9 @@
         table.grid input.num { font-variant-numeric: tabular-nums; }
         table.grid th { padding-left: 6px; padding-right: 6px; white-space: normal; font-size: 11px; }
         table.grid td.hd { text-align: center; padding: 0; }
-        .handle { display: inline-block; cursor: grab; color: #94A3B8; font-size: 14px; letter-spacing: -3px; user-select: none; padding: 6px 4px; }
+        .handle { display: inline-block; cursor: grab; color: #94A3B8; font-size: 14px; letter-spacing: -3px; user-select: none; padding: 6px 4px; touch-action: none; }
+        .co-btn:disabled { opacity: .55; cursor: wait; }
+        .draft-by { font-size: 12.5px; color: #92400E; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 8px; padding: 6px 10px; margin: 0 0 10px; }
         .handle:hover { color: var(--ink); }
         tr.ghost-src td { opacity: .35; }
         .drag-ghost { position: fixed; z-index: 30; pointer-events: none; display: table; background: #fff; box-shadow: 0 12px 30px rgba(15,23,42,.25); border-radius: 10px; opacity: .95; }
@@ -271,6 +273,7 @@
         <button type="button" class="xclose" id="newX" aria-label="Close">&times;</button>
         <h2>New estate info</h2>
         <div class="newhead"><label>Map date<input type="month" id="newDate"></label><span class="muted">The latest figures move to <b>Before</b>. Key in the new figures; the blocks stay.</span></div>
+        <p class="draft-by" id="draftBy" style="display:none"></p>
         <div class="wrap" id="newWrap"></div>
         <div class="acts"><button class="btn" type="button" id="newAdd">+ Add row</button><span style="flex:1"></span><button class="btn" type="button" id="newDraft">Save as draft</button><button class="btn primary" type="button" id="newGo">Save</button></div>
     </div></div>
@@ -343,7 +346,9 @@
     async function api(path, opt) {
         const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: H }, opt || {}));
         if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = (j.message || j.hint || m) + (j.details ? ' | ' + j.details : ''); } catch (e) {} throw new Error(m); }
-        return res.status === 204 ? null : res.json();
+        if (res.status === 204) return null;
+        const t = await res.text(); // an insert without "return=representation" answers 201 with no body
+        return t ? JSON.parse(t) : null;
     }
     const note = (html, kind) => { $('note').innerHTML = html ? '<p class="note ' + (kind || 'warn') + '">' + html + '</p>' : ''; };
 
@@ -370,6 +375,7 @@
     $('coMenu').onclick = (e) => {
         const b = e.target.closest('[data-co]'); if (!b) return;
         $('coMenu').classList.remove('open');
+        if (saving) return toast('Saving… please wait');
         const c = findCompany(b.dataset.co); if (!c || (company && c.id === company.id)) return;
         // Switching a company reloads the page for that company
         $('switchText').textContent = 'Switching to ' + c.name + '…'; $('switch').style.display = 'grid';
@@ -394,6 +400,7 @@
         load();
     }
     function setEstate(e) {
+        if (saving) return toast('Saving… please wait');
         estate = e || '';
         viewId = null;
         try { if (company && estate) localStorage.setItem(ESTATE_KEY + ':' + company.id, estate); } catch (e2) {}
@@ -413,8 +420,39 @@
     const colOn = (k, list) => !HIDEABLE.includes(k) ? true : lvlOpen(list);
 
     // ---- Load the table shown: the current project of the location (or one from History)
+    // Year planted is shown as typed ("2006 / 2016" for a replanted block): the text
+    // is kept in year_planted_text, year_planted keeps the first 4-digit year (sorting, age).
+    // Before docs/estate-info-year-text-and-drafts.sql is run the text goes to remark,
+    // as before, and is shown from there.
+    const YEARS_RE = /^\s*\d{4}(\s*[\/,&;+-]\s*\d{4})+\s*$/;
+    let yearTextCol = true;
+    const yearText = (r) => {
+        if (r.year_planted_text != null && String(r.year_planted_text).trim() !== '') return String(r.year_planted_text).trim();
+        if (r.year_planted != null && r.year_planted !== '') return String(r.year_planted);
+        return YEARS_RE.test(r.remark || '') ? r.remark.trim() : '';
+    };
+    function yearFields(v, remark) {
+        const t = String(v == null ? '' : v).trim(), m = t.match(/\d{4}/);
+        const o = { year_planted: m ? +m[0] : null, year_planted_text: t && !/^\d{4}$/.test(t) ? t : null, remark: YEARS_RE.test(remark || '') ? '' : (remark || '') };
+        if (!yearTextCol) { if (o.year_planted_text) o.remark = o.year_planted_text; delete o.year_planted_text; if (!/^\d{4}$/.test(t)) o.year_planted = null; }
+        return o;
+    }
+    // A write that fails only because year_planted_text is not there yet: once more without it
+    async function writeBlocks(path, method, make) {
+        try { return await api(path, { method, body: JSON.stringify(make()) }); }
+        catch (e) { if (!yearTextCol || !/year_planted_text/.test(e.message)) throw e; yearTextCol = false; return api(path, { method, body: JSON.stringify(make()) }); }
+    }
     const bkey = (r) => [(r.division || ''), (r.phase || ''), (r.block || '')].map((s) => String(s).trim().toLowerCase()).join('|');
+    // Only the newest load() may draw: an older one still waiting (e.g. the load
+    // after Save while another location was picked) stops at its next await.
+    let loadSeq = 0, saving = false;
+    function setSaving(on) {
+        saving = on;
+        ['esBtn', 'coBtn'].forEach((id) => { const b = $(id); if (b) b.disabled = on; });
+        if (on) { $('esMenu').classList.remove('open'); $('coMenu').classList.remove('open'); }
+    }
     async function load() {
+        const seq = ++loadSeq, stale = () => seq !== loadSeq;
         if (!session) { $('ctx').innerHTML = ''; $('blocksSec').innerHTML = ''; return note('You are not signed in. Please open Plantation Operation from <a href="https://mjm.opispro.com/">MJM Intranet</a>.'); }
         if (!companies.length) { $('ctx').innerHTML = ''; $('blocksSec').innerHTML = ''; return note('&#9888;&#65039; No company has been given to you for this module in MJM Intranet.'); }
         if (!company) { $('ctx').innerHTML = ''; $('blocksSec').innerHTML = ''; return note('Choose a company in the top bar.'); }
@@ -422,32 +460,45 @@
         drawCtx(); loadColPref();
         editing = false; draft = []; removed = [];
         rows = []; meta = {}; projects = []; project = null; prevMap = null;
-        const E = encodeURIComponent(estate);
-        try { projects = await api('port_estate_projects?select=*&estate=eq.' + E + '&order=created_at.desc,id.desc'); legacy = false; }
-        catch (e) { legacy = true; projects = []; }
+        const est = estate, E = encodeURIComponent(est);
+        let _projects = [], _legacy = false;
+        try { _projects = await api('port_estate_projects?select=*&estate=eq.' + E + '&order=created_at.desc,id.desc'); }
+        catch (e) { _legacy = true; }
+        if (stale()) return;
+        projects = _projects; legacy = _legacy;
         if (!legacy) { project = (viewId && projects.find((p) => p.id === viewId)) || projects.find((p) => p.status === 'current') || null; if (!project || project.status === 'current') viewId = null; }
-        try { rows = await api('port_estate_blocks?select=*&estate=eq.' + E + (legacy ? '' : project ? '&project_id=eq.' + project.id : '&project_id=is.null') + '&order=sort_order.asc,id.asc'); }
-        catch (e) { note('Could not load blocks: ' + esc(e.message) + (/port_estate_blocks|project_id/.test(e.message) ? '. Run docs/run-after-setup.sql in Supabase (SQL Editor) first.' : ''), 'err'); }
-        if (legacy) { try { const m = await api('port_estate_meta?select=*&estate=eq.' + E); meta = m[0] || {}; } catch (e) { meta = {}; } }
+        try { const got = await api('port_estate_blocks?select=*&estate=eq.' + E + (legacy ? '' : project ? '&project_id=eq.' + project.id : '&project_id=is.null') + '&order=sort_order.asc,id.asc'); if (stale()) return; rows = got; }
+        catch (e) { if (stale()) return; note('Could not load blocks: ' + esc(e.message) + (/port_estate_blocks|project_id/.test(e.message) ? '. Run docs/run-after-setup.sql in Supabase (SQL Editor) first.' : ''), 'err'); }
+        if (legacy) { let m = {}; try { m = (await api('port_estate_meta?select=*&estate=eq.' + E))[0] || {}; } catch (e) {} if (stale()) return; meta = m; }
         else if (project) meta = project;
-        else if (canEdit()) await firstProject(E); // nothing yet: the first table of this location
+        else if (canEdit()) { await firstProject(est, stale); if (stale()) return; } // nothing yet: the first table of this location
         if (project && project.prev_project_id) { // "before" figures come from the linked earlier table
-            try { const pr = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&project_id=eq.' + project.prev_project_id); prevMap = {}; pr.forEach((r) => { prevMap[bkey(r)] = r; }); }
-            catch (e) { prevMap = null; }
+            let pm = null;
+            try { const pr = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&project_id=eq.' + project.prev_project_id); pm = {}; pr.forEach((r) => { pm[bkey(r)] = r; }); }
+            catch (e) { pm = null; }
+            if (stale()) return;
+            prevMap = pm;
         }
+        serverDraft = null;
+        if (!legacy && canEdit()) { const d = await fetchDraft(est); if (stale()) return; serverDraft = d; }
         applyPrev(rows);
+        if (rows.length && !('year_planted_text' in rows[0])) yearTextCol = false;
         rows.forEach((r) => { r._key = 'r' + r.id; }); // view rows are addressable too (calculator)
         drawBlocks();
+        offerLocalDraft(est);
     }
     // The first project of a location: the blocks and map dates already there move into it
-    async function firstProject(E) {
+    async function firstProject(est, stale) {
+        const E = encodeURIComponent(est), co = company;
         try {
             let m = {}; try { m = (await api('port_estate_meta?select=*&estate=eq.' + E))[0] || {}; } catch (e) {}
+            if (stale()) return;
             const p = await api('port_estate_projects?select=*', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }),
-                body: JSON.stringify({ estate, company_id: company.id, title: estate, map_date: m.map_date || null, prev_map_date: m.prev_map_date || null, status: 'current', created_by: session.email || '' }) });
+                body: JSON.stringify({ estate: est, company_id: co.id, title: est, map_date: m.map_date || null, prev_map_date: m.prev_map_date || null, status: 'current', created_by: session.email || '' }) });
+            if (rows.length) await api('port_estate_blocks?estate=eq.' + E + '&project_id=is.null', { method: 'PATCH', body: JSON.stringify({ project_id: p[0].id }) });
+            if (stale()) return;
             project = p[0]; projects = [project]; meta = project;
-            if (rows.length) await api('port_estate_blocks?estate=eq.' + E + '&project_id=is.null', { method: 'PATCH', body: JSON.stringify({ project_id: project.id }) });
-        } catch (e) { project = null; }
+        } catch (e) { if (!stale()) project = null; }
     }
     function applyPrev(list) {
         if (!prevMap) return;
@@ -470,7 +521,8 @@
     $('esMenu').onclick = (e) => {
         const b = e.target.closest('[data-es]'); if (!b) return;
         $('esMenu').classList.remove('open');
-        if (b.dataset.es !== estate) { if (editing && !confirm('Discard the changes?')) return; editing = false; draft = []; removed = []; setEstate(b.dataset.es); }
+        if (saving) return toast('Saving… please wait');
+        if (b.dataset.es !== estate) { if (editing && isDirty() && !confirm('Discard the changes?')) return; editing = false; draft = []; removed = []; setEstate(b.dataset.es); }
     };
 
     // =====================================================================
@@ -500,6 +552,7 @@
     let editing = false, draft = [], removed = [], vis = {};
 
     function drawBlocks() {
+        clearDrag();
         const edit = editing && canEditNow();
         const list = edit ? draft : rows;
         vis = {}; FIELDS.forEach((f) => { vis[f.k] = colOn(f.k, list); });
@@ -547,7 +600,7 @@
         const tools = (list.length && !edit ? '<button type="button" class="iconbtn' + (calcOn ? ' on' : '') + '" id="calcBtn" title="Sum up: click a row and drag to add rows up">' + CALC_SVG + '</button>' : '') + (legacy ? '' : '<button type="button" class="iconbtn" id="histBtn" title="History">' + HIST_SVG + '</button>');
         const bar = edit
             ? '<div class="bar">' + title + '<span class="sp"></span><button class="btn sm" id="addBtn">+ Add row</button><button class="btn sm" id="cancelBtn">Cancel</button><button class="btn sm primary" id="saveBtn">Save</button></div>'
-            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before' + (hasDraft() ? ' (a draft is kept)' : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
+            : '<div class="bar">' + title + '<span class="sp"></span>' + tools + (canEditNow() ? (project ? '<button type="button" class="iconbtn" id="newBtn" title="New estate info: the latest figures become Before' + (hasDraft() ? (serverDraft ? ' (draft saved by ' + esc(draftWho(serverDraft)) + ')' : ' (a draft is kept)') : '') + '">&#43;' + (hasDraft() ? '<span class="draft-dot" title="Draft kept"></span>' : '') + '</button>' : '') + '<button type="button" class="iconbtn primary" id="editBtn" title="Edit">&#9998;</button>' : '') + '</div>';
         const viewing = archived() ? '<p class="note info viewing"><span>Viewing the estate info of <b>' + esc(monthLabel(project.map_date) || 'an earlier date') + '</b> (archived ' + esc(dayLabel(project.archived_at)) + '). This table cannot be changed.</span><span class="sp"></span><button class="btn sm" id="backCur">Back to current</button></p>' : '';
         const sqlNote = legacy && canEdit() ? '<p class="note warn">History is not set up yet: run <b>docs/run-after-setup.sql</b> in Supabase (SQL Editor) to keep every table of this location.</p>' : '';
         $('blocksSec').innerHTML = viewing + sqlNote + '<div class="sheet">' + bar + '<div class="wrap"><table class="grid' + (edit ? ' editing' : '') + '" style="width:' + total + 'px' + (list.length ? '' : ';display:none') + '">' + head + '<tbody id="gridBody">' + body + '</tbody></table>' + empty + '</div></div>';
@@ -566,7 +619,7 @@
         $('cancelBtn').onclick = () => { if (!isDirty() || confirm('Discard the changes?')) { editing = false; draft = []; removed = []; drawBlocks(); } };
         $('saveBtn').onclick = saveAll;
         const gb = $('gridBody');
-        gb.addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const tr = inp.closest('tr'), r = rowOf(tr); Object.assign(r, readRow(tr)); applyPrev([r]); liveCalc(tr, r); });
+        gb.addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const tr = inp.closest('tr'), r = rowOf(tr); Object.assign(r, readRow(tr)); applyPrev([r]); liveCalc(tr, r); liveTotals(); });
         gb.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter') return;
             const inp = e.target.closest('input[data-k]'); if (!inp) return;
@@ -592,7 +645,7 @@
         const c = calc(r);
         const cell = (f) => {
             if (!vis[f.k]) return '';
-            const v = r[f.k] == null ? '' : r[f.k];
+            const v = f.k === 'year_planted' ? yearText(r) : (r[f.k] == null ? '' : r[f.k]);
             const same = repeat && f.lvl; // same division / phase as the row above: shown faint
             if (!edit && f.lvl && merge) { // merged cell: once per run, "-" when empty
                 const span = f.k === 'division' ? merge.div : merge.phase;
@@ -611,12 +664,23 @@
         const d0 = avgDens(list, 'area_ha_prev', 'palm_count_prev'), d1 = avgDens(list, 'area_ha', 'palm_count');
         const ha = (v) => num(v, 2) + ' <small>ha</small>', ph = (v) => (v == null ? '—' : num(v, 0) + ' <small>palms/ha</small>');
         const lead = FIELDS.filter((f) => f.type === 'text' && vis[f.k]).length;
-        return '<tr class="' + cls + '"><td colspan="' + ((edit ? 1 : 0) + lead - (underDivision ? 1 : 0)) + '">' + esc(label) + '</td>' +
+        const tag = edit ? ' data-label="' + esc(label) + '"' + (cls === 'sub' ? ' data-keys="' + esc(list.map((r) => r._key).join(',')) + '"' : '') : '';
+        return '<tr class="' + cls + '"' + tag + '><td colspan="' + ((edit ? 1 : 0) + lead - (underDivision ? 1 : 0)) + '">' + esc(label) + '</td>' +
             '<td class="num">' + ha(sum(list, 'area_ha_prev')) + '</td><td class="num">' + ha(sum(list, 'area_ha')) + '</td>' +
             '<td class="num">' + num(sum(list, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(list, 'palm_count'), 0) + '</td><td class="num">' + diff(sum(list, 'palm_count_prev'), sum(list, 'palm_count'), 0) + '</td>' +
             '<td class="num">' + ph(d0) + '</td><td class="num">' + ph(d1) + '</td><td class="num">' + diff(d0, d1, 0) + '</td>' + (edit ? '<td></td>' : '') + '</tr>';
     }
     const rowOf = (tr) => draft.find((r) => r._key === tr.dataset.key);
+    // Edit mode: the Subtotal / Total rows follow every keystroke (the groups follow at Save or a drag)
+    function liveTotals() {
+        const gb = $('gridBody'); if (!gb || !editing) return;
+        gb.querySelectorAll('tr.sub[data-keys], tr.total[data-label]').forEach((tr) => {
+            const isTotal = tr.classList.contains('total');
+            const list = isTotal ? draft : tr.dataset.keys.split(',').map((k) => draft.find((r) => r._key === k)).filter(Boolean);
+            const tmp = document.createElement('tbody'); tmp.innerHTML = totalRow(tr.dataset.label, list, isTotal ? 'total' : 'sub', true, false);
+            tr.replaceWith(tmp.firstElementChild);
+        });
+    }
     function readRow(tr) {
         const o = {};
         tr.querySelectorAll('input[data-k]').forEach((inp) => {
@@ -636,7 +700,7 @@
     const withKey = (r) => Object.assign({}, r, { _key: 'k' + (++keyN), _orig: JSON.stringify(r) });
     function startEdit() {
         editing = true; removed = [];
-        draft = rows.map(withKey);
+        draft = rows.map((r) => withKey(Object.assign({}, r, { year_planted: yearText(r) })));
         drawBlocks();
         const first = $('gridBody').querySelector('input[data-k]'); if (first) first.focus();
     }
@@ -653,43 +717,107 @@
         const gb = $('gridBody'), total = gb.querySelector('tr.total');
         if (total) gb.insertBefore(tr, total); else gb.appendChild(tr);
         tr.querySelector('input[data-k="block"]').focus();
+        liveTotals();
     }
     function delRow(tr) {
         const r = rowOf(tr); if (!r) return;
         if (r.id) removed.push(r.id);
         draft = draft.filter((x) => x !== r);
         tr.remove();
-        if (!draft.length) drawBlocks();
+        if (!draft.length) drawBlocks(); else liveTotals();
     }
-    // Drag a row by its handle to move it up or down (order kept at Save)
+    // Drag a row by its handle to move it up or down (order kept in the draft, written at Save).
+    // The row passes its neighbour once it is dragged over the neighbour's middle.
+    // The page scrolls when the pointer is near the top (under the frozen header) or
+    // the bottom. Everything is cleaned up however the drag ends (release anywhere,
+    // cancel, lost capture, Escape = put back, window blur).
+    function clearDrag() {
+        document.querySelectorAll('.drag-ghost').forEach((g) => g.remove());
+        document.querySelectorAll('tr.ghost-src').forEach((t) => t.classList.remove('ghost-src'));
+        document.body.classList.remove('dragging');
+    }
     function enableRowDrag(gb) {
-        let src = null, ghost = null, offY = 0;
-        gb.addEventListener('pointerdown', (e) => {
-            const h = e.target.closest('.handle'); if (!h || e.button) return;
-            src = h.closest('tr'); e.preventDefault();
-            const r = src.getBoundingClientRect(); offY = e.clientY - r.top;
-            ghost = src.cloneNode(true); ghost.className = 'drag-ghost'; ghost.style.width = r.width + 'px'; ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px';
-            document.body.appendChild(ghost); src.classList.add('ghost-src'); document.body.classList.add('dragging');
-            try { h.setPointerCapture(e.pointerId); } catch (e2) {}
-        });
-        gb.addEventListener('pointermove', (e) => {
-            if (!src) return;
-            ghost.style.top = (e.clientY - offY) + 'px';
-            const el = document.elementFromPoint(e.clientX, e.clientY), over = el && el.closest('#gridBody tr[data-key]');
-            if (!over || over === src) return;
-            const r = over.getBoundingClientRect();
-            if (e.clientY < r.top + r.height / 2) over.before(src); else over.after(src);
-        });
-        const end = () => {
-            if (!src) return;
-            src.classList.remove('ghost-src'); ghost.remove(); ghost = null; document.body.classList.remove('dragging'); src = null;
-            const keys = [...gb.querySelectorAll('tr[data-key]')].map((t) => t.dataset.key);
-            draft.sort((a, b) => keys.indexOf(a._key) - keys.indexOf(b._key));
-            redraw(); // subtotals follow the new order
+        let st = null;
+        const dataRows = () => [...gb.querySelectorAll('tr[data-key]')];
+        const mid = (t) => { const r = t.getBoundingClientRect(); return r.top + r.height / 2; };
+        // bottom of what covers the top of the page: the top bar and the frozen header cells (sticky)
+        const headBottom = () => {
+            let b = 0; const bar = document.querySelector('header.top'); if (bar) b = bar.getBoundingClientRect().bottom;
+            gb.closest('table').querySelectorAll('thead th').forEach((th) => { const r = th.getBoundingClientRect(); if (r.bottom > b && r.top < innerHeight / 2) b = r.bottom; });
+            return Math.max(0, b);
         };
-        gb.addEventListener('pointerup', end); gb.addEventListener('pointercancel', end);
+        // The dragged row passes its neighbour once its edge (the floating row's bottom going
+        // down, its top going up) crosses the neighbour's middle: about half a row of movement.
+        function place() {
+            const all = dataRows(), top = st.y - st.offY, bottom = top + st.h;
+            for (let n = 0; n <= all.length; n++) { // each pass moves one place; never more passes than rows
+                const list = dataRows(), i = list.indexOf(st.src), prev = list[i - 1], next = list[i + 1];
+                if (next && bottom > mid(next) + 1) next.after(st.src);
+                else if (prev && top < mid(prev) - 1) prev.before(st.src);
+                else break;
+            }
+        }
+        function tick() { // auto-scroll near the edges, then re-place the row
+            if (!st) return;
+            const top = headBottom(), edge = 48, bottom = innerHeight;
+            let dy = 0;
+            if (st.y < top + edge) dy = -Math.ceil((top + edge - st.y) / 3);
+            else if (st.y > bottom - edge) dy = Math.ceil((st.y - (bottom - edge)) / 3);
+            if (dy) { const before = scrollY; scrollBy(0, Math.max(-30, Math.min(30, dy))); if (scrollY !== before) place(); }
+            st.raf = requestAnimationFrame(tick);
+        }
+        const onMove = (e) => {
+            if (!st || e.pointerId !== st.pid) return;
+            e.preventDefault();
+            st.y = e.clientY;
+            st.ghost.style.top = (e.clientY - st.offY) + 'px';
+            place();
+        };
+        function end(commit) {
+            if (!st) return;
+            const s0 = st; st = null;
+            cancelAnimationFrame(s0.raf);
+            removeEventListener('pointermove', onMove, true);
+            removeEventListener('pointerup', onUp, true);
+            removeEventListener('pointercancel', onCancel, true);
+            removeEventListener('keydown', onKey, true);
+            removeEventListener('blur', onBlur);
+            gb.removeEventListener('lostpointercapture', onLost);
+            try { gb.releasePointerCapture(s0.pid); } catch (e) {}
+            clearDrag();
+            if (commit) {
+                const keys = dataRows().map((t) => t.dataset.key);
+                draft.sort((a, b) => keys.indexOf(a._key) - keys.indexOf(b._key));
+            }
+            redraw(); // subtotals follow the new order (Escape: the order before the drag)
+        }
+        const onUp = (e) => { if (st && e.pointerId === st.pid) end(true); };
+        const onCancel = (e) => { if (st && e.pointerId === st.pid) end(true); };
+        const onLost = (e) => { if (st && e.pointerId === st.pid) end(true); };
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); end(false); } };
+        const onBlur = () => end(true);
+        gb.addEventListener('pointerdown', (e) => {
+            const h = e.target.closest('.handle'); if (!h || e.button || st) return;
+            e.preventDefault();
+            clearDrag();
+            const src = h.closest('tr'), r = src.getBoundingClientRect();
+            const ghost = src.cloneNode(true); ghost.className = 'drag-ghost'; ghost.style.width = r.width + 'px'; ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px';
+            [...src.children].forEach((td, i) => { if (ghost.children[i]) ghost.children[i].style.width = td.getBoundingClientRect().width + 'px'; });
+            document.body.appendChild(ghost); src.classList.add('ghost-src'); document.body.classList.add('dragging');
+            st = { src, ghost, offY: e.clientY - r.top, h: r.height, y: e.clientY, pid: e.pointerId, raf: 0 };
+            // capture on the table body (it is never moved), so the release is seen anywhere
+            try { gb.setPointerCapture(e.pointerId); } catch (e2) {}
+            addEventListener('pointermove', onMove, true);
+            addEventListener('pointerup', onUp, true);
+            addEventListener('pointercancel', onCancel, true);
+            addEventListener('keydown', onKey, true);
+            addEventListener('blur', onBlur);
+            gb.addEventListener('lostpointercapture', onLost);
+            st.raf = requestAnimationFrame(tick);
+        });
     }
     async function saveAll() {
+        if (saving) return;
         // check
         const missing = draft.find((r) => !(r.block || '').trim());
         if (missing) { toast('Every row needs a block'); const tr = $('gridBody').querySelector('tr[data-key="' + missing._key + '"] input[data-k="block"]'); if (tr) tr.focus(); return; }
@@ -701,27 +829,31 @@
             seen.set(k, i);
         }
         const now = new Date().toISOString(), who = session.email || '';
+        const est = estate, co = company, proj = project; // fixed for the whole save
         const toBody = (r, i) => {
-            const yr = String(r.year_planted == null ? '' : r.year_planted).trim();
-            const b = { estate, company_id: company.id, division: r.division || '', phase: r.phase || '', block: r.block.trim(), year_planted: /^\d{4}$/.test(yr) ? +yr : null,
-                remark: /^\d{4}$/.test(yr) || !yr ? (r.remark || '') : yr, area_ha_prev: r.area_ha_prev, area_ha: r.area_ha, palm_count_prev: r.palm_count_prev, palm_count: r.palm_count, sort_order: i + 1, updated_by: who, updated_at: now };
-            if (project) b.project_id = project.id;
+            const b = Object.assign({ estate: est, company_id: co.id, division: r.division || '', phase: r.phase || '', block: r.block.trim() }, yearFields(r.year_planted, r.remark),
+                { area_ha_prev: r.area_ha_prev, area_ha: r.area_ha, palm_count_prev: r.palm_count_prev, palm_count: r.palm_count, sort_order: i + 1, updated_by: who, updated_at: now });
+            if (proj) b.project_id = proj.id;
             return b;
         };
-        $('saveBtn').disabled = true;
+        $('saveBtn').disabled = true; setSaving(true);
+        let ok = false;
         try {
             for (const id of removed) await api('port_estate_blocks?id=eq.' + id, { method: 'DELETE' });
+            removed = [];
             for (let i = 0; i < draft.length; i++) {
-                const r = draft[i], body = toBody(r, i);
-                if (r.id) { if (changed(r) || (r.sort_order || 0) !== i + 1) await api('port_estate_blocks?id=eq.' + r.id, { method: 'PATCH', body: JSON.stringify(body) }); }
-                else await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(body) });
+                const r = draft[i];
+                if (r.id) { if (changed(r) || (r.sort_order || 0) !== i + 1) await writeBlocks('port_estate_blocks?id=eq.' + r.id, 'PATCH', () => toBody(r, i)); }
+                else { const got = await api('port_estate_blocks', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }), body: JSON.stringify(toBody(r, i)) })
+                        .catch((e) => { if (!yearTextCol || !/year_planted_text/.test(e.message)) throw e; yearTextCol = false; return api('port_estate_blocks', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }), body: JSON.stringify(toBody(r, i)) }); });
+                       if (got && got[0]) { r.id = got[0].id; r._orig = JSON.stringify(Object.assign({}, r, { _key: undefined, _orig: undefined })); r.sort_order = i + 1; } } // a retry after an error does not add it twice
             }
-            editing = false; draft = []; removed = [];
-            toast('Saved'); load();
+            ok = true;
         } catch (e) {
             $('saveBtn').disabled = false;
             toast(/duplicate|unique/i.test(e.message) ? 'The database already has this block: ' + (e.message.match(/\(([^)]*)\)=\(([^)]*)\)/) ? e.message.match(/\(([^)]*)\)=\(([^)]*)\)/)[2] : '') + (/port_estate_blocks_estate_division_phase_block_key/.test(e.message) ? ' (old rule: run docs/run-after-setup.sql again)' : '') : /area_ha_prev|palm_count_prev|project_id/.test(e.message) ? 'Run docs/run-after-setup.sql in Supabase first' : 'Save failed: ' + e.message);
-        }
+        } finally { setSaving(false); }
+        if (ok) { editing = false; draft = []; removed = []; toast('Saved'); if (estate === est) load(); }
     }
     // Map dates: on the project (or, before History is set up, on port_estate_meta)
     async function saveMeta(k, v) {
@@ -753,21 +885,75 @@
     // latest table and makes the new one current.
     let newRows = [];
     const NEWF = [{ k: 'division', h: 'Division' }, { k: 'phase', h: 'Phase' }, { k: 'block', h: 'Block' }, { k: 'year_planted', h: 'Year planted' }];
+    // ---- Drafts of the new estate info: one per location, kept on the server
+    // (port_estate_drafts) so anyone with edit rights can carry on from any computer.
+    // Until docs/estate-info-year-text-and-drafts.sql is run they stay on this device as before.
+    let serverDraft = null, draftTable = true;
     const draftKey = () => 'port_estate_draft:' + estate + ':' + (project ? project.id : 0);
-    const hasDraft = () => { try { return !!localStorage.getItem(draftKey()); } catch (e) { return false; } };
+    const localDraftKeys = (est) => { try { return Object.keys(localStorage).filter((k) => k.indexOf('port_estate_draft:' + est + ':') === 0); } catch (e) { return []; } };
+    const hasDraft = () => draftTable ? !!serverDraft : (() => { try { return !!localStorage.getItem(draftKey()); } catch (e) { return false; } })();
+    const draftWho = (d) => (d.saved_by_name || d.saved_by || 'someone') + ', ' + new Date(d.saved_at).toLocaleString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    async function fetchDraft(est) {
+        if (!draftTable) return null;
+        try { const d = await api('port_estate_drafts?select=*&estate=eq.' + encodeURIComponent(est)); return d[0] || null; }
+        catch (e) { if (/port_estate_drafts|schema cache|does not exist|HTTP 404/i.test(e.message)) draftTable = false; return null; }
+    }
+    async function putDraft(est, body) { // one draft per location: insert or replace
+        const got = await api('port_estate_drafts?on_conflict=estate', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates,return=representation' }),
+            body: JSON.stringify(Object.assign({ estate: est, company_id: company.id, saved_by: session.email || '', saved_by_name: session.name || session.email || '', saved_at: new Date().toISOString() }, body)) });
+        return got && got[0];
+    }
+    async function dropDraft(est) {
+        try { localDraftKeys(est).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+        if (draftTable) { try { await api('port_estate_drafts?estate=eq.' + encodeURIComponent(est), { method: 'DELETE' }); } catch (e) {} }
+        if (est === estate) serverDraft = null;
+    }
+    // A draft kept on this device before drafts moved to the server: offered once
+    function offerLocalDraft(est) {
+        if (!draftTable || !canEdit() || est !== estate) return;
+        const keys = localDraftKeys(est); if (!keys.length) return;
+        const asked = 'port_estate_draft_offered:' + est;
+        try { if (localStorage.getItem(asked)) return; localStorage.setItem(asked, '1'); } catch (e) { return; }
+        setTimeout(async () => {
+            if (est !== estate || saving) return;
+            const k = keys.find((x) => project && x === draftKey()) || keys[0];
+            let d = null; try { d = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+            if (!d || !Array.isArray(d.rows)) return;
+            const q = 'A draft of a new estate info for ' + est + ' is kept only on this computer.\n\n' +
+                (serverDraft ? 'The server already has a draft (saved by ' + draftWho(serverDraft) + '). Replace it with the one on this computer?' : 'Move it to the server so others can continue it?') +
+                '\n\nOK = move it to the server.  Cancel = leave it on this computer (you will not be asked again).';
+            if (!confirm(q)) return;
+            try {
+                const pid = +(k.split(':').pop()) || (project ? project.id : null);
+                serverDraft = await putDraft(est, { base_project_id: pid || null, map_date: d.date || null, rows: d.rows });
+                keys.forEach((x) => localStorage.removeItem(x));
+                toast('Draft moved to the server'); if (est === estate && !editing) drawBlocks();
+            } catch (e) { toast('Could not move the draft: ' + e.message); }
+        }, 300);
+    }
     let newOrig = '';
     const newState = () => JSON.stringify({ date: $('newDate').value, rows: newRows.map((r) => Object.assign({}, r, { _key: undefined })) });
     const newDirty = () => newState() !== newOrig;
-    function openNew() {
+    async function openNew() {
         if (editing) return toast('Save or cancel the edit first');
-        let d = null; try { d = JSON.parse(localStorage.getItem(draftKey())); } catch (e) {}
+        let d = null, by = '';
+        if (draftTable) {
+            const est = estate, got = await fetchDraft(est); // the newest draft: someone may have saved one since
+            if (est !== estate) return;
+            serverDraft = got;
+            if (got && Array.isArray(got.rows)) {
+                d = { date: got.map_date || '', rows: got.rows };
+                by = 'Draft saved by ' + draftWho(got) + (project && got.base_project_id && got.base_project_id !== project.id ? '. It was started on an earlier estate info: check the Before figures.' : '.');
+            }
+        }
+        if (!draftTable) { try { d = JSON.parse(localStorage.getItem(draftKey())); } catch (e) {} if (d) by = 'Draft kept on this computer.'; }
         if (d && Array.isArray(d.rows)) { // carry on from the draft
-            newRows = d.rows.map((r) => Object.assign(r, { _key: 'n' + (++keyN) })); $('newDate').value = d.date || '';
-            toast('Draft restored');
+            newRows = d.rows.map((r) => Object.assign({}, r, { _key: 'n' + (++keyN) })); $('newDate').value = d.date || '';
         } else {
-            newRows = rows.map((r) => ({ division: r.division || '', phase: r.phase || '', block: r.block || '', year_planted: r.year_planted == null ? '' : r.year_planted, remark: r.remark || '', area_ha_prev: r.area_ha, palm_count_prev: r.palm_count, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }));
+            newRows = rows.map((r) => ({ division: r.division || '', phase: r.phase || '', block: r.block || '', year_planted: yearText(r), remark: YEARS_RE.test(r.remark || '') ? '' : (r.remark || ''), area_ha_prev: r.area_ha, palm_count_prev: r.palm_count, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }));
             $('newDate').value = '';
         }
+        $('draftBy').textContent = by; $('draftBy').style.display = by ? '' : 'none';
         drawNew();
         newOrig = newState();
         $('newModal').classList.add('open');
@@ -783,11 +969,29 @@
         const body = newRows.map((r) => '<tr data-key="' + r._key + '">' + lead.map((f) => cellIn(r, f.k)).join('') +
             '<td class="calc prevv">' + num(r.area_ha_prev, 2) + '</td>' + cellIn(r, 'area_ha', 'num') + '<td class="calc prevv">' + (r.palm_count_prev == null ? '—' : num(r.palm_count_prev, 0)) + '</td>' + cellIn(r, 'palm_count', 'num') +
             '<td><button class="x" data-del title="Delete row">&times;</button></td></tr>').join('');
-        $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No blocks. Press + Add row.</div>');
+        const foot = newRows.length ? '<tr class="total" id="newTotal" data-lead="' + lead.length + '"></tr>' : '';
+        $('newWrap').innerHTML = '<table class="grid editing" style="width:100%">' + head + '<tbody id="newBody">' + body + foot + '</tbody></table>' + (newRows.length ? '' : '<div class="empty">No blocks. Press + Add row.</div>');
+        newTotal();
         freezeHeads($('newWrap').querySelector('table.grid'));
     }
-    function saveDraft() {
-        try { localStorage.setItem(draftKey(), JSON.stringify({ date: $('newDate').value, rows: newRows.map((r) => Object.assign({}, r, { _key: undefined })) })); } catch (e) { return toast('Could not keep the draft'); }
+    function newTotal() { // the Total row of the new estate info, live while typing
+        const tr = $('newTotal'); if (!tr) return;
+        const ha = (v) => num(v, 2) + ' <small>ha</small>';
+        tr.innerHTML = '<td colspan="' + tr.dataset.lead + '">Total</td><td class="num">' + ha(sum(newRows, 'area_ha_prev')) + '</td><td class="num">' + ha(sum(newRows, 'area_ha')) + '</td>' +
+            '<td class="num">' + num(sum(newRows, 'palm_count_prev'), 0) + '</td><td class="num">' + num(sum(newRows, 'palm_count'), 0) + '</td><td></td>';
+    }
+    async function saveDraft() {
+        const data = { date: $('newDate').value, rows: newRows.map((r) => Object.assign({}, r, { _key: undefined })) };
+        if (draftTable) {
+            try {
+                serverDraft = await putDraft(estate, { base_project_id: project ? project.id : null, map_date: data.date || null, rows: data.rows });
+                $('newModal').classList.remove('open'); toast('Draft saved: anyone with edit rights can continue it'); drawBlocks(); return;
+            } catch (e) {
+                if (!/port_estate_drafts|schema cache|does not exist|HTTP 404/i.test(e.message)) return toast('Could not save the draft: ' + e.message);
+                draftTable = false; // not set up yet: keep it on this device
+            }
+        }
+        try { localStorage.setItem(draftKey(), JSON.stringify(data)); } catch (e) { return toast('Could not keep the draft'); }
         $('newModal').classList.remove('open'); toast('Draft kept on this device'); drawBlocks();
     }
     function closeNew() { // X / outside click: ask when there are changes
@@ -797,31 +1001,35 @@
     $('newX').onclick = closeNew;
     $('askKeep').onclick = () => $('askModal').classList.remove('open');
     $('askDraft').onclick = () => { $('askModal').classList.remove('open'); saveDraft(); };
-    $('askDiscard').onclick = () => { if (!confirm('Discard the changes? A kept draft is removed too.')) return; try { localStorage.removeItem(draftKey()); } catch (e) {} $('askModal').classList.remove('open'); $('newModal').classList.remove('open'); drawBlocks(); };
+    $('askDiscard').onclick = async () => { if (!confirm('Discard the changes? A saved draft is removed too.')) return; $('askModal').classList.remove('open'); $('newModal').classList.remove('open'); await dropDraft(estate); drawBlocks(); };
     $('newDraft').onclick = saveDraft;
     $('newDate').onchange = () => { const b = $('newWrap').querySelectorAll('thead tr:nth-child(2) th'); const l = monthLabel($('newDate').value) || 'New'; if (b[1]) b[1].textContent = l; if (b[3]) b[3].textContent = l; };
-    $('newWrap').addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const r = newRows.find((x) => x._key === inp.closest('tr').dataset.key); if (!r) return; const v = inp.value.trim(); r[inp.dataset.k] = inp.classList.contains('num') ? (v === '' ? null : +v.replace(/,/g, '')) : v; });
+    $('newWrap').addEventListener('input', (e) => { const inp = e.target.closest('input[data-k]'); if (!inp) return; const r = newRows.find((x) => x._key === inp.closest('tr').dataset.key); if (!r) return; const v = inp.value.trim(); r[inp.dataset.k] = inp.classList.contains('num') ? (v === '' ? null : +v.replace(/,/g, '')) : v; newTotal(); });
     $('newWrap').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; const k = b.closest('tr').dataset.key; newRows = newRows.filter((r) => r._key !== k); drawNew(); });
     $('newWrap').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const inp = e.target.closest('input[data-k]'); if (!inp) return; e.preventDefault(); const all = [...$('newWrap').querySelectorAll('input[data-k="' + inp.dataset.k + '"]')], n = all[all.indexOf(inp) + 1]; if (n) n.focus(); });
     $('newWrap').addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('input[data-k]')) e.target.select(); });
-    $('newAdd').onclick = () => { const last = newRows[newRows.length - 1] || {}; newRows.push({ division: last.division || '', phase: last.phase || '', block: '', year_planted: '', remark: '', area_ha_prev: null, palm_count_prev: null, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }); drawNew(); const tr = $('newBody').lastElementChild; tr.querySelector('input[data-k="block"]').focus(); };
+    $('newAdd').onclick = () => { const last = newRows[newRows.length - 1] || {}; newRows.push({ division: last.division || '', phase: last.phase || '', block: '', year_planted: '', remark: '', area_ha_prev: null, palm_count_prev: null, area_ha: null, palm_count: null, _key: 'n' + (++keyN) }); drawNew(); const tr = $('newBody').querySelector('tr[data-key="' + newRows[newRows.length - 1]._key + '"]'); tr.querySelector('input[data-k="block"]').focus(); };
     $('newGo').onclick = async () => {
+        if (saving) return;
         if (!$('newDate').value) { $('newDate').focus(); return toast('Choose the map date of the new estate info'); }
         const missing = newRows.find((r) => !(r.block || '').trim()); if (missing) return toast('Every row needs a block');
         const seen = new Set();
         for (const r of newRows) { const k = [r.division || '', r.phase || '', r.block.trim()].join('|'); if (seen.has(k)) return toast('Block ' + r.block + ' is listed twice under the same division and phase'); seen.add(k); }
         const now = new Date().toISOString(), who = session.email || '';
-        $('newGo').disabled = true;
+        const est = estate, co = company, proj = project; // fixed for the whole save
+        $('newGo').disabled = true; setSaving(true);
+        let ok = false;
         try {
-            await api('port_estate_projects?id=eq.' + project.id, { method: 'PATCH', body: JSON.stringify({ status: 'archived', archived_at: now }) });
+            await api('port_estate_projects?id=eq.' + proj.id, { method: 'PATCH', body: JSON.stringify({ status: 'archived', archived_at: now }) });
             const np = (await api('port_estate_projects?select=*', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'return=representation' }),
-                body: JSON.stringify({ estate, company_id: company.id, title: 'Estate info ' + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: project.id, prev_map_date: project.map_date || null, status: 'current', created_by: who }) }))[0];
-            if (newRows.length) await api('port_estate_blocks', { method: 'POST', body: JSON.stringify(newRows.map((r, i) => { const yr = String(r.year_planted || '').trim(); return { estate, company_id: company.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block.trim(), year_planted: /^\d{4}$/.test(yr) ? +yr : null, remark: r.remark || '',
-                area_ha: r.area_ha, palm_count: r.palm_count, area_ha_prev: r.area_ha_prev, palm_count_prev: r.palm_count_prev, sort_order: i + 1, updated_by: who, updated_at: now }; })) });
-            try { localStorage.removeItem(draftKey()); } catch (e2) {}
-            $('newModal').classList.remove('open'); viewId = null; toast('New estate info saved'); load();
+                body: JSON.stringify({ estate: est, company_id: co.id, title: 'Estate info ' + $('newDate').value, map_date: $('newDate').value + '-01', prev_project_id: proj.id, prev_map_date: proj.map_date || null, status: 'current', created_by: who }) }))[0];
+            if (newRows.length) await writeBlocks('port_estate_blocks', 'POST', () => newRows.map((r, i) => Object.assign({ estate: est, company_id: co.id, project_id: np.id, division: r.division || '', phase: r.phase || '', block: r.block.trim() }, yearFields(r.year_planted, r.remark),
+                { area_ha: r.area_ha, palm_count: r.palm_count, area_ha_prev: r.area_ha_prev, palm_count_prev: r.palm_count_prev, sort_order: i + 1, updated_by: who, updated_at: now })));
+            ok = true;
+            await dropDraft(est);
         } catch (e) { toast('Could not save: ' + e.message); }
-        $('newGo').disabled = false;
+        finally { setSaving(false); $('newGo').disabled = false; }
+        if (ok) { $('newModal').classList.remove('open'); viewId = null; toast('New estate info saved'); if (estate === est) load(); }
     };
 
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('.modal').classList.remove('open'); });
