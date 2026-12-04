@@ -130,9 +130,15 @@
         @media (max-width: 640px) {
             #headerWho .hw-me { display: none; }
         }
+
+        /* ── Switching overlay ── */
+        #switchOverlay { display:none; position:fixed; inset:0; z-index:9999; place-items:center; background:rgba(248,250,252,.92); backdrop-filter:blur(6px); font-family:Inter,sans-serif; font-weight:600; color:#14532D; font-size:15px; }
     </style>
 </head>
 <body>
+
+<!-- Switching company overlay -->
+<div id="switchOverlay"></div>
 
 <div id="splash" class="splash"><div><div class="spin"></div><p style="font-weight:600;color:#166534;">Loading…</p></div></div>
 
@@ -539,7 +545,9 @@
         session.company_id = c.id; session.company_name = c.name;
         try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
         try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch {}
-        location.reload();
+        const sw = document.getElementById('switchOverlay');
+        if (sw) { sw.style.display = 'grid'; sw.textContent = 'Switching to ' + c.name + '…'; }
+        setTimeout(() => location.reload(), 350);
     }
 
     /* ── Estate picker ── */
