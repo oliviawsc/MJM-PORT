@@ -286,6 +286,10 @@
                             <label class="form-label">Target Period</label>
                             <input id="mrTargetPeriod" type="month" class="form-input" />
                         </div>
+                        <div class="ei-pick" style="grid-column:1/-1;">
+                            <label class="form-label">Estate Info <span style="color:#94A3B8;font-weight:400;">(which estate info the blocks and palms come from)</span></label>
+                            <select id="mrProject" class="form-input" onchange="mrProjectChanged()"></select>
+                        </div>
                         <div style="grid-column:1/-1;">
                             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
                                 <label class="form-label" style="margin:0;">Blocks Involved</label>
@@ -364,6 +368,10 @@
                         <div>
                             <label class="form-label">Notes</label>
                             <textarea id="fmNotes" rows="2" class="form-input" style="resize:vertical;"></textarea>
+                        </div>
+                        <div class="ei-pick" style="grid-column:1/-1;">
+                            <label class="form-label">Estate Info <span style="color:#94A3B8;font-weight:400;">(which estate info the blocks and palms come from)</span></label>
+                            <select id="fmProject" class="form-input" onchange="fmProjectChanged()"></select>
                         </div>
                         <div style="grid-column:1/-1;">
                             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
@@ -611,20 +619,50 @@
         window.location.href = '../';
     };
 
-    /* Blocks of the estate's CURRENT Estate Info period only.
-       Estate Info keeps history: port_estate_projects has one 'current' project per location and
-       older 'archived' ones, each with its own set of port_estate_blocks (project_id). Reading by
-       estate alone returns every period (each block repeated, palms / area multiplied).
-       No current project (data from before projects existed) → the blocks with no project.
-       Blocks of archived projects are never returned. */
-    async function loadCurrentEstateBlocks(client, estate, columns) {
-        const pr = await client.from('port_estate_projects').select('id').eq('estate', estate).eq('status', 'current')
-            .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
-        if (pr.error) return { data: null, error: pr.error };
-        let q = client.from('port_estate_blocks').select(columns).eq('estate', estate);
-        q = (pr.data && pr.data.length) ? q.eq('project_id', pr.data[0].id) : q.is('project_id', null);
-        return q.order('division').order('phase').order('block');
+    /* Estate Info keeps history: port_estate_projects has one 'current' project per location and
+       older 'archived' ones, each with its own set of port_estate_blocks (project_id). Reading the
+       blocks by estate alone gives every period at once (each block repeated, palms multiplied).
+       Here each round uses ONE estate info: the one chosen in its form ("estateProjectId"), or,
+       when none is chosen, the latest ('current'). Data from before projects existed has blocks
+       with no project: those are used when the location has no project at all. */
+    let estateProjects = [];        // this location's estate infos, newest first
+    let blocksByProject = {};       // project id ('' = no project) → its blocks
+    const monthLabel = (d) => { const m=/^(\d{4})-(\d{2})/.exec(d||''); return m ? new Date(+m[1], +m[2]-1, 1).toLocaleDateString('en-GB',{month:'short',year:'numeric'}) : ''; };
+    const currentProject = () => estateProjects.find(p=>p.status==='current') || null;
+    const projectLabel = (p) => (monthLabel(p.map_date) || 'No map date') + (p.status==='current' ? ' (Latest)' : ' (History)');
+    /* The estate info a round follows: its own choice if that still exists, else the latest. */
+    function projectOf(r) {
+        const id = r && r.estateProjectId;
+        return (id!=null && estateProjects.find(p=>String(p.id)===String(id))) || currentProject();
     }
+    function blocksOfProject(p) { return blocksByProject[p ? String(p.id) : ''] || []; }
+    const blocksOf = (r) => blocksOfProject(projectOf(r));
+    async function loadEstateInfo(estate) {
+        const [pr, bl] = await Promise.all([
+            sb.from('port_estate_projects').select('id,status,map_date,created_at').eq('estate',estate).order('created_at',{ascending:false}).order('id',{ascending:false}),
+            sb.from('port_estate_blocks').select('division,phase,block,palm_count,project_id').eq('estate',estate).order('division').order('phase').order('block'),
+        ]);
+        if (pr.error) console.error('[Budget] load estate infos', pr.error);
+        if (bl.error) console.error('[Budget] load estate blocks', bl.error);
+        estateProjects = pr.data || [];
+        blocksByProject = {};
+        (bl.data || []).forEach(b => { const k = b.project_id==null ? '' : String(b.project_id); (blocksByProject[k] = blocksByProject[k] || []).push(b); });
+        estateBlocks = blocksOfProject(currentProject()); // the latest; forms switch it to the chosen one
+    }
+    /* The "Estate Info" dropdown of a form: Latest (follows the newest) or one fixed estate info. */
+    function fillProjectSelect(id, chosen) {
+        const sel = document.getElementById(id); if (!sel) return;
+        const cur = currentProject();
+        sel.innerHTML = '<option value="">Latest' + (cur && monthLabel(cur.map_date) ? ' : ' + monthLabel(cur.map_date) : '') + ' (always follows the newest)</option>' +
+            estateProjects.map(p=>`<option value="${p.id}">${esc(projectLabel(p))}</option>`).join('');
+        sel.value = chosen!=null && estateProjects.some(p=>String(p.id)===String(chosen)) ? String(chosen) : '';
+        sel.closest('.ei-pick').style.display = estateProjects.length ? '' : 'none';
+    }
+    const pickedProject = (id) => { const v=(document.getElementById(id)||{}).value; return (v && estateProjects.find(p=>String(p.id)===v)) || currentProject(); };
+    /* Saving: "estateProjectId" is a new column (docs/budget-estate-info-choice.sql). Until that SQL
+       is run the round is saved without it and follows the latest estate info. */
+    const noProjectColumn = (err) => !!err && /estateProjectId/i.test((err.message||'') + (err.details||''));
+    const projectTag = (r) => { const p = r.estateProjectId!=null && estateProjects.find(x=>String(x.id)===String(r.estateProjectId)); return p ? `<div style="font-size:11px;color:#94A3B8;margin-top:3px;">Estate info: ${esc(projectLabel(p))}</div>` : ''; };
 
     /* ── Load estate data ── */
     async function loadEstateData() {
@@ -632,13 +670,11 @@
         const [mrRes,fmRes,blRes,itRes] = await Promise.all([
             sb.from('port_manuring_rounds').select('*').eq('estate',activeEstate).order('name'),
             sb.from('port_fieldmaint_rounds').select('*').eq('estate',activeEstate).order('name'),
-            loadCurrentEstateBlocks(sb, activeEstate, 'division,phase,block,palm_count'), // current Estate Info period only
+            loadEstateInfo(activeEstate),
             sb.from('port_items').select('*').eq('estate',activeEstate).eq('category','Fertilizer'),
         ]);
         manuringRounds   = mrRes.data || [];
         fieldMaintRounds = fmRes.data || [];
-        if (blRes.error) console.error('[Budget] load estate blocks', blRes.error);
-        estateBlocks     = blRes.data || [];
         fertilizerItems  = itRes.data || [];
         renderFertilizerDropdown();
         renderManuringRounds();
@@ -664,22 +700,24 @@
         const item = fertilizerItems.find(i=>String(i.id)===String(r.fertilizerItemId));
         return (item&&item.packageUnit)?item.packageUnit:'bags';
     }
-    function getTotalPalms() { return estateBlocks.reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0); }
-    function getPalmsForBlocks(blocks) {
-        if (!blocks||!blocks.length) return getTotalPalms();
-        return estateBlocks.filter(b=>blocks.includes(blockLabel(b))).reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0);
+    const sumPalms = (list) => list.reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0);
+    /* Palms of a round: its blocks (or all) in the estate info the round follows. */
+    function palmsOfRound(r) {
+        const list = blocksOf(r);
+        return sumPalms(r.blocks&&r.blocks.length ? list.filter(b=>r.blocks.includes(blockLabel(b))) : list);
     }
     function calcRoundBudget(r) {
         const kg=parseFloat(r.kgPerPalm)||0, kpu=getKgPerUnit(r);
-        const palms=r.blocks&&r.blocks.length?getPalmsForBlocks(r.blocks):getTotalPalms();
-        return kpu>0?(palms*kg)/kpu:0;
+        return kpu>0?(palmsOfRound(r)*kg)/kpu:0;
     }
 
     window.renderMrBlocksGrid = function(checked) {
         const grid=document.getElementById('mrBlocksGrid'); if(!grid)return;
+        estateBlocks=blocksOfProject(pickedProject('mrProject'));
         if(!estateBlocks.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks registered.</p>';return;}
         grid.innerHTML=estateBlocks.map(b=>{const lbl=blockLabel(b);return`<label class="block-label"><input type="checkbox" class="mr-block-cb" value="${lbl}" ${checked&&checked.includes(lbl)?'checked':''}><span>${lbl}</span><span style="color:#94A3B8;font-size:11px;">(${b.palm_count||0})</span></label>`;}).join('');
     };
+    window.mrProjectChanged=function(){renderMrBlocksGrid([...document.querySelectorAll('.mr-block-cb:checked')].map(cb=>cb.value));};
     window.mrSelectAllBlocks=function(c){document.querySelectorAll('.mr-block-cb').forEach(cb=>cb.checked=c);};
 
     function renderManuringRounds() {
@@ -687,7 +725,7 @@
         if(!manuringRounds.length){body.innerHTML='<tr><td colspan="8" style="text-align:center;color:#94A3B8;padding:32px 0;">No manuring rounds defined yet.</td></tr>';return;}
         body.innerHTML=manuringRounds.map(r=>{
             const budget=calcRoundBudget(r), pkgUnit=getRoundPkgUnit(r);
-            const palmsUsed=r.blocks&&r.blocks.length?getPalmsForBlocks(r.blocks):getTotalPalms();
+            const palmsUsed=palmsOfRound(r);
             const isActive=r.active!==false;
             const blocksHtml=r.blocks&&r.blocks.length?r.blocks.map(b=>`<span class="badge badge-green">${b}</span> `).join(''):'<span style="color:#94A3B8;font-size:11.5px;font-style:italic;">All blocks</span>';
             return`<tr style="${isActive?'':'opacity:.55;'}">
@@ -695,7 +733,7 @@
                 <td>${esc(r.fertilizerName||'—')}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
                 <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleRoundActive('${r.id}',this.checked)"></td>
-                <td style="font-size:12px;">${blocksHtml}</td>
+                <td style="font-size:12px;">${blocksHtml}${projectTag(r)}</td>
                 <td style="text-align:right;font-weight:600;">${Math.round(budget)} ${pkgUnit}<div style="font-size:11px;color:#94A3B8;font-weight:400;">${r.kgPerPalm||0} kg/palm × ${palmsUsed.toLocaleString()} palms</div></td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
                 <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
@@ -706,6 +744,7 @@
     window.showAddManuringPanel=function(isEdit){
         document.getElementById('mrListPanel').style.display='none';
         document.getElementById('mrFormPanel').style.display='block';
+        if(!isEdit)fillProjectSelect('mrProject',null);
         renderMrBlocksGrid(isEdit?null:[]);
         if(!isEdit){document.getElementById('mrFormTitle').textContent='Add Manuring Round';document.getElementById('mrSubmitBtn').textContent='Save Round';}
     };
@@ -725,6 +764,7 @@
         document.getElementById('mrTargetPeriod').value=r.targetPeriod||'';
         document.getElementById('mrFormTitle').textContent='Edit Manuring Round';
         document.getElementById('mrSubmitBtn').textContent='Update Round';
+        fillProjectSelect('mrProject',r.estateProjectId);
         showAddManuringPanel(true);
         renderMrBlocksGrid(r.blocks||[]);
     };
@@ -744,9 +784,16 @@
         const row={name,notes,blocks,targetPeriod,kgPerPalm:parseFloat(kgPerPalm)||0,
             fertilizerItemId:fert.id,fertilizerName:fert.name,unit:fert.unit||'',
             kgPerUnit:parseFloat(fert.qtyPerUnit)||0,active:true,estate:activeEstate};
+        const pv=document.getElementById('mrProject').value; row.estateProjectId=pv?Number(pv):null; // null = follow the latest
         let err;
-        if(editingRoundId){const res=await sb.from('port_manuring_rounds').update(row).eq('id',editingRoundId);err=res.error;}
-        else{row.id=Date.now();const res=await sb.from('port_manuring_rounds').insert([row]);err=res.error;}
+        if(!editingRoundId){row.id=Date.now();}
+        const put=()=>editingRoundId?sb.from('port_manuring_rounds').update(row).eq('id',editingRoundId):sb.from('port_manuring_rounds').insert([row]);
+        err=(await put()).error;
+        if(noProjectColumn(err)){ // the SQL for the Estate Info choice has not been run yet
+            const wanted=row.estateProjectId; delete row.estateProjectId;
+            err=(await put()).error;
+            if(!err&&wanted!=null)alert('Saved, but the chosen Estate Info could not be kept: this round follows the latest one.\nAsk the admin to run docs/budget-estate-info-choice.sql in Supabase.');
+        }
         btn.disabled=false;
         if(err){alert('Save failed: '+err.message);btn.textContent=editingRoundId?'Update Round':'Save Round';return;}
         await loadEstateData();cancelEditRound();
@@ -769,9 +816,11 @@
     /* ═══ MAINTENANCE ═══ */
     window.renderFmBlocksGrid=function(checked){
         const grid=document.getElementById('fmBlocksGrid');if(!grid)return;
+        estateBlocks=blocksOfProject(pickedProject('fmProject'));
         if(!estateBlocks.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks registered.</p>';return;}
         grid.innerHTML=estateBlocks.map(b=>{const lbl=blockLabel(b);return`<label class="block-label"><input type="checkbox" class="fm-block-cb" value="${lbl}" ${checked&&checked.includes(lbl)?'checked':''}><span>${lbl}</span><span style="color:#94A3B8;font-size:11px;">(${b.palm_count||0})</span></label>`;}).join('');
     };
+    window.fmProjectChanged=function(){renderFmBlocksGrid([...document.querySelectorAll('.fm-block-cb:checked')].map(cb=>cb.value));};
     window.fmSelectAllBlocks=function(c){document.querySelectorAll('.fm-block-cb').forEach(cb=>cb.checked=c);};
 
     function renderFieldMaintRounds() {
@@ -785,7 +834,7 @@
                 <td>${r.maintType?`<span class="badge badge-amber">${esc(r.maintType)}</span>`:'<span style="color:#94A3B8;">—</span>'}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
                 <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleFmRoundActive('${r.id}',this.checked)"></td>
-                <td style="font-size:12px;">${blocksHtml}</td>
+                <td style="font-size:12px;">${blocksHtml}${projectTag(r)}</td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
                 <td style="color:#94A3B8;font-size:12px;">${r.createdAt||r.created_at||'—'}</td>
                 <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditFmRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteFmRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
@@ -796,6 +845,7 @@
     window.showAddMaintPanel=function(isEdit){
         document.getElementById('fmListPanel').style.display='none';
         document.getElementById('fmFormPanel').style.display='block';
+        if(!isEdit)fillProjectSelect('fmProject',null);
         renderFmBlocksGrid(isEdit?null:[]);
         if(!isEdit){document.getElementById('fmFormTitle').textContent='Add Maintenance Round';document.getElementById('fmSubmitBtn').textContent='Save Round';}
     };
@@ -814,6 +864,7 @@
         document.getElementById('fmTargetPeriod').value=r.targetPeriod||'';
         document.getElementById('fmFormTitle').textContent='Edit Maintenance Round';
         document.getElementById('fmSubmitBtn').textContent='Update Round';
+        fillProjectSelect('fmProject',r.estateProjectId);
         showAddMaintPanel(true);
         renderFmBlocksGrid(r.blocks||[]);
     };
@@ -828,9 +879,16 @@
         btn.disabled=true;btn.textContent='⏳ Saving…';
         const today=new Date().toISOString().slice(0,10);
         const row={name,maintType,notes,blocks,targetPeriod,active:true,estate:activeEstate};
+        const pv=document.getElementById('fmProject').value; row.estateProjectId=pv?Number(pv):null; // null = follow the latest
         let err;
-        if(editingFmRoundId){const res=await sb.from('port_fieldmaint_rounds').update(row).eq('id',editingFmRoundId);err=res.error;}
-        else{row.id=Date.now();row.createdAt=today;const res=await sb.from('port_fieldmaint_rounds').insert([row]);err=res.error;}
+        if(!editingFmRoundId){row.id=Date.now();row.createdAt=today;}
+        const put=()=>editingFmRoundId?sb.from('port_fieldmaint_rounds').update(row).eq('id',editingFmRoundId):sb.from('port_fieldmaint_rounds').insert([row]);
+        err=(await put()).error;
+        if(noProjectColumn(err)){ // the SQL for the Estate Info choice has not been run yet
+            const wanted=row.estateProjectId; delete row.estateProjectId;
+            err=(await put()).error;
+            if(!err&&wanted!=null)alert('Saved, but the chosen Estate Info could not be kept: this round follows the latest one.\nAsk the admin to run docs/budget-estate-info-choice.sql in Supabase.');
+        }
         btn.disabled=false;
         if(err){alert('Save failed: '+err.message);btn.textContent=editingFmRoundId?'Update Round':'Save Round';return;}
         await loadEstateData();cancelEditMaintRound();
