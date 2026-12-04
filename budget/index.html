@@ -154,6 +154,11 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             Home
         </button>
+        <!-- Company picker -->
+        <div class="top-co-pick" id="topCompanyPick" style="display:none;">
+            <button type="button" class="top-co-btn" id="topCompanyBtn"></button>
+            <div class="top-co-menu" id="topCompanyMenu" role="listbox"></div>
+        </div>
         <!-- Estate picker -->
         <div class="top-co-pick" id="topEstatePick" style="display:none;">
             <button type="button" class="top-co-btn top-es-btn" id="topEstateBtn"></button>
@@ -402,14 +407,18 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc =
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-    const SUPABASE_URL = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
-    const SUPABASE_KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
-    const SESSION_KEY  = 'opp_auth_session';
+    const SUPABASE_URL   = 'https://pxzvayptwpvuvlenmdwp.supabase.co';
+    const SUPABASE_KEY   = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
+    const SESSION_KEY    = 'opp_auth_session';
+    const COMPANY_ID_KEY = 'port_company_id';
+    const COMPANY_KEY    = 'port_company';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     let session          = null;
     let activeEstate     = '';
     let estates          = [];
+    let company          = null;
+    let companies        = [];
     let manuringRounds   = [];
     let fieldMaintRounds = [];
     let estateBlocks     = [];
@@ -421,6 +430,56 @@
 
     function loadSession() {
         try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+    }
+
+    function findCompany(v) {
+        const x = String(v || '').trim().toLowerCase();
+        if (!x) return null;
+        return companies.find(c => c.id === v) ||
+               companies.find(c => [c.code, c.short_name, c.name].some(k => (k||'').toLowerCase() === x)) || null;
+    }
+
+    function initCompanyEstate(sess) {
+        companies = (sess && Array.isArray(sess.companies))
+            ? sess.companies.filter(c => c && c.id && c.name) : [];
+
+        // Read gw_ URL params then clean them
+        const _params = new URLSearchParams(location.search);
+        const _ctxEstate = (_params.get('gw_estate') || '').trim();
+        company = findCompany(_params.get('gw_company_id')) || findCompany(_params.get('gw_company')) || null;
+        try {
+            const u = new URL(location.href);
+            ['gw_token','gw_company_id','gw_company','gw_company_name','gw_company_short','gw_estate','gw_estate_short'].forEach(k => u.searchParams.delete(k));
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+        } catch(e) {}
+
+        // Resolve company from session / localStorage
+        if (!company && sess) company = findCompany(sess.company_id) || null;
+        if (!company) {
+            try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch(e) {}
+        }
+        if (!company && companies.length === 1) company = companies[0];
+
+        // Derive estates for active company
+        estates = [];
+        let defaultEstate = '';
+        if (company) {
+            if (sess && sess.company_estates && Array.isArray(sess.company_estates[company.id]))
+                estates = sess.company_estates[company.id].filter(Boolean);
+            if (!estates.length) estates = [company.name];
+            let want = _ctxEstate;
+            try { want = want || localStorage.getItem('port_location:' + company.id) || ''; } catch(e) {}
+            defaultEstate = estates.includes(want) ? want : (estates[0] || '');
+        } else {
+            // Fallback: flat estates list from session (single-company setups)
+            estates = Array.isArray(sess && sess.estates) && sess.estates.length
+                ? sess.estates : (sess && sess.estate ? [sess.estate] : []);
+            estates = [...new Set(estates)].sort();
+            let want = '';
+            try { want = localStorage.getItem('budget_active_estate') || ''; } catch(e) {}
+            defaultEstate = (want && estates.includes(want)) ? want : (estates[0] || '');
+        }
+        return defaultEstate;
     }
     function blockLabel(r) {
         const p = [];
@@ -441,8 +500,46 @@
         });
     };
 
+    /* ── Company picker ── */
+    function buildCompanyMenu() {
+        const pick = document.getElementById('topCompanyPick');
+        const btn  = document.getElementById('topCompanyBtn');
+        const menu = document.getElementById('topCompanyMenu');
+        if (!pick) return;
+        if (!companies.length || !company) { pick.style.display = 'none'; return; }
+        pick.style.display = '';
+        if (btn) btn.textContent = company.name;
+        if (menu) {
+            menu.innerHTML = companies.map(c =>
+                `<button data-co="${c.id}" class="${company && c.id === company.id ? 'on' : ''}">${c.name}</button>`
+            ).join('');
+            menu.onclick = function(ev) {
+                const b = ev.target.closest('[data-co]'); if (!b) return;
+                menu.classList.remove('open');
+                switchTopCompany(b.dataset.co);
+            };
+        }
+        if (btn) btn.onclick = function() { menu && menu.classList.toggle('open'); };
+    }
+
+    function switchTopCompany(id) {
+        if (!session) return;
+        const c = findCompany(id);
+        if (!c || (company && c.id === company.id)) return;
+        const acc = session.company_access && session.company_access[c.id];
+        if (acc && session.role !== 'superadmin') { session.role = acc.role; session.permissions = acc.permissions; }
+        const est = session.company_estates && session.company_estates[c.id];
+        if (Array.isArray(est) && est.length) { session.estates = est; if (!est.includes(session.estate)) session.estate = ''; }
+        session.company_id = c.id; session.company_name = c.name;
+        try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
+        try { localStorage.setItem(COMPANY_ID_KEY, c.id); localStorage.setItem(COMPANY_KEY, c.name); } catch {}
+        location.reload();
+    }
+
     /* ── Estate picker ── */
     document.addEventListener('click', e => {
+        if (!document.getElementById('topCompanyPick').contains(e.target))
+            document.getElementById('topCompanyMenu').classList.remove('open');
         if (!document.getElementById('topEstatePick').contains(e.target))
             document.getElementById('topEstateMenu').classList.remove('open');
     });
@@ -468,7 +565,10 @@
     }
     window.pickEstate = async function(e) {
         activeEstate = e;
-        try { localStorage.setItem('budget_active_estate', e); } catch {}
+        try {
+            localStorage.setItem('budget_active_estate', e);
+            if (company) localStorage.setItem('port_location:' + company.id, e);
+        } catch {}
         const btn = document.getElementById('topEstateBtn');
         if (btn) btn.textContent = e;
         const menu = document.getElementById('topEstateMenu');
@@ -962,13 +1062,11 @@
         const aemail=document.getElementById('avatarEmail');if(aemail) aemail.textContent=email.replace(/@psms\.app$/,'');
         // Language
         const lang=localStorage.getItem('opp_lang')||'en'; setLang(lang);
-        // Estate picker
-        estates=Array.isArray(session.estates)&&session.estates.length?session.estates:(session.estate?[session.estate]:[]);
-        estates=[...new Set(estates)].sort();
+        // Company + estate pickers
+        const defaultEstate = initCompanyEstate(session);
+        buildCompanyMenu();
         buildEstateMenu();
-        let lastEstate='';try{lastEstate=localStorage.getItem('budget_active_estate')||'';}catch{}
-        const toSelect=(lastEstate&&estates.includes(lastEstate))?lastEstate:estates[0];
-        if(toSelect)await pickEstate(toSelect);
+        if(defaultEstate) await pickEstate(defaultEstate);
         else{document.getElementById('splash').style.display='none';document.getElementById('noEstateMsg').style.display='block';}
     }
     boot();
