@@ -6809,6 +6809,13 @@ function bootApp(session) {
                     s => getSectionAccess(session, s.id) !== 'none'
                 );
                 const landId = firstAccessible ? firstAccessible.id : 'home';
+                // Cross-module routing: if the landing section lives on a different
+                // module page, redirect there instead of blanking the current page.
+                if (!document.getElementById(landId) && SECTION_MODULE_MAP[landId]) {
+                    sessionStorage.setItem('opp_active_section', landId);
+                    window.location.href = './' + SECTION_MODULE_MAP[landId];
+                    return;
+                }
                 document.querySelectorAll('.page-section').forEach(sec => {
                     sec.classList.toggle('active', sec.id === landId);
                 });
@@ -6891,6 +6898,12 @@ function bootApp(session) {
 }
 
 function navToSection(sectionId) {
+    // Cross-module routing: if section is not in this page's DOM, redirect
+    if (!document.getElementById(sectionId) && SECTION_MODULE_MAP[sectionId]) {
+        sessionStorage.setItem('opp_active_section', sectionId);
+        window.location.href = './' + SECTION_MODULE_MAP[sectionId];
+        return;
+    }
     // Permission guard: applies to every call path (sidebar, direct calls).
     {
         const _gs = loadSession();
@@ -7584,6 +7597,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 function _pnavApply() {
                     var _cur = document.querySelector('.page-section.active');
                     if (_cur && _cur.id === _pnavSid) return; // already correct
+                    // Cross-module routing: if section is on a different page, redirect
+                    if (!document.getElementById(_pnavSid) && SECTION_MODULE_MAP[_pnavSid]) {
+                        sessionStorage.setItem('opp_active_section', _pnavSid);
+                        try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
+                        window.location.href = './' + SECTION_MODULE_MAP[_pnavSid];
+                        return;
+                    }
                     document.querySelectorAll('.page-section').forEach(function(s) { s.classList.remove('active'); });
                     var _el = document.getElementById(_pnavSid);
                     if (_el) {
