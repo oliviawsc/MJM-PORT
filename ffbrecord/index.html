@@ -874,7 +874,12 @@ async function ffbLoadBlocks(estate) {
     _ffbBlocks = { estate: estate, blocks: [], loaded: false, error: null };
     if (!estate) { _ffbBlocks.loaded = true; return []; }
     try {
-        var rows = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&estate=eq.' + encodeURIComponent(estate) + '&order=division.asc,phase.asc,block.asc');
+        // Current Estate Info period only (see budget/index.html, loadCurrentEstateBlocks): the 'current'
+        // project's blocks; no current project (old data) → blocks with no project; never archived ones.
+        var E = encodeURIComponent(estate);
+        var cur = await api('port_estate_projects?select=id&estate=eq.' + E + '&status=eq.current&order=created_at.desc,id.desc&limit=1');
+        var rows = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&estate=eq.' + E +
+            (cur && cur.length ? '&project_id=eq.' + cur[0].id : '&project_id=is.null') + '&order=division.asc,phase.asc,block.asc');
         _ffbBlocks.blocks = (rows || []).map(function(r) { return { block_name: _estateBlockLabel(r), hectares: r.area_ha, palm_count: r.palm_count }; });
     } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
     _ffbBlocks.loaded = true;

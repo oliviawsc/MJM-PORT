@@ -464,6 +464,21 @@ function _hideDashLoadingSpinner() {
     });
 }
 
+/* Blocks of the estate's CURRENT Estate Info period only.
+   Estate Info keeps history: port_estate_projects has one 'current' project per location and
+   older 'archived' ones, each with its own set of port_estate_blocks (project_id). Reading by
+   estate alone returns every period (each block repeated, palms / area multiplied).
+   No current project (data from before projects existed) → the blocks with no project.
+   Blocks of archived projects are never returned. */
+async function loadCurrentEstateBlocks(client, estate, columns) {
+    const pr = await client.from('port_estate_projects').select('id').eq('estate', estate).eq('status', 'current')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+    if (pr.error) return { data: null, error: pr.error };
+    let q = client.from('port_estate_blocks').select(columns).eq('estate', estate);
+    q = (pr.data && pr.data.length) ? q.eq('project_id', pr.data[0].id) : q.is('project_id', null);
+    return q.order('division').order('phase').order('block');
+}
+
 async function loadFromSupabase() {
     if (!activeEstate) return;
     _showDashLoadingSpinner();
@@ -478,7 +493,7 @@ async function loadFromSupabase() {
             supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_estate_blocks').select('division,phase,block,palm_count').eq('estate', activeEstate).order('division').order('phase').order('block')
+            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count') // current Estate Info period only
         ]);
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
