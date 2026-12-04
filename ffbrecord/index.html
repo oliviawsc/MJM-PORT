@@ -912,7 +912,7 @@ function ffbSetForYear(year) {
 function ffbSetName(set) {
     var m = /^(\d{4})-(\d{2})/.exec(set.map_date || '');
     var when = m ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1] + ' ' + m[1] : '—';
-    return (set === _ffbInfo.sets[0] && set.status === 'current' ? 'Latest' : 'History') + ' · Map ' + when;
+    return (m ? when : 'No map date') + (set === _ffbInfo.sets[0] && set.status === 'current' ? ' (latest)' : '');
 }
 // Area cell of a year: the latest estate info and the two before it
 function ffbAreaSelectHtml(year) {

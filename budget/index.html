@@ -685,7 +685,7 @@
         return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+m[1];
     }
     function setName(s) {
-        return (s===estateSets[0]&&s.status==='current'?'Latest':'History')+' · Map date '+(mapMonth(s.map_date)||'—');
+        return (mapMonth(s.map_date)||'No map date')+(s===estateSets[0]&&s.status==='current'?' (latest)':'');
     }
     // The dropdown offers the latest estate info and the two before it (plus
     // the one an edited round already uses, however old).
@@ -695,7 +695,7 @@
         const offer=estateSets.slice(0,3);
         if(chosen&&!offer.includes(chosen))offer.push(chosen);
         sel.innerHTML=offer.length
-            ? offer.map(s=>`<option value="${s.id}">${esc(setName(s))} — ${s.blocks.length} blocks, ${palmsOf(s.blocks).toLocaleString()} palms</option>`).join('')
+            ? offer.map(s=>`<option value="${s.id}">${esc(setName(s))}</option>`).join('')
             : '<option value="">No estate info yet</option>';
         if(chosen)sel.value=String(chosen.id);
     }
