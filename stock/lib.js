@@ -6808,7 +6808,8 @@ function bootApp(session) {
         applyViewOnlyLock(currentSection.id);
     }
 
-    document.getElementById('txnDate').valueAsDate = new Date();
+    const _txnDateEl = document.getElementById('txnDate');
+    if (_txnDateEl) _txnDateEl.valueAsDate = new Date();
     try { refreshAll(); } catch (_rErr) { console.error('[refreshAll]', _rErr); }
 
     // Pull fresh estate data from Supabase in the background
@@ -6922,7 +6923,7 @@ function applyNavPermissions(session) {
 
     // Show/hide admin-only home page cards
     const homeCardSettings  = document.getElementById('homeCardSettings');
-    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
+    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin && !isHQ);
 
     // Dashboard home card: visible only if dashboard is accessible
     const homeCardDashboard = document.getElementById('homeCardDashboard');
@@ -10832,7 +10833,7 @@ function navigateToSection(target) {
     if (session && session.role !== 'superadmin') {
         // 'settings' is accessible to admin role; all other setup-only pages remain superadmin-only.
         if (['useradmin','items','locations','manuring','fieldmaint'].includes(target)) return;
-        if (target === 'settings' && session.role !== 'admin') return;
+        if (target === 'settings' && session.role !== 'admin' && session.role !== 'hq_user') return;
         if (target !== 'home') {
             const access = typeof getSectionAccess === 'function' ? getSectionAccess(session, target) : 'none';
             if (access === 'none') { alert('You do not have permission to access this section.'); return; }
