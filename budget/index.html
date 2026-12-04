@@ -101,6 +101,13 @@
         .data-table tr:hover td { background: #F9FFF9; }
         .blocks-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; border: 1px solid #D1FAE5; border-radius: 10px; padding: 12px; background: #F0FDF4; max-height: 220px; overflow-y: auto; }
         .block-label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer; }
+        .blocks-grid table { grid-column: 1/-1; width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .blocks-grid th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: #64748B; padding: 4px 8px; border-bottom: 1px solid #D1FAE5; }
+        .blocks-grid td { padding: 4px 8px; border-bottom: 1px solid #F1F5F9; }
+        .blocks-grid tr.pick { cursor: pointer; }
+        .blocks-grid tr.pick:hover td { background: #F0FDF4; }
+        .blocks-grid td.num, .blocks-grid th.num { text-align: right; }
+        .blocks-grid input { accent-color: #166534; width: 15px; height: 15px; }
         .block-label input { accent-color: #166534; width: 15px; height: 15px; flex-shrink: 0; }
         .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
         .badge-green { background: #DCFCE7; color: #166534; }
@@ -294,6 +301,10 @@
                                     <button type="button" onclick="mrSelectAllBlocks(false)" class="btn-secondary" style="height:28px;padding:0 10px;font-size:12px;">✖ Clear</button>
                                 </div>
                             </div>
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                                <span style="font-size:12.5px;font-weight:600;color:#475569;">Estate Info used</span>
+                                <select id="mrEstateInfo" class="form-input" style="width:auto;min-width:260px;flex:1;" onchange="estateInfoChanged('mr')"></select>
+                            </div>
                             <div id="mrBlocksGrid" class="blocks-grid"></div>
                         </div>
                         <div style="grid-column:1/-1;">
@@ -373,6 +384,10 @@
                                     <button type="button" onclick="fmSelectAllBlocks(false)" class="btn-secondary" style="height:28px;padding:0 10px;font-size:12px;">✖ Clear</button>
                                 </div>
                             </div>
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                                <span style="font-size:12.5px;font-weight:600;color:#475569;">Estate Info used</span>
+                                <select id="fmEstateInfo" class="form-input" style="width:auto;min-width:260px;flex:1;" onchange="estateInfoChanged('fm')"></select>
+                            </div>
                             <div id="fmBlocksGrid" class="blocks-grid"></div>
                         </div>
                         <div style="grid-column:1/-1;display:flex;gap:10px;">
@@ -433,7 +448,9 @@
     let companies        = [];
     let manuringRounds   = [];
     let fieldMaintRounds = [];
-    let estateBlocks     = [];
+    let estateBlocks     = [];   // blocks of the latest estate info
+    let estateSets       = [];   // every estate info of this location, latest first: { id, title, map_date, status, blocks }
+    let projectCol       = true; // the rounds tables have the "estateProjectId" column
     let fertilizerItems  = [];
     let editingRoundId   = null;
     let editingFmRoundId = null;
@@ -614,15 +631,16 @@
     /* ── Load estate data ── */
     async function loadEstateData() {
         document.getElementById('splash').style.display = 'grid';
-        const [mrRes,fmRes,blRes,itRes] = await Promise.all([
+        const [mrRes,fmRes,blRes,itRes,prRes] = await Promise.all([
             sb.from('port_manuring_rounds').select('*').eq('estate',activeEstate).order('name'),
             sb.from('port_fieldmaint_rounds').select('*').eq('estate',activeEstate).order('name'),
-            sb.from('port_estate_blocks').select('division,phase,block,palm_count').eq('estate',activeEstate).order('division').order('phase').order('block'),
+            sb.from('port_estate_blocks').select('*').eq('estate',activeEstate).order('sort_order').order('id'),
             sb.from('port_items').select('*').eq('estate',activeEstate).eq('category','Fertilizer'),
+            sb.from('port_estate_projects').select('id,title,map_date,status,created_at').eq('estate',activeEstate).order('created_at',{ascending:false}).order('id',{ascending:false}),
         ]);
         manuringRounds   = mrRes.data || [];
         fieldMaintRounds = fmRes.data || [];
-        estateBlocks     = blRes.data || [];
+        buildEstateSets(prRes.data || [], blRes.data || []);
         fertilizerItems  = itRes.data || [];
         renderFertilizerDropdown();
         renderManuringRounds();
@@ -648,30 +666,108 @@
         const item = fertilizerItems.find(i=>String(i.id)===String(r.fertilizerItemId));
         return (item&&item.packageUnit)?item.packageUnit:'bags';
     }
-    function getTotalPalms() { return estateBlocks.reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0); }
-    function getPalmsForBlocks(blocks) {
-        if (!blocks||!blocks.length) return getTotalPalms();
-        return estateBlocks.filter(b=>blocks.includes(blockLabel(b))).reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0);
+    /* ═══ ESTATE INFO (which set of blocks a round uses) ═══ */
+    // Estate Info keeps the latest table and the earlier ones (History). A round
+    // remembers which one it was planned on; its blocks and palms come from there.
+    function buildEstateSets(projects, blocks) {
+        estateSets = projects.slice()
+            .sort((a,b)=>(a.status==='current'?0:1)-(b.status==='current'?0:1))   // latest first, then newest history
+            .map(p=>({id:p.id,title:p.title,map_date:p.map_date,status:p.status,blocks:blocks.filter(b=>b.project_id===p.id)}));
+        const loose = blocks.filter(b=>b.project_id==null);   // estate info from before History existed
+        if (loose.length) estateSets.push({id:0,title:'',map_date:null,status:estateSets.length?'archived':'current',blocks:loose});
+        estateBlocks = estateSets.length ? estateSets[0].blocks : [];
+    }
+    function setById(id) { return id==null||id==='' ? null : estateSets.find(s=>String(s.id)===String(id)) || null; }
+    function setOfRound(r) { return (r && setById(r.estateProjectId)) || estateSets[0] || null; }
+    function palmsOf(list) { return list.reduce((s,b)=>s+(parseInt(b.palm_count,10)||0),0); }
+    function mapMonth(d) {
+        const m = /^(\d{4})-(\d{2})/.exec(d||''); if (!m) return '';
+        return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+m[1];
+    }
+    function setName(s) {
+        return (s===estateSets[0]&&s.status==='current'?'Latest':'History')+' · Map date '+(mapMonth(s.map_date)||'—');
+    }
+    // The dropdown offers the latest estate info and the two before it (plus
+    // the one an edited round already uses, however old).
+    function fillSetSelect(kind, chosenId) {
+        const sel=document.getElementById(kind+'EstateInfo'); if(!sel)return;
+        const chosen=setById(chosenId)||estateSets[0]||null;
+        const offer=estateSets.slice(0,3);
+        if(chosen&&!offer.includes(chosen))offer.push(chosen);
+        sel.innerHTML=offer.length
+            ? offer.map(s=>`<option value="${s.id}">${esc(setName(s))} — ${s.blocks.length} blocks, ${palmsOf(s.blocks).toLocaleString()} palms</option>`).join('')
+            : '<option value="">No estate info yet</option>';
+        if(chosen)sel.value=String(chosen.id);
+    }
+    function selectedSet(kind) {
+        const sel=document.getElementById(kind+'EstateInfo');
+        return (sel&&setById(sel.value))||estateSets[0]||null;
+    }
+    // Every division / phase / block of the chosen estate info with its palms; tick the ones involved.
+    function drawBlockPicker(kind, checked) {
+        const grid=document.getElementById(kind+'BlocksGrid'); if(!grid)return;
+        const set=selectedSet(kind), list=set?set.blocks:[];
+        if(!list.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks in this estate info. Add blocks in Estate Info first.</p>';return;}
+        const on=new Set(checked||[]);
+        grid.innerHTML='<table><thead><tr><th style="width:28px;"></th><th>Division</th><th>Phase</th><th>Block</th><th class="num">Palms</th></tr></thead><tbody>'+
+            list.map(b=>{const lbl=blockLabel(b);return`<tr class="pick"><td><input type="checkbox" class="${kind}-block-cb" value="${esc(lbl)}" ${on.has(lbl)?'checked':''}></td><td>${esc(b.division||'—')}</td><td>${esc(b.phase||'—')}</td><td>${esc(b.block)}</td><td class="num">${(parseInt(b.palm_count,10)||0).toLocaleString()}</td></tr>`;}).join('')+
+            `</tbody><tfoot><tr><td></td><td colspan="3" style="font-weight:700;">Ticked: <span id="${kind}PickCount">0</span> of ${list.length} blocks</td><td class="num" style="font-weight:700;" id="${kind}PickPalms">0</td></tr></tfoot></table>`;
+        grid.onclick=function(ev){
+            const tr=ev.target.closest('tr.pick'); if(!tr)return;
+            if(ev.target.tagName!=='INPUT'){const cb=tr.querySelector('input');cb.checked=!cb.checked;}
+            pickTotals(kind);
+        };
+        pickTotals(kind);
+    }
+    function pickTotals(kind) {
+        const set=selectedSet(kind); if(!set)return;
+        const on=new Set([...document.querySelectorAll('.'+kind+'-block-cb:checked')].map(cb=>cb.value));
+        const c=document.getElementById(kind+'PickCount'), p=document.getElementById(kind+'PickPalms');
+        if(c)c.textContent=on.size;
+        if(p)p.textContent=palmsOf(set.blocks.filter(b=>on.has(blockLabel(b)))).toLocaleString();
+    }
+    // Another estate info chosen: show its blocks, keep the ticks of blocks it also has
+    window.estateInfoChanged=function(kind){
+        drawBlockPicker(kind,[...document.querySelectorAll('.'+kind+'-block-cb:checked')].map(cb=>cb.value));
+    };
+    function pickedSetId(kind) { const s=selectedSet(kind); return s&&s.id?s.id:null; }
+    // Save a round; when the database has no "estateProjectId" column yet, save without it
+    async function writeRound(table,row,id) {
+        const send=(body)=>id?sb.from(table).update(body).eq('id',id):sb.from(table).insert([body]);
+        const body=Object.assign({},row); if(!projectCol)delete body.estateProjectId;
+        let res=await send(body);
+        if(res.error&&projectCol&&/estateProjectId/.test(res.error.message||'')){
+            projectCol=false; delete body.estateProjectId; res=await send(body);
+            if(!res.error)alert('Saved. The choice of Estate Info could not be remembered yet: run docs/estate-info-links.sql in Supabase (SQL Editor) once. Until then every round uses the latest Estate Info.');
+        }
+        return res.error;
+    }
+    function setNote(r) {
+        const s=setOfRound(r); if(!s||estateSets.length<2)return'';
+        return `<div style="font-size:11px;color:#94A3B8;margin-top:3px;">Estate info: ${esc(setName(s))}</div>`;
+    }
+
+    function getTotalPalms(r) { const s=setOfRound(r); return s?palmsOf(s.blocks):0; }
+    function getPalmsForBlocks(blocks,r) {
+        if (!blocks||!blocks.length) return getTotalPalms(r);
+        const s=setOfRound(r);
+        return s?palmsOf(s.blocks.filter(b=>blocks.includes(blockLabel(b)))):0;
     }
     function calcRoundBudget(r) {
         const kg=parseFloat(r.kgPerPalm)||0, kpu=getKgPerUnit(r);
-        const palms=r.blocks&&r.blocks.length?getPalmsForBlocks(r.blocks):getTotalPalms();
+        const palms=getPalmsForBlocks(r.blocks,r);
         return kpu>0?(palms*kg)/kpu:0;
     }
 
-    window.renderMrBlocksGrid = function(checked) {
-        const grid=document.getElementById('mrBlocksGrid'); if(!grid)return;
-        if(!estateBlocks.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks registered.</p>';return;}
-        grid.innerHTML=estateBlocks.map(b=>{const lbl=blockLabel(b);return`<label class="block-label"><input type="checkbox" class="mr-block-cb" value="${lbl}" ${checked&&checked.includes(lbl)?'checked':''}><span>${lbl}</span><span style="color:#94A3B8;font-size:11px;">(${b.palm_count||0})</span></label>`;}).join('');
-    };
-    window.mrSelectAllBlocks=function(c){document.querySelectorAll('.mr-block-cb').forEach(cb=>cb.checked=c);};
+    window.renderMrBlocksGrid = function(checked) { drawBlockPicker('mr',checked); };
+    window.mrSelectAllBlocks=function(c){document.querySelectorAll('.mr-block-cb').forEach(cb=>cb.checked=c);pickTotals('mr');};
 
     function renderManuringRounds() {
         const body=document.getElementById('manuringRoundsBody'); if(!body)return;
         if(!manuringRounds.length){body.innerHTML='<tr><td colspan="8" style="text-align:center;color:#94A3B8;padding:32px 0;">No manuring rounds defined yet.</td></tr>';return;}
         body.innerHTML=manuringRounds.map(r=>{
             const budget=calcRoundBudget(r), pkgUnit=getRoundPkgUnit(r);
-            const palmsUsed=r.blocks&&r.blocks.length?getPalmsForBlocks(r.blocks):getTotalPalms();
+            const palmsUsed=getPalmsForBlocks(r.blocks,r);
             const isActive=r.active!==false;
             const blocksHtml=r.blocks&&r.blocks.length?r.blocks.map(b=>`<span class="badge badge-green">${b}</span> `).join(''):'<span style="color:#94A3B8;font-size:11.5px;font-style:italic;">All blocks</span>';
             return`<tr style="${isActive?'':'opacity:.55;'}">
@@ -679,7 +775,7 @@
                 <td>${esc(r.fertilizerName||'—')}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
                 <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleRoundActive('${r.id}',this.checked)"></td>
-                <td style="font-size:12px;">${blocksHtml}</td>
+                <td style="font-size:12px;">${blocksHtml}${setNote(r)}</td>
                 <td style="text-align:right;font-weight:600;">${Math.round(budget)} ${pkgUnit}<div style="font-size:11px;color:#94A3B8;font-weight:400;">${r.kgPerPalm||0} kg/palm × ${palmsUsed.toLocaleString()} palms</div></td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
                 <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
@@ -690,6 +786,7 @@
     window.showAddManuringPanel=function(isEdit){
         document.getElementById('mrListPanel').style.display='none';
         document.getElementById('mrFormPanel').style.display='block';
+        if(!isEdit)fillSetSelect('mr',null);
         renderMrBlocksGrid(isEdit?null:[]);
         if(!isEdit){document.getElementById('mrFormTitle').textContent='Add Manuring Round';document.getElementById('mrSubmitBtn').textContent='Save Round';}
     };
@@ -709,6 +806,7 @@
         document.getElementById('mrTargetPeriod').value=r.targetPeriod||'';
         document.getElementById('mrFormTitle').textContent='Edit Manuring Round';
         document.getElementById('mrSubmitBtn').textContent='Update Round';
+        fillSetSelect('mr',r.estateProjectId);
         showAddManuringPanel(true);
         renderMrBlocksGrid(r.blocks||[]);
     };
@@ -727,10 +825,9 @@
         btn.disabled=true;btn.textContent='⏳ Saving…';
         const row={name,notes,blocks,targetPeriod,kgPerPalm:parseFloat(kgPerPalm)||0,
             fertilizerItemId:fert.id,fertilizerName:fert.name,unit:fert.unit||'',
-            kgPerUnit:parseFloat(fert.qtyPerUnit)||0,active:true,estate:activeEstate};
-        let err;
-        if(editingRoundId){const res=await sb.from('port_manuring_rounds').update(row).eq('id',editingRoundId);err=res.error;}
-        else{row.id=Date.now();const res=await sb.from('port_manuring_rounds').insert([row]);err=res.error;}
+            kgPerUnit:parseFloat(fert.qtyPerUnit)||0,active:true,estate:activeEstate,estateProjectId:pickedSetId('mr')};
+        if(!editingRoundId)row.id=Date.now();
+        const err=await writeRound('port_manuring_rounds',row,editingRoundId);
         btn.disabled=false;
         if(err){alert('Save failed: '+err.message);btn.textContent=editingRoundId?'Update Round':'Save Round';return;}
         await loadEstateData();cancelEditRound();
@@ -751,12 +848,8 @@
     };
 
     /* ═══ MAINTENANCE ═══ */
-    window.renderFmBlocksGrid=function(checked){
-        const grid=document.getElementById('fmBlocksGrid');if(!grid)return;
-        if(!estateBlocks.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks registered.</p>';return;}
-        grid.innerHTML=estateBlocks.map(b=>{const lbl=blockLabel(b);return`<label class="block-label"><input type="checkbox" class="fm-block-cb" value="${lbl}" ${checked&&checked.includes(lbl)?'checked':''}><span>${lbl}</span><span style="color:#94A3B8;font-size:11px;">(${b.palm_count||0})</span></label>`;}).join('');
-    };
-    window.fmSelectAllBlocks=function(c){document.querySelectorAll('.fm-block-cb').forEach(cb=>cb.checked=c);};
+    window.renderFmBlocksGrid=function(checked){ drawBlockPicker('fm',checked); };
+    window.fmSelectAllBlocks=function(c){document.querySelectorAll('.fm-block-cb').forEach(cb=>cb.checked=c);pickTotals('fm');};
 
     function renderFieldMaintRounds() {
         const body=document.getElementById('fmRoundsBody');if(!body)return;
@@ -769,7 +862,7 @@
                 <td>${r.maintType?`<span class="badge badge-amber">${esc(r.maintType)}</span>`:'<span style="color:#94A3B8;">—</span>'}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
                 <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleFmRoundActive('${r.id}',this.checked)"></td>
-                <td style="font-size:12px;">${blocksHtml}</td>
+                <td style="font-size:12px;">${blocksHtml}${setNote(r)}</td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
                 <td style="color:#94A3B8;font-size:12px;">${r.createdAt||r.created_at||'—'}</td>
                 <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditFmRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteFmRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
@@ -780,6 +873,7 @@
     window.showAddMaintPanel=function(isEdit){
         document.getElementById('fmListPanel').style.display='none';
         document.getElementById('fmFormPanel').style.display='block';
+        if(!isEdit)fillSetSelect('fm',null);
         renderFmBlocksGrid(isEdit?null:[]);
         if(!isEdit){document.getElementById('fmFormTitle').textContent='Add Maintenance Round';document.getElementById('fmSubmitBtn').textContent='Save Round';}
     };
@@ -798,6 +892,7 @@
         document.getElementById('fmTargetPeriod').value=r.targetPeriod||'';
         document.getElementById('fmFormTitle').textContent='Edit Maintenance Round';
         document.getElementById('fmSubmitBtn').textContent='Update Round';
+        fillSetSelect('fm',r.estateProjectId);
         showAddMaintPanel(true);
         renderFmBlocksGrid(r.blocks||[]);
     };
@@ -811,10 +906,9 @@
         const btn=document.getElementById('fmSubmitBtn');
         btn.disabled=true;btn.textContent='⏳ Saving…';
         const today=new Date().toISOString().slice(0,10);
-        const row={name,maintType,notes,blocks,targetPeriod,active:true,estate:activeEstate};
-        let err;
-        if(editingFmRoundId){const res=await sb.from('port_fieldmaint_rounds').update(row).eq('id',editingFmRoundId);err=res.error;}
-        else{row.id=Date.now();row.createdAt=today;const res=await sb.from('port_fieldmaint_rounds').insert([row]);err=res.error;}
+        const row={name,maintType,notes,blocks,targetPeriod,active:true,estate:activeEstate,estateProjectId:pickedSetId('fm')};
+        if(!editingFmRoundId){row.id=Date.now();row.createdAt=today;}
+        const err=await writeRound('port_fieldmaint_rounds',row,editingFmRoundId);
         btn.disabled=false;
         if(err){alert('Save failed: '+err.message);btn.textContent=editingFmRoundId?'Update Round':'Save Round';return;}
         await loadEstateData();cancelEditMaintRound();

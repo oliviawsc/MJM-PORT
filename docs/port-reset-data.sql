@@ -37,7 +37,7 @@ declare
     'port_rainfall_txns', 'port_dashboard_comments', 'port_mgmt_monthly',
     'port_estate_blocks', 'port_estate_projects', 'port_estate_meta',
     'port_estate_records', 'port_estate_tables',
-    'port_ffb_production', 'port_ffb_block_yield', 'port_ffb_penalty',
+    'port_ffb_production', 'port_ffb_block_yield', 'port_ffb_penalty', 'port_ffb_year_area',
     'port_carlos_cases', 'ffb_weighbridge_variance',
     'stone_weighbridge_entries', 'stone_weighbridge_po',
     -- old estate / location names and their links
