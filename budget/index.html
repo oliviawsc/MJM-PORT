@@ -40,7 +40,8 @@
         .top-co-menu button:not(.on)::before { content:''; display:inline-block; width:16px; }
 
         /* ── layout ── */
-        .content { max-width: 1200px; margin: 0 auto; padding: 84px 16px 48px; display: grid; grid-template-columns: 1fr 260px; gap: 24px; align-items: start; }
+        .content { max-width: 1200px; margin: 0 auto; padding: 0 16px 48px; display: grid; grid-template-columns: 1fr 260px; gap: 24px; align-items: start; }
+        .page-title-bar { padding-top: 84px; }
         @media (max-width: 860px) { .content { grid-template-columns: 1fr; } }
 
         /* ── drop zone card (left column) ── */
@@ -185,6 +186,11 @@
             </button>
         </div>
     </div>
+</div>
+
+<div class="page-title-bar" style="max-width:1200px;margin:0 auto;padding-left:16px;padding-right:16px;padding-bottom:0;">
+    <h2 style="font-size:1.75rem;font-weight:800;color:#0F172A;margin:0 0 4px;">📋 Budgeted Program</h2>
+    <p style="font-size:0.875rem;color:#166534;margin:0 0 20px;">Manage manuring and field maintenance budgets for each estate.</p>
 </div>
 
 <div class="content" id="mainContent">
