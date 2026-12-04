@@ -548,7 +548,11 @@
         const btn  = document.getElementById('topEstateBtn');
         const menu = document.getElementById('topEstateMenu');
         if (!pick) return;
-        if (!estates.length) { pick.style.display = 'none'; return; }
+        // Only show when the company has explicitly listed estates (same rule as other modules)
+        const show = !!(company && session && session.company_estates &&
+                        Array.isArray(session.company_estates[company.id]) &&
+                        session.company_estates[company.id].length > 0);
+        if (!show || !estates.length) { pick.style.display = 'none'; return; }
         pick.style.display = '';
         if (btn) btn.textContent = activeEstate || estates[0] || '— Estate —';
         if (menu) {
