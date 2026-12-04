@@ -7752,6 +7752,9 @@ document.addEventListener('DOMContentLoaded', () => {
    the home section (home cards don't need an estate).
    ----------------------------------------------------------------- */
 function showEstateBlankState() {
+    // On module pages (dashboard.html, records.html, etc.) #home doesn't exist
+    // — blank-state hiding is irrelevant there, so bail out immediately.
+    if (!document.getElementById('home')) return;
     const homeActive = document.getElementById('home');
     if (homeActive && homeActive.classList.contains('active')) return;
     const el = document.getElementById('estateBlankState');
