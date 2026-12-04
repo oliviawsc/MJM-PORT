@@ -943,7 +943,7 @@ function cancelEditLocation() {
     document.getElementById('locSubmitBtn').textContent = 'Save Location';
     document.getElementById('locCancelBtn').classList.add('hidden');
 }
-document.getElementById('locCancelBtn').addEventListener('click', cancelEditLocation);
+document.getElementById('locCancelBtn')?.addEventListener('click', cancelEditLocation);
 
 function saveLocation() {
     const formLoc = {
@@ -1109,7 +1109,7 @@ function addTxnRow() {
     container.appendChild(tr);
     updateTxnRowTotal();
 }
-document.getElementById('txnAddRowBtn').addEventListener('click', addTxnRow);
+document.getElementById('txnAddRowBtn')?.addEventListener('click', addTxnRow);
 
 function refreshTxnRowLocations() {
     const opts = buildLocationOptionsHtml();
@@ -1357,9 +1357,9 @@ function updateManuringVisibility() {
         if (totalEl) totalEl.style.display = 'none';
     }
 }
-document.getElementById('txnItem').addEventListener('change', updateManuringVisibility);
-document.getElementById('txnItem').addEventListener('change', updateTxnItemBalance);
-document.getElementById('txnType').addEventListener('change', updateManuringVisibility);
+document.getElementById('txnItem')?.addEventListener('change', updateManuringVisibility);
+document.getElementById('txnItem')?.addEventListener('change', updateTxnItemBalance);
+document.getElementById('txnType')?.addEventListener('change', updateManuringVisibility);
 
 /* -----------------------------------------------------------------
    MANURING PROGRAM - create rounds + render history
@@ -1879,8 +1879,11 @@ function populateItemDropdowns() {
  * all items are shown.
  */
 function filterTxnItemsByCategory() {
-    const selectedCat = document.getElementById('txnCategory').value;
+    const txnCatEl = document.getElementById('txnCategory');
+    if (!txnCatEl) return;
+    const selectedCat = txnCatEl.value;
     const txnSel      = document.getElementById('txnItem');
+    if (!txnSel) return;
     const prevVal     = txnSel.value; // preserve current selection
 
     // Filter items — show all if no category chosen; always exclude Tools
@@ -2168,8 +2171,11 @@ async function deleteSummaryTransaction(id) {
  * all items are shown. Resets the item selection on category change.
  */
 function filterSummaryItemsByCategory() {
-    const selectedCat = document.getElementById('filterCategory').value;
+    const catEl = document.getElementById('filterCategory');
+    if (!catEl) return;
+    const selectedCat = catEl.value;
     const filterSel   = document.getElementById('filterItem');
+    if (!filterSel) return;
     const prevVal     = filterSel.value;
 
     const nonTools = items.filter(i => i.category !== 'Tools');
@@ -2186,7 +2192,7 @@ function filterSummaryItemsByCategory() {
 }
 
 // Export currently filtered rows to Excel via SheetJS
-document.getElementById('exportExcelBtn').addEventListener('click', () => {
+document.getElementById('exportExcelBtn')?.addEventListener('click', () => {
     if (currentFilteredTxns.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
         return;
@@ -2222,8 +2228,11 @@ let currentFilteredLedgerPivot = { itemList: [], months: [] }; // tracks what's 
  *   routine refresh, where the current selection should be preserved.
  */
 function refreshLedgerItemDropdown(resetSelection) {
-    const selectedCat = document.getElementById('filterLedgerCategory').value;
+    const ledgCatEl = document.getElementById('filterLedgerCategory');
+    if (!ledgCatEl) return;
+    const selectedCat = ledgCatEl.value;
     const filterSel    = document.getElementById('filterLedgerItem');
+    if (!filterSel) return;
     const prevVal       = filterSel.value;
 
     const nonTools = items.filter(i => i.category !== 'Tools');
@@ -2475,7 +2484,7 @@ function renderLedger() {
 
 // Export the currently filtered ledger pivot to Excel via SheetJS, mirroring
 // the on-screen Item / Detail / Month layout.
-document.getElementById('exportLedgerBtn').addEventListener('click', () => {
+document.getElementById('exportLedgerBtn')?.addEventListener('click', () => {
     const { itemList, months } = currentFilteredLedgerPivot;
     if (itemList.length === 0 || months.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
@@ -4355,10 +4364,10 @@ function updateRowConversion(qtyInput) {
 /* -----------------------------------------------------------------
    ITEM / TYPE CHANGE → update qty unit label and reset breakdown rows
    ----------------------------------------------------------------- */
-document.getElementById('txnItem').addEventListener('change', updateTxnQtyLabel);
-document.getElementById('txnType').addEventListener('change', updateTxnQtyLabel);
+document.getElementById('txnItem')?.addEventListener('change', updateTxnQtyLabel);
+document.getElementById('txnType')?.addEventListener('change', updateTxnQtyLabel);
 // When item changes, clear existing breakdown rows so new rows pick up the correct default unit
-document.getElementById('txnItem').addEventListener('change', () => {
+document.getElementById('txnItem')?.addEventListener('change', () => {
     document.getElementById('txnRowsBody').innerHTML = '';
     // Re-seed one row immediately so the block dropdown reappears for Out Store
     const _typeSel = document.getElementById('txnType');
@@ -4500,7 +4509,7 @@ function clearEditTxnPicture() {
 }
 
 // Re-evaluate manuring wrap when type changes inside the edit modal
-document.getElementById('editTxnType').addEventListener('change', () => toggleEditManuringWrap(null));
+document.getElementById('editTxnType')?.addEventListener('change', () => toggleEditManuringWrap(null));
 
 function saveEditTransaction() {
     const id  = parseInt(document.getElementById('editTxnId').value, 10);
@@ -4577,7 +4586,7 @@ function saveEditTransaction() {
 }
 
 // Close modal when clicking the backdrop
-document.getElementById('editTxnModal').addEventListener('click', e => {
+document.getElementById('editTxnModal')?.addEventListener('click', e => {
     if (e.target === document.getElementById('editTxnModal')) closeEditTxnModal();
 });
 
@@ -4585,7 +4594,7 @@ document.getElementById('editTxnModal').addEventListener('click', e => {
    LOCATION AREA - import from file (CSV / Excel)
    Expected columns: Block Name | Area (Ha) | No. of Palm
    ----------------------------------------------------------------- */
-document.getElementById('locImportInput').addEventListener('change', e => {
+document.getElementById('locImportInput')?.addEventListener('change', e => {
     const file = e.target.files[0];
     if (!file) return;
 
@@ -4644,7 +4653,7 @@ document.getElementById('locImportInput').addEventListener('change', e => {
 });
 
 // Download a blank CSV template for location import
-document.getElementById('locDownloadTemplateBtn').addEventListener('click', () => {
+document.getElementById('locDownloadTemplateBtn')?.addEventListener('click', () => {
     const ws = XLSX.utils.aoa_to_sheet([
         ['Block Name', 'Area (Ha)', 'No. of Palm'],
         ['Block A1', 25.5, 3500],
