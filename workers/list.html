@@ -17,8 +17,8 @@
     <div class="bg"></div>
     <header class="top"><div class="in">
         <div class="left">
-            <span class="back-slot"><a class="back" id="back" href="index.html" title="Back to Worker Manage">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back to Worker Manage</span></a></span>
+            <span class="back-slot"><a class="back" id="back" href="../" title="Back to Plantation Operation">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back to Plantation Operation</span></a></span>
             <div class="co-pick" id="coPick" style="display:none;"><button type="button" class="co-btn" id="coBtn" aria-haspopup="listbox" title="Company"></button><div class="co-menu" id="coMenu" role="listbox"></div></div>
             <div class="co-pick" id="esPick" style="display:none;"><button type="button" class="co-btn es-btn" id="esBtn" aria-haspopup="listbox" title="Location"></button><div class="co-menu" id="esMenu" role="listbox"></div></div>
         </div>
@@ -57,7 +57,7 @@
     const KEY = 'sb_publishable_tKap42sXnzGzmVUoLAw4xQ__bkXq8l_';
     const toast = (m) => { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 3200); };
     const ERR = {
-        err_forbidden: 'You do not have access to Worker Manage in this company. Ask your Admin to set it in User Access.',
+        err_forbidden: 'You do not have access to the Worker List in this company. Ask your Admin to set it in User Access.',
         err_invalid: 'Something in the form is not valid.',
         err_network: 'Could not connect. Please try again.',
     };
@@ -173,7 +173,7 @@
     }
 
     async function load() {
-        W.drawTop('index.html', { allLocations: true });
+        W.drawTop('../', { allLocations: true });
         $('bar').style.display = 'none'; $('wrap').style.display = 'none';
         if (!W.session) return note('You are not signed in. Please open Plantation Operation from <a href="https://mjm.opispro.com/">MJM Intranet</a>.');
         if (!W.company) return note('Choose a company in the top bar.');
