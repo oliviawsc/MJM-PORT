@@ -4054,6 +4054,16 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         thresholds.push(threshDisp);
     });
 
+    // If every item has zero balance, show the empty-state message rather than
+    // rendering an invisible all-zero bar chart.
+    if (values.every(v => v === 0)) {
+        const d = I18N[currentLang] || I18N['en'];
+        emptyMsg.textContent = d.chart_no_stock || 'No stock on hand.';
+        emptyMsg.classList.remove('hidden');
+        wrap.style.display = 'none';
+        return;
+    }
+
     // Fixed height; width fills the card naturally
     canvas.style.height = '300px';
 
