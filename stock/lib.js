@@ -4607,13 +4607,17 @@ function toggleEditManuringWrap(t) {
     if (category === 'Fertilizer' && (txnType === 'Out' || txnType === 'In')) {
         wrap.classList.remove('hidden');
         const linkedId = t && t.manuringRoundId ? String(t.manuringRoundId) : null;
+        // Match the transaction's item (ids may be text or numbers), also when In/Out is switched
+        const editTxn = t || transactions.find(x => String(x.id) === String(document.getElementById('editTxnId').value));
+        const keepId  = t ? linkedId : (sel.value ? String(sel.value) : null); // In/Out switch keeps the current pick
+        const itemKey = editTxn ? String(editTxn.itemId) : '';
         const matchingRounds = manuringRounds.filter(r =>
-            r.fertilizerItemId === (t ? t.itemId : parseInt(document.getElementById('editTxnId').value, 10)) &&
-            (r.active !== false || String(r.id) === linkedId) // always keep already-linked round visible
+            String(r.fertilizerItemId) === itemKey &&
+            (r.active !== false || String(r.id) === keepId) // always keep already-linked round visible
         );
         sel.innerHTML = '<option value="">-- Select a Manuring Round --</option>' +
             matchingRounds.map(r => `<option value="${r.id}">${r.name}${r.active === false ? ' (inactive)' : ''}</option>`).join('');
-        if (linkedId) sel.value = linkedId;
+        if (keepId && [...sel.options].some(o => o.value === keepId)) sel.value = keepId;
     } else {
         wrap.classList.add('hidden');
         sel.value = '';
@@ -4648,9 +4652,9 @@ function saveEditTransaction() {
     let manuringRoundId   = null;
     let manuringRoundName = null;
     if (category === 'Fertilizer') {
-        const roundId = parseInt(document.getElementById('editTxnManuringRound').value, 10);
+        const roundId = document.getElementById('editTxnManuringRound').value; // ids may be text or numbers
         if (roundId) {
-            const round = manuringRounds.find(r => r.id === roundId);
+            const round = manuringRounds.find(r => String(r.id) === String(roundId));
             if (round) { manuringRoundId = round.id; manuringRoundName = round.name; }
         }
     }
