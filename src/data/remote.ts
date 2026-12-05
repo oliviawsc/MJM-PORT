@@ -23,7 +23,7 @@ async function safe(p: PromiseLike<{ error: { message: string } | null }>): Prom
 }
 
 export const supabaseRemote: RemoteApi = {
-  upsert: (table, rows) => safe(supabase.from(table).upsert(rows, { onConflict: 'id' })),
+  upsert: (table, rows) => safe(supabase.from(table).upsert(rows, { onConflict: 'id', defaultToNull: false })),
   update: (table, id, patch) => safe(supabase.from(table).update(patch).eq('id', id)),
   remove: (table, ids) => safe(
     ids.length === 1 ? supabase.from(table).delete().eq('id', ids[0]) : supabase.from(table).delete().in('id', ids),
