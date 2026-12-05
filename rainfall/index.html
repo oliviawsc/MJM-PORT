@@ -553,11 +553,11 @@ function saveRfTxn() {
     if (dupCheck) { alert('A rainfall record for ' + date.split('-').reverse().join('-') + ' already exists. Please edit the existing record instead.'); return; }
     var picture = getRfPicture();
 
+    var id = editId ? parseInt(editId, 10) : Date.now();
     function doSave(pic) {
         var _coId = company ? company.id : null;
         var btn = document.getElementById('rfSaveBtn');
         if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-        var id = editId ? parseInt(editId, 10) : Date.now();
         var record = { id: id, estate: activeEstate, company_id: _coId, date: date, mm: mm, picture: pic !== undefined ? pic : null };
         api('port_rainfall_txns?on_conflict=id', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }), body: JSON.stringify([record]) })
             .then(function() {
@@ -575,16 +575,37 @@ function saveRfTxn() {
             });
     }
 
+    // The photo is uploaded to Supabase Storage (bucket port-photos) and the record keeps
+    // its link. A photo already saved (a link) is kept; a removed one is cleared.
+    var shown = (document.getElementById('rfPicturePreview') || {}).getAttribute ? (document.getElementById('rfPicturePreview').getAttribute('src') || '') : '';
     if (picture) {
-        _compressImageDataUrl(picture, 800, 0.6, function(compressed) { doSave(compressed); });
+        var btn0 = document.getElementById('rfSaveBtn');
+        if (btn0) { btn0.disabled = true; btn0.textContent = 'Uploading photo…'; }
+        _compressImageDataUrl(picture, 800, 0.6, function(compressed) {
+            uploadRfPhoto(compressed, id).then(doSave).catch(function(e) {
+                if (btn0) { btn0.disabled = false; btn0.textContent = 'Save'; }
+                alert('The photo could not be uploaded (' + (e.message || e) + '). Please try again.');
+            });
+        });
     } else {
-        var existingPic = null;
-        if (editId) {
-            var existing = (_rfTxns.rows || []).find(function(r) { return String(r.id) === String(editId); });
-            existingPic = existing ? existing.picture : null;
-        }
-        doSave(existingPic);
+        doSave(/^https?:/.test(shown) ? shown : null);
     }
+}
+
+/* Upload one (already shrunk) photo to Supabase Storage; returns its public link */
+async function uploadRfPhoto(dataUrl, id) {
+    var token = window.PortAuth ? await window.PortAuth.accessToken() : null;
+    if (!token) throw new Error('not signed in');
+    var blob = await (await fetch(dataUrl)).blob();
+    var rnd = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+    var path = 'port_rainfall_txns/' + String(activeEstate || 'estate').replace(/[^A-Za-z0-9_-]+/g, '_') + '/' + id + '-' + rnd + '.jpg';
+    var res = await fetch(SUPABASE_URL + '/storage/v1/object/port-photos/' + path, {
+        method: 'POST',
+        headers: { apikey: KEY, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg', 'x-upsert': 'false' },
+        body: blob
+    });
+    if (!res.ok) { var m = 'HTTP ' + res.status; try { var j = await res.json(); m = j.message || j.error || m; } catch (e) {} throw new Error(m); }
+    return SUPABASE_URL + '/storage/v1/object/public/port-photos/' + path;
 }
 
 /* ── Delete ── */
