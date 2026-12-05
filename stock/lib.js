@@ -4312,9 +4312,10 @@ function refreshAll() {
     if (typeof renderRainfallTxns === 'function')    _s(renderRainfallTxns,    'renderRainfallTxns');
     if (typeof renderRainfallReport === 'function')  _s(renderRainfallReport,  'renderRainfallReport');
     if (typeof renderRainfallSummary === 'function') _s(renderRainfallSummary, 'renderRainfallSummary');
-    if (typeof renderToolsTxns === 'function')       _s(renderToolsTxns,       'renderToolsTxns');
-    if (typeof renderToolsStockSummary === 'function') _s(renderToolsStockSummary, 'renderToolsStockSummary');
-    if (typeof renderToolsRecord === 'function')     _s(renderToolsRecord,     'renderToolsRecord');
+    if (typeof renderToolsTxns === 'function')             _s(renderToolsTxns,             'renderToolsTxns');
+    if (typeof renderToolsStockSummary === 'function')     _s(renderToolsStockSummary,     'renderToolsStockSummary');
+    if (typeof renderToolsRecord === 'function')           _s(renderToolsRecord,           'renderToolsRecord');
+    if (typeof renderSeedlingPlantingChart === 'function') _s(renderSeedlingPlantingChart, 'renderSeedlingPlantingChart');
 }
 
 /* -----------------------------------------------------------------
