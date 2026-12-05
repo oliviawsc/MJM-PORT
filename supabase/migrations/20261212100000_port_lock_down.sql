@@ -28,6 +28,16 @@
 
 begin;
 
+do $$ begin
+  if to_regclass('public.port_users') is null then
+    raise exception 'WRONG PROJECT: port_users is not in this database. Open the Supabase project pxzvayptwpvuvlenmdwp and run it there.';
+  end if;
+end $$;
+
+-- anything that could not be changed is listed here and shown at the end
+create temp table if not exists _port_lock_log (item text, problem text);
+truncate _port_lock_log;
+
 -- ── Who is calling ──────────────────────────────────────────────────────
 create or replace function public.port_caller_email()
 returns text language sql stable as $$
@@ -75,10 +85,14 @@ begin
      where n.nspname = 'public' and p.prokind in ('f', 'p')
        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
   loop
-    had_auth := has_function_privilege('authenticated', f.oid, 'execute');
-    execute format('revoke execute on routine %s from public, anon', f.sig);
-    if had_auth then execute format('grant execute on routine %s to authenticated', f.sig); end if;
-    execute format('grant execute on routine %s to service_role', f.sig);
+    begin
+      had_auth := has_function_privilege('authenticated', f.oid, 'execute');
+      execute format('revoke execute on routine %s from public, anon', f.sig);
+      if had_auth then execute format('grant execute on routine %s to authenticated', f.sig); end if;
+      execute format('grant execute on routine %s to service_role', f.sig);
+    exception when others then
+      insert into _port_lock_log values ('function ' || f.sig, sqlerrm);
+    end;
   end loop;
 end $$;
 
@@ -119,38 +133,45 @@ begin
        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
      order by c.relname
   loop
-    was_open := false;
-    for p in
-      select policyname from pg_policies
-       where schemaname = 'public' and tablename = t.relname and permissive = 'PERMISSIVE'
-         and policyname <> 'port_signed_in'
-         and coalesce(qual, 'true') = 'true' and coalesce(with_check, 'true') = 'true'
-    loop
-      execute format('drop policy %I on public.%I', p.policyname, t.relname);
-      was_open := true;
-    end loop;
-    -- no row security at all, yet readable or writable by signed-in people
-    if not t.relrowsecurity and (
-         has_table_privilege('authenticated', t.oid, 'select') or has_table_privilege('authenticated', t.oid, 'insert')
-      or has_table_privilege('authenticated', t.oid, 'update') or has_table_privilege('authenticated', t.oid, 'delete')) then
-      was_open := true;
-    end if;
-    if was_open then
-      execute format('alter table public.%I enable row level security', t.relname);
-      execute format('drop policy if exists port_signed_in on public.%I', t.relname);
-      execute format('create policy port_signed_in on public.%I for all to authenticated '
-                     'using (public.port_is_user()) with check (public.port_is_user())', t.relname);
-      raise notice 'locked to signed-in PORT users: %', t.relname;
-    end if;
+    begin
+      was_open := false;
+      for p in
+        select policyname from pg_policies
+         where schemaname = 'public' and tablename = t.relname and permissive = 'PERMISSIVE'
+           and policyname <> 'port_signed_in'
+           and coalesce(qual, 'true') = 'true' and coalesce(with_check, 'true') = 'true'
+      loop
+        execute format('drop policy %I on public.%I', p.policyname, t.relname);
+        was_open := true;
+      end loop;
+      -- no row security at all, yet readable or writable by signed-in people
+      if not t.relrowsecurity and (
+           has_table_privilege('authenticated', t.oid, 'select') or has_table_privilege('authenticated', t.oid, 'insert')
+        or has_table_privilege('authenticated', t.oid, 'update') or has_table_privilege('authenticated', t.oid, 'delete')) then
+        was_open := true;
+      end if;
+      if was_open then
+        execute format('alter table public.%I enable row level security', t.relname);
+        execute format('drop policy if exists port_signed_in on public.%I', t.relname);
+        execute format('create policy port_signed_in on public.%I for all to authenticated '
+                       'using (public.port_is_user()) with check (public.port_is_user())', t.relname);
+        raise notice 'locked to signed-in PORT users: %', t.relname;
+      end if;
+    exception when others then
+      insert into _port_lock_log values ('table ' || t.relname, sqlerrm);
+    end;
   end loop;
 end $$;
 
 commit;
 
--- ── Check afterwards (run separately; read the result) ──────────────────
--- 1) Nothing may be left for anon:
---      select table_name, privilege_type from information_schema.role_table_grants
---       where table_schema = 'public' and grantee = 'anon';
--- 2) The rules now in place:
---      select tablename, policyname, roles, cmd, qual from pg_policies
---       where schemaname = 'public' order by 1, 2;
+-- ── Result (the SQL editor shows this table) ────────────────────────────
+select 'DONE - nothing is open to people who are not signed in' as item, '' as problem
+ where not exists (select 1 from _port_lock_log)
+   and not exists (select 1 from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon')
+union all
+select item, problem from _port_lock_log
+union all
+select 'still open to anon: ' || table_name, string_agg(privilege_type, ', ')
+  from information_schema.role_table_grants
+ where table_schema = 'public' and grantee = 'anon' group by table_name;

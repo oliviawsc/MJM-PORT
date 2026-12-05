@@ -81,6 +81,7 @@ let maintClaims      = []; // { id, roundId, roundName, blockName, claimedArea, 
 let chemIngredients  = []; // { id, name, itemId, itemName, unit, maxDosage }
 let rainfallTxns     = []; // { id, date, mm, picture, createdAt }
 let estateBlocks     = []; // { division, phase, block } from port_estate_blocks
+let estateBlocksAll  = []; // blocks of every Estate Info period { project_id, division, phase, block, palm_count }
 
 // Snapshot of last-known ids per estate+table for Supabase delete sync
 const lastKnownIds = {
@@ -119,6 +120,7 @@ function loadEstateData(estate) {
     lastKnownIds.port_chem_ingredients   = new Set(chemIngredients.map(r => r.id));
     lastKnownIds.port_rainfall_txns      = new Set(rainfallTxns.map(r => r.id));
     estateBlocks = []; // reset on estate switch; repopulated by loadFromSupabase()
+    estateBlocksAll = [];
 }
 
 // Show a spinner + disable a save button while an operation is in flight.
@@ -279,6 +281,80 @@ async function drainSyncQueue() {
     }
 }
 
+/* ── record photos saved to Supabase ─────────────────────────────
+   A photo is shrunk (800 px, like rainfall) and kept on the phone as a data URL until the
+   next sync. The sync uploads it to Storage (bucket port-photos) and saves the photo
+   links on the record with its own update, so the bulk upsert of the other fields never
+   touches (or wipes) photos. Stock records keep up to 5 photos in `pictures`; `picture`
+   is the first one, which Plantation Operation shows. Rainfall records have 1 (`picture`).
+   A record whose photos changed on this phone carries _photoSync until they are sent. */
+const PHOTO_BUCKET = 'port-photos';
+const MAX_PHOTOS   = 5;
+function _photoIsData(u) { return typeof u === 'string' && u.indexOf('data:') === 0; }
+function _photoRecordPhotos(r) {
+    if (!r) return [];
+    if (Array.isArray(r.pictures) && r.pictures.length) return r.pictures.filter(Boolean);
+    return r.picture ? [r.picture] : [];
+}
+async function _photoUploadPhoto(dataUrl, estate, table, id) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const rnd  = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+    const path = table + '/' + String(estate || 'estate').replace(/[^A-Za-z0-9_-]+/g, '_') + '/' + id + '-' + rnd + '.jpg';
+    const up = await supabaseClient.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
+    if (up.error) throw up.error;
+    return supabaseClient.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+async function _photoSyncPhotos(table, estate, data) {
+    if (table !== 'port_transactions' && table !== 'port_rainfall_txns') return true;
+    const multi = table === 'port_transactions';
+    const todo = (data || []).filter(r => r && (r._photoSync || _photoRecordPhotos(r).some(_photoIsData)));
+    if (!todo.length) return true;
+    const uploaded = new Map(); // one stock-out over several blocks shares its photos: upload each once
+    let ok = true;
+    for (const r of todo) {
+        try {
+            const urls = [];
+            for (const u of _photoRecordPhotos(r).slice(0, multi ? MAX_PHOTOS : 1)) {
+                if (!_photoIsData(u)) { urls.push(u); continue; }
+                if (!uploaded.has(u)) uploaded.set(u, await _photoUploadPhoto(u, estate, table, r.id));
+                urls.push(uploaded.get(u));
+            }
+            const patch = multi ? { picture: urls[0] || null, pictures: urls.length ? urls : null } : { picture: urls[0] || null };
+            Object.assign(r, patch); r._photoSync = true; // links kept even if the save below fails: no second upload
+            const res = await supabaseClient.from(table).update(patch).eq('id', r.id);
+            if (res.error) throw res.error;
+            delete r._photoSync;
+        } catch (e) { ok = false; console.error('[Photos] ' + table + ' ' + r.id, e); }
+    }
+    try { cacheSet(table + '::' + estate, JSON.stringify(data)); } catch (e) {}
+    // The drain path syncs a copy read from the phone: bring the links into the open estate's list too
+    if (estate === activeEstate) {
+        const live = multi ? transactions : rainfallTxns;
+        if (live !== data) todo.forEach(r => {
+            const m = live.find(x => String(x.id) === String(r.id));
+            if (m) { m.picture = r.picture; if (multi) m.pictures = r.pictures; if (r._photoSync) m._photoSync = true; else delete m._photoSync; }
+        });
+    }
+    if (!ok && navigator.onLine) showSyncError('Some photos could not be uploaded yet. They will be sent at the next sync.');
+    return ok;
+}
+// Records loaded from Supabase: keep photos this phone has not sent yet (or never could)
+function _photoKeepLocalPhotos(sbRows, localRows) {
+    const byId = new Map((localRows || []).map(r => [String(r.id), r]));
+    let pending = false;
+    (sbRows || []).forEach(r => {
+        const l = byId.get(String(r.id));
+        if (!l) return;
+        const lp = _photoRecordPhotos(l);
+        if (l._photoSync || (lp.some(_photoIsData) && !_photoRecordPhotos(r).length)) {
+            r.picture = l.picture || null;
+            if (l.pictures !== undefined) r.pictures = l.pictures;
+            r._photoSync = true; pending = true;
+        }
+    });
+    return pending;
+}
+
 // Internal: attempt one sync for a given estate (may differ from activeEstate
 // when draining the queue after an estate switch).
 async function _executeSyncForEstate(key, estate, data) {
@@ -304,12 +380,17 @@ async function _executeSyncForEstate(key, estate, data) {
             const tagged = data.map(r => {
                 const rec = { ...r, estate };
                 delete rec.picture;
+                delete rec.pictures;       // photos are sent separately (_photoSyncPhotos)
+                delete rec._photoSync;
                 if (rec.created_at == null) delete rec.created_at;
                 if (_syncCoId) rec.company_id = _syncCoId;
                 return rec;
             });
+            // defaultToNull:false — in a bulk upsert, a column missing from some rows
+            // (e.g. `active` on a newly added item) must take the DB default, not NULL,
+            // or NOT NULL columns reject the whole batch.
             const { error: upErr } = await supabaseClient
-                .from(table).upsert(tagged, { onConflict: 'id' });
+                .from(table).upsert(tagged, { onConflict: 'id', defaultToNull: false });
             if (upErr) {
                 if (!navigator.onLine) return false;
                 console.error(`[Supabase] upsert ${table}`, upErr);
@@ -319,6 +400,8 @@ async function _executeSyncForEstate(key, estate, data) {
         }
 
         lastKnownIds[table] = currentIds;
+        // photos go up on their own — uploaded to Storage, then their links saved on each record
+        if (!(await _photoSyncPhotos(table, estate, data))) return false;
         return true;
     } catch (err) {
         if (!navigator.onLine) return false;
@@ -464,21 +547,49 @@ function _hideDashLoadingSpinner() {
     });
 }
 
+/* Blocks of the estate's CURRENT Estate Info period only.
+   Estate Info keeps history: port_estate_projects has one 'current' project per location and
+   older 'archived' ones, each with its own set of port_estate_blocks (project_id). Reading by
+   estate alone returns every period (each block repeated, palms / area multiplied).
+   No current project (data from before projects existed) → the blocks with no project.
+   Blocks of archived projects are never returned. */
+async function loadCurrentEstateBlocks(client, estate, columns) {
+    const pr = await client.from('port_estate_projects').select('id').eq('estate', estate).eq('status', 'current')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+    if (pr.error) return { data: null, error: pr.error };
+    let q = client.from('port_estate_blocks').select(columns).eq('estate', estate);
+    q = (pr.data && pr.data.length) ? q.eq('project_id', pr.data[0].id) : q.is('project_id', null);
+    return q.order('division').order('phase').order('block');
+}
+
+// Supabase returns at most 1,000 rows per request. Read every page, so an estate
+// with more than 1,000 records (e.g. a year of stock transactions) loads in full.
+async function _selectAll(makeQuery, pageSize = 1000) {
+    const all = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await makeQuery().order('id').range(from, from + pageSize - 1);
+        if (error) return { data: null, error };
+        if (data) all.push(...data);
+        if (!data || data.length < pageSize) return { data: all, error: null };
+    }
+}
+
 async function loadFromSupabase() {
     if (!activeEstate) return;
     _showDashLoadingSpinner();
     try {
         const [itemsRes, locsRes, txnsRes, roundsRes,
-               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes] = await Promise.all([
+               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes, allBlocksRes] = await Promise.all([
             supabaseClient.from('port_items').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_locations').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate),
+            _selectAll(() => supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate)),
             supabaseClient.from('port_manuring_rounds').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_fieldmaint_rounds').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
+            _selectAll(() => supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate)),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_estate_blocks').select('division,phase,block,palm_count').eq('estate', activeEstate).order('division').order('phase').order('block')
+            _selectAll(() => supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate)),
+            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count,area_ha,sort_order'), // current Estate Info period only
+            _selectAll(() => supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate)) // palms for rounds planned on an older Estate Info
         ]);
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
@@ -536,6 +647,7 @@ async function loadFromSupabase() {
                 !tombstoneIds.has(String(r.id)) &&
                 !prevKnown.has(r.id)   // not previously confirmed in Supabase = truly new local
             );
+            const _photoPend = _photoKeepLocalPhotos(filtered, transactions); // photos not sent yet
             transactions = [...filtered, ...localUnsynced];
             // Update lastKnownIds to reflect what is actually in Supabase now
             lastKnownIds.port_transactions = new Set(transactions.map(r => r.id));
@@ -547,7 +659,7 @@ async function loadFromSupabase() {
                     cacheSet(_estKey.transactions, JSON.stringify(transactions));
                 } catch(e) {}
             }
-            if (localUnsynced.length > 0) syncToSupabase(STORAGE_KEYS.transactions, transactions);
+            if (localUnsynced.length > 0 || _photoPend) syncToSupabase(STORAGE_KEYS.transactions, transactions);
         }
         if (!roundsRes.error && roundsRes.data !== null) manuringRounds   = roundsRes.data;
         if (!fmRoundsRes.error && fmRoundsRes.data !== null) fieldMaintRounds = fmRoundsRes.data;
@@ -559,6 +671,7 @@ async function loadFromSupabase() {
             // (e.g. records saved before Supabase sync was added) and push them up.
             const keys0 = getEstateKeys(activeEstate);
             const localRf = JSON.parse(localStorage.getItem(keys0.rainfallTxns)) || [];
+            const _photoRfPend = _photoKeepLocalPhotos(sbRf, localRf); // photos not sent yet
             const sbIds = new Set(sbRf.map(r => String(r.id)));
             const unsynced = localRf.filter(r => !sbIds.has(String(r.id)));
             let merged = unsynced.length > 0 ? [...sbRf, ...unsynced] : sbRf;
@@ -571,12 +684,13 @@ async function loadFromSupabase() {
             const deduped = Object.values(byDate);
             const hadDuplicates = deduped.length < merged.length;
             rainfallTxns = deduped.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-            if (unsynced.length > 0 || hadDuplicates) {
-                // Push cleaned data back to Supabase (removes duplicates + adds unsynced)
+            if (unsynced.length > 0 || hadDuplicates || _photoRfPend) {
+                // Push cleaned data back to Supabase (removes duplicates + adds unsynced; unsent photos)
                 syncToSupabase(STORAGE_KEYS.rainfallTxns, rainfallTxns);
             }
         }
         if (!estBlocksRes.error && estBlocksRes.data !== null) estateBlocks = estBlocksRes.data;
+        if (!allBlocksRes.error && allBlocksRes.data !== null) estateBlocksAll = allBlocksRes.data;
 
         // Cache all tables with estate-scoped localStorage keys
         const keys = getEstateKeys(activeEstate);
@@ -1198,7 +1312,8 @@ function saveTransaction() {
         const baseDate    = document.getElementById('txnDate').value;
         const baseRemarks = (document.getElementById('txnRemarks') ? document.getElementById('txnRemarks').value.trim() : '');
         const baseId      = Date.now();
-        const pictureData = getTxnPictureBase64();
+        const photoList   = _photoGetPhotos('txn'); // up to 5 photos
+        const pictureData = photoList[0] || null;
         const currentUserName = (loadSession() && loadSession().name) || 'Unknown User';
         parsedRows.forEach((r, idx) => {
             transactions.push({
@@ -1219,6 +1334,8 @@ function saveTransaction() {
                 maintRoundId: maintRoundId,
                 maintRoundName: maintRoundName,
                 picture: pictureData,
+                pictures: photoList.length ? photoList : null,
+                _photoSync: photoList.length > 0,
                 user: currentUserName
             });
         });
@@ -1246,7 +1363,8 @@ function saveTransaction() {
     const qtyUnitSel= document.getElementById('txnQtyUnit').value;
     const baseQty   = convertToBase(rawQty, qtyUnitSel, item);
     const enteredUnit = qtyUnitSel === 'package' ? (item.packageUnit || item.unit) : (item.baseUnit || item.unit);
-    const pictureData = getTxnPictureBase64();
+    const photoList   = _photoGetPhotos('txn'); // up to 5 photos
+    const pictureData = photoList[0] || null;
 
     const newTxn = {
         id: Date.now(),
@@ -1264,6 +1382,8 @@ function saveTransaction() {
         manuringRoundId: manuringRoundId,
         manuringRoundName: manuringRoundName,
         picture: pictureData,
+        pictures: photoList.length ? photoList : null,
+        _photoSync: photoList.length > 0,
         user: (loadSession() && loadSession().name) || 'Unknown User'
     };
     transactions.push(newTxn);
@@ -1500,17 +1620,42 @@ function saveManuringRound() {
     });
 }
 
-// Total palms across every registered block (used for budget calc when no blocks specified)
-function getTotalPalms() {
+// Palms come from Estate Info (port_estate_blocks.palm_count), as in the Budget module.
+// A round uses the Estate Info period it was planned on (estateProjectId); otherwise the
+// current one. The old block list (port_locations) is only a fallback for blocks Estate
+// Info does not have.
+function roundEstateBlocks(round) {
+    var pid = round && round.estateProjectId;
+    if (pid != null && pid !== '') {
+        var set = estateBlocksAll.filter(function(b) { return String(b.project_id) === String(pid); });
+        if (set.length) return set;
+    }
+    return estateBlocks;
+}
+function blockPalms(round, blockName) {
+    var b = roundEstateBlocks(round).find(function(r) { return _estateBlockLabel(r) === blockName; });
+    if (b) return parseInt(b.palm_count, 10) || 0;
+    var l = locations.find(function(x) { return x.name === blockName; });
+    return l ? (parseInt(l.numPalms, 10) || 0) : 0;
+}
+// Block names of a round: its own blocks, else every block of its Estate Info
+function roundBlockNames(round) {
+    if (round && round.blocks && round.blocks.length > 0) return round.blocks;
+    var set = roundEstateBlocks(round);
+    return set.length ? set.map(_estateBlockLabel) : locations.map(function(l) { return l.name; });
+}
+
+// Total palms across every block (used for budget calc when no blocks specified)
+function getTotalPalms(round) {
+    var set = roundEstateBlocks(round);
+    if (set.length) return set.reduce(function(s, b) { return s + (parseInt(b.palm_count, 10) || 0); }, 0);
     return locations.reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
 }
 
 // Palms for a specific set of block names
-function getPalmsForBlocks(blockNames) {
-    if (!blockNames || blockNames.length === 0) return getTotalPalms();
-    return locations
-        .filter(l => blockNames.includes(l.name))
-        .reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
+function getPalmsForBlocks(blockNames, round) {
+    if (!blockNames || blockNames.length === 0) return getTotalPalms(round);
+    return blockNames.reduce(function(s, n) { return s + blockPalms(round, n); }, 0);
 }
 
 // Returns kg per unit for a round, sourced from the round's stored kgPerUnit
@@ -1535,8 +1680,8 @@ function calcRoundBudget(round) {
     const kg       = parseFloat(round.kgPerPalm) || 0;
     const kgPerUnit = getKgPerUnit(round);
     const palms    = round.blocks && round.blocks.length > 0
-        ? getPalmsForBlocks(round.blocks)
-        : getTotalPalms();
+        ? getPalmsForBlocks(round.blocks, round)
+        : getTotalPalms(round);
     return (palms * kg) / kgPerUnit;
 }
 
@@ -1601,8 +1746,8 @@ function renderManuringRounds() {
             `<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${b}</span>`
         ).join('');
         const palmsUsed = r.blocks && r.blocks.length > 0
-            ? getPalmsForBlocks(r.blocks).toLocaleString()
-            : getTotalPalms().toLocaleString();
+            ? getPalmsForBlocks(r.blocks, r).toLocaleString()
+            : getTotalPalms(r).toLocaleString();
         const pkgUnit = getRoundPkgUnit(r);
         const kgLabel = `<span class="text-xs text-gray-400">(${r.kgPerPalm || 0} kg/palm × ${palmsUsed} palms ÷ ${getKgPerUnit(r)} kg/${pkgUnit})</span>`;
         const isActive = r.active !== false; // default true if field absent
@@ -1686,8 +1831,7 @@ function renderManuringHistory() {
 function calcBlockBudget(round, blockName) {
     const kg       = parseFloat(round.kgPerPalm) || 0;
     const kgPerUnit = getKgPerUnit(round);
-    const loc      = locations.find(l => l.name === blockName);
-    const palms    = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+    const palms    = blockPalms(round, blockName); // from Estate Info
     return (palms * kg) / kgPerUnit;
 }
 
@@ -1751,9 +1895,7 @@ function renderRoundProgress() {
     const blockRows = [];
     manuringRounds.forEach(r => {
         // Use the blocks defined on the round; fall back to all locations
-        const roundBlocks = r.blocks && r.blocks.length > 0
-            ? r.blocks
-            : locations.map(l => l.name);
+        const roundBlocks = roundBlockNames(r); // else every Estate Info block
 
         roundBlocks.forEach(blockName => {
             const applied  = calcBlockApplied(r.id, blockName);
@@ -2105,8 +2247,8 @@ function renderSummary() {
             <td class="${cellCls}" data-label="${d.col_user}">${t.user}</td>
             <td class="${cellCls}">
                 ${t.picture
-                    ? `<img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
-                           style="width:56px;height:56px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid #d1fae5;" />`
+                    ? `<span style="position:relative;display:inline-block;"><img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
+                           style="width:56px;height:56px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid #d1fae5;" />${_photoRecordPhotos(t).length > 1 ? `<span style="position:absolute;right:-6px;bottom:-6px;background:#166534;color:#fff;font-size:11px;font-weight:700;border-radius:10px;padding:1px 6px;">+${_photoRecordPhotos(t).length - 1}</span>` : ''}</span>`
                     : '<span class="text-gray-300 text-xs">—</span>'}
             </td>
             <td class="${cellCls}">
@@ -2853,7 +2995,7 @@ function renderMaintPctTracker() {
         var tpMIdx  = tp ? parseInt(tp.split('-')[1],10)-1 : -1;
         var tpLabel = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
 
-        var roundBlocks = r.blocks && r.blocks.length>0 ? r.blocks : locations.map(function(l){return l.name;});
+        var roundBlocks = roundBlockNames(r); // else every Estate Info block
         var totalArea   = roundBlocks.reduce(function(s,b){
             var loc = locations.find(function(l){return l.name===b;});
             return s + (loc ? parseFloat(loc.area)||0 : 0);
@@ -4454,16 +4596,8 @@ function openEditTxnModal(id) {
 
     document.getElementById('editTxnModal').classList.remove('hidden');
 
-    // Populate picture preview
-    const editPreview = document.getElementById('editTxnPicturePreview');
-    const editWrap    = document.getElementById('editTxnPicturePreviewWrap');
-    if (t.picture) {
-        editPreview.src = t.picture;
-        editWrap.style.display = 'flex';
-    } else {
-        editPreview.src = '';
-        editWrap.style.display = 'none';
-    }
+    // Populate pictures (up to 5)
+    _photoSetPhotos('editTxn', _photoRecordPhotos(t));
 }
 
 function toggleEditManuringWrap(t) {
@@ -4475,13 +4609,17 @@ function toggleEditManuringWrap(t) {
     if (category === 'Fertilizer' && (txnType === 'Out' || txnType === 'In')) {
         wrap.classList.remove('hidden');
         const linkedId = t && t.manuringRoundId ? String(t.manuringRoundId) : null;
+        // Match the transaction's item (ids may be text or numbers), also when In/Out is switched
+        const editTxn = t || transactions.find(x => String(x.id) === String(document.getElementById('editTxnId').value));
+        const keepId  = t ? linkedId : (sel.value ? String(sel.value) : null); // In/Out switch keeps the current pick
+        const itemKey = editTxn ? String(editTxn.itemId) : '';
         const matchingRounds = manuringRounds.filter(r =>
-            r.fertilizerItemId === (t ? t.itemId : parseInt(document.getElementById('editTxnId').value, 10)) &&
-            (r.active !== false || String(r.id) === linkedId) // always keep already-linked round visible
+            String(r.fertilizerItemId) === itemKey &&
+            (r.active !== false || String(r.id) === keepId) // always keep already-linked round visible
         );
         sel.innerHTML = '<option value="">-- Select a Manuring Round --</option>' +
             matchingRounds.map(r => `<option value="${r.id}">${r.name}${r.active === false ? ' (inactive)' : ''}</option>`).join('');
-        if (linkedId) sel.value = linkedId;
+        if (keepId && [...sel.options].some(o => o.value === keepId)) sel.value = keepId;
     } else {
         wrap.classList.add('hidden');
         sel.value = '';
@@ -4494,29 +4632,9 @@ function closeEditTxnModal() {
     clearEditTxnPicture();
 }
 
-function previewEditTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-        document.getElementById('editTxnPicturePreview').src = e.target.result;
-        const _w = document.getElementById('editTxnPicturePreviewWrap');
-        if (_w) _w.style.display = 'flex';
-    };
-    reader.readAsDataURL(input.files[0]);
-}
+function previewEditTxnPicture(input) { _photoAddPhotos('editTxn', input); } // up to 5, shrunk
 
-function clearEditTxnPicture() {
-    const inp1 = document.getElementById('editTxnPicture');
-    const inp2 = document.getElementById('editTxnPictureCamera');
-    const inp3 = document.getElementById('editTxnPictureFile');
-    const prev = document.getElementById('editTxnPicturePreview');
-    const wrap = document.getElementById('editTxnPicturePreviewWrap');
-    if (inp1) inp1.value = '';
-    if (inp2) inp2.value = '';
-    if (inp3) inp3.value = '';
-    if (prev) prev.src  = '';
-    if (wrap) wrap.style.display = 'none';
-}
+function clearEditTxnPicture() { _photoSetPhotos('editTxn', []); }
 
 // Re-evaluate manuring wrap when type changes inside the edit modal
 document.getElementById('editTxnType')?.addEventListener('change', () => toggleEditManuringWrap(null));
@@ -4536,9 +4654,9 @@ function saveEditTransaction() {
     let manuringRoundId   = null;
     let manuringRoundName = null;
     if (category === 'Fertilizer') {
-        const roundId = parseInt(document.getElementById('editTxnManuringRound').value, 10);
+        const roundId = document.getElementById('editTxnManuringRound').value; // ids may be text or numbers
         if (roundId) {
-            const round = manuringRounds.find(r => r.id === roundId);
+            const round = manuringRounds.find(r => String(r.id) === String(roundId));
             if (round) { manuringRoundId = round.id; manuringRoundName = round.name; }
         }
     }
@@ -4565,11 +4683,10 @@ function saveEditTransaction() {
         ? rawEditQty * editFactor   // convert package → base
         : rawEditQty;               // already base
 
-    // Read picture — keep existing if no new one selected
-    const editPrevImg = document.getElementById('editTxnPicturePreview');
-    const newPicture  = (editPrevImg && editPrevImg.src && editPrevImg.src.startsWith('data:'))
-        ? editPrevImg.src
-        : (t.picture || null);
+    // the photos as left in the form (up to 5; existing ones are pre-filled)
+    const editPhotos  = _photoGetPhotos('editTxn');
+    const newPicture  = editPhotos[0] || null;
+    const photosChanged = JSON.stringify(editPhotos) !== JSON.stringify(_photoRecordPhotos(t));
 
     transactions[idx] = {
         ...t,
@@ -4579,6 +4696,8 @@ function saveEditTransaction() {
         location:          document.getElementById('editTxnLocation').value,
         remarks:           t.remarks || '',
         picture:           newPicture,
+        pictures:          editPhotos.length ? editPhotos : null,
+        _photoSync:     photosChanged || !!t._photoSync,
         manuringRoundId,
         manuringRoundName,
         maintRoundId,
@@ -4822,6 +4941,9 @@ const I18N = {
         txn_lbl_picture:     'Supporting Picture',
         txn_picture_hint:    '(Optional — photo of delivery note, DO, or site)',
         photo_tap_hint:      'Tap to select a photo',
+        photo_tap_hint_multi:'Tap to add photos (up to 5)',
+        photo_max:           'You can attach up to 5 photos.',
+        photo_count:         'photos',
         hub_anak_sawit:          'Oil Palm Seedling',
         hub_peralatan:           'Tools',
         mobile_lbl_baki_stok:    'Balance Stock',
@@ -5350,6 +5472,9 @@ const I18N = {
         txn_lbl_picture:     'Gambar Sokongan',
         txn_picture_hint:    '(Pilihan — gambar nota penghantaran, DO, atau tapak)',
         photo_tap_hint:      'Ketik untuk pilih gambar',
+        photo_tap_hint_multi:'Ketik untuk tambah gambar (maksimum 5)',
+        photo_max:           'Maksimum 5 gambar sahaja.',
+        photo_count:         'gambar',
         hub_anak_sawit:          'Anak Sawit',
         hub_peralatan:           'Peralatan',
         mobile_lbl_baki_stok:    'Baki Stok',
@@ -6028,6 +6153,7 @@ function selectEditTxnType(type) {
 /* ── Photo source picker ───────────────────────────────────────── */
 var _photoMenuTarget = null;
 function showPhotoSelectMenu(target) {
+    if (_photoPhotoSets[target] && _photoPhotoSets[target].length >= MAX_PHOTOS) { alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.')); return; }
     _photoMenuTarget = target;
     var menu = document.getElementById('photoSelectMenu');
     if (menu) menu.style.display = 'flex';
@@ -8653,9 +8779,7 @@ function renderFertRecord() {
     const itemId      = round.fertilizerItemId;
 
     // Blocks for this round — sorted in natural numeric order
-    const roundBlocks = ((round.blocks && round.blocks.length > 0)
-        ? round.blocks
-        : locations.map(l => l.name))
+    const roundBlocks = roundBlockNames(round) // else every Estate Info block
         .slice()
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
@@ -8665,8 +8789,7 @@ function renderFertRecord() {
         const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
         const budgetPkg  = calcBlockBudget(round, bName);
         const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
-        const loc        = locations.find(l => l.name === bName);
-        const palms      = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms      = blockPalms(round, bName); // from Estate Info
         return { bName, appliedPkg, budgetPkg, pct, palms };
     });
     const totalApplied = blockSummary.reduce((s, b) => s + b.appliedPkg, 0);
@@ -8805,8 +8928,7 @@ function renderFertRecord() {
     // Detail pivot table
     const nCols   = 2 + roundBlocks.length + 2; // Date + QtyIn + blocks + TotalOut + Balance
     const blockHdrs = roundBlocks.map(b => {
-        const loc   = locations.find(l => l.name === b);
-        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms = blockPalms(round, b); // from Estate Info
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dcfce7;min-width:80px;background:#dcfce7;">${b}<br/><span style="font-weight:400;font-size:11px;">${palms.toLocaleString()} palms</span></th>`;
     }).join('');
     const totalPalmsStr = totalPalms.toLocaleString() + ' palms';
@@ -8868,8 +8990,7 @@ function _getFertRecordPivotData() {
     const kgPerUnit   = getKgPerUnit(round);
     const pkgUnit     = getRoundPkgUnit(round);
     const itemId      = round.fertilizerItemId;
-    const roundBlocks = (round.blocks && round.blocks.length > 0)
-        ? round.blocks : locations.map(l => l.name);
+    const roundBlocks = roundBlockNames(round); // else every Estate Info block
     const fromFilter = (document.getElementById('fertRecordFrom') || {}).value || '';
     const toFilter   = (document.getElementById('fertRecordTo')   || {}).value || '';
 
@@ -8975,8 +9096,7 @@ function exportFertRecord() {
     // Detail headers
     const blockCols = roundBlocks.length;
     wsRows.push(['Date', 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
-        const loc = locations.find(l => l.name === b);
-        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms = blockPalms(round, b); // from Estate Info
         return b + '\n(' + palms.toLocaleString() + ' palms)';
     }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + pkgUnit + ')']);
 
@@ -9068,6 +9188,27 @@ ${reportEl.innerHTML}
    CHEMICAL APPLICATION RECORD
    ================================================================= */
 
+// Chemical Issuance / Field Planting Record columns: the blocks of the current Estate Info, in
+// its order, then any other block a record was saved against (e.g. one removed from Estate Info).
+function recordBlocks(txns) {
+    var names = estateBlocks.slice()
+        .sort(function(a, b) { return (a.sort_order || 0) - (b.sort_order || 0); })
+        .map(_estateBlockLabel);
+    var seen = new Set(names), extra = [];
+    (txns || []).forEach(function(t) {
+        if (t.type === 'Out' && t.location && t.location !== 'None/Storage' && !seen.has(t.location)) { seen.add(t.location); extra.push(t.location); }
+    });
+    extra.sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); });
+    return names.concat(extra);
+}
+// A block's area (Ha) from the current Estate Info; the old block list as a fallback; null when unknown
+function blockArea(name) {
+    var b = estateBlocks.find(function(r) { return _estateBlockLabel(r) === name; });
+    if (b && b.area_ha != null && b.area_ha !== '') return parseFloat(b.area_ha) || 0;
+    var l = locations.find(function(x) { return x.name === name; });
+    return l ? (parseFloat(l.area) || 0) : null;
+}
+
 function renderChemRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9119,10 +9260,7 @@ function renderChemRecord() {
     });
 
     // Dynamic block columns from Out transactions
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     // Bring Forward = balance just before fromFilter (0 if no date filter)
     let bfQty = 0;
@@ -9168,13 +9306,10 @@ function renderChemRecord() {
 
     // Detail pivot table
     const nCols = 2 + dynamicBlocks.length + 2;
-    const totalHa = dynamicBlocks.reduce((s, b) => {
-        const loc = locations.find(l => l.name === b);
-        return s + (loc ? (parseFloat(loc.area) || 0) : 0);
-    }, 0);
+    const totalHa = dynamicBlocks.reduce((s, b) => s + (blockArea(b) || 0), 0); // area from Estate Info
     const blockHdrs = dynamicBlocks.map(b => {
-        const loc  = locations.find(l => l.name === b);
-        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        const ha   = blockArea(b);
+        const area = ha != null ? ha.toFixed(2) : '—';
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dbeafe;min-width:80px;background:#dbeafe;">${b}<br/><span style="font-weight:400;font-size:11px;">${area} Ha</span></th>`;
     }).join('');
 
@@ -9255,10 +9390,7 @@ function exportChemRecord() {
         return Object.assign({}, t, { _bal: runBal });
     });
 
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     let bfQty = 0;
     if (fromFilter) {
@@ -9292,8 +9424,8 @@ function exportChemRecord() {
     wsRows.push([]);
 
     const blockAreaLabels = dynamicBlocks.map(b => {
-        const loc  = locations.find(l => l.name === b);
-        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        const ha   = blockArea(b); // area from Estate Info
+        const area = ha != null ? ha.toFixed(2) : '—';
         return `${b}\n(${area} Ha)`;
     });
     wsRows.push([`Date`, `Quantity In (${unit})`, ...blockAreaLabels, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
@@ -9417,10 +9549,7 @@ function renderPlantRecord() {
     });
 
     // Dynamic block columns from Out transactions
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     // Bring Forward = balance just before fromFilter (0 if no date filter)
     let bfQty = 0;
@@ -9547,10 +9676,7 @@ function exportPlantRecord() {
         return Object.assign({}, t, { _bal: runBal });
     });
 
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     let bfQty = 0;
     if (fromFilter) {
@@ -9653,41 +9779,117 @@ ${reportEl.innerHTML}
    ================================================================= */
 
 /** Called when the user selects a file — shows thumbnail preview */
-function previewTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    const file = input.files[0];
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        document.getElementById('txnPicturePreview').src = e.target.result;
-        const _wrap = document.getElementById('txnPicturePreviewWrap');
-        if (_wrap) { _wrap.style.display = 'flex'; _wrap.classList.remove('hidden'); }
-        const fn = document.getElementById('txnPictureFilename');
-        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
+function previewTxnPicture(input) { _photoAddPhotos('txn', input); } // up to 5, shrunk
+
+/** Returns the first chosen picture, or null if none (_photoGetPhotos('txn') has them all) */
+function getTxnPictureBase64() { return _photoGetPhotos('txn')[0] || null; }
+
+/* Shrink a photo: longest side at most maxPx, JPEG at the given quality (as the Rainfall page does) */
+function _compressImageDataUrl(dataUrl, maxPx, quality, callback) {
+    const img = new Image();
+    img.onload = function() {
+        let w = img.width, h = img.height;
+        if (w > maxPx || h > maxPx) {
+            if (w >= h) { h = Math.round(h * maxPx / w); w = maxPx; }
+            else        { w = Math.round(w * maxPx / h); h = maxPx; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        callback(canvas.toDataURL('image/jpeg', quality));
     };
-    reader.readAsDataURL(file);
+    img.onerror = function() { callback(dataUrl); }; // fallback: keep original
+    img.src = dataUrl;
 }
 
-/** Returns the base64 data URL of the selected picture, or null if none */
-function getTxnPictureBase64() {
-    const preview = document.getElementById('txnPicturePreview');
-    if (!preview || !preview.src || preview.src === window.location.href) return null;
-    return preview.src.startsWith('data:') ? preview.src : null;
+/* ── up to 5 photos per form, each shrunk like rainfall photos (800 px, JPEG 0.6) ── */
+var _photoPhotoSets = { txn: [], toolsTxnPic: [], editTxn: [] };
+var _PHOTO_UI = {
+    txn:         { wrap: 'txnPicturePreviewWrap',     inputs: ['txnPicture', 'txnPictureCamera', 'txnPictureFile'],                         fn: 'txnPictureFilename' },
+    toolsTxnPic: { wrap: 'toolsTxnPicPreviewWrap',    inputs: ['toolsTxnPicPicture', 'toolsTxnPicPictureCamera', 'toolsTxnPicPictureFile'], fn: 'toolsTxnPicFilename' },
+    editTxn:     { wrap: 'editTxnPicturePreviewWrap', inputs: ['editTxnPicture', 'editTxnPictureCamera', 'editTxnPictureFile'] }
+};
+function _photoGetPhotos(prefix) { return (_photoPhotoSets[prefix] || []).slice(); }
+function _photoSetPhotos(prefix, list) {
+    _photoPhotoSets[prefix] = (list || []).filter(Boolean).slice(0, MAX_PHOTOS);
+    var ui = _PHOTO_UI[prefix];
+    if (ui) ui.inputs.forEach(function(id) { var el = document.getElementById(id); if (el) el.value = ''; });
+    _photoRenderPhotos(prefix);
+}
+function _photoRemovePhoto(prefix, i) {
+    var l = _photoGetPhotos(prefix); l.splice(i, 1);
+    _photoPhotoSets[prefix] = l; _photoRenderPhotos(prefix);
+}
+function _photoPhotoText(k, fb) { var d = I18N[currentLang] || I18N['en']; return d[k] || fb; }
+function _photoAddPhotos(prefix, input) {
+    var files = Array.prototype.slice.call((input && input.files) || []);
+    if (input) input.value = '';
+    if (!files.length) return;
+    var room = MAX_PHOTOS - _photoGetPhotos(prefix).length;
+    if (files.length > room) alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.'));
+    files.slice(0, Math.max(0, room)).forEach(function(file) {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            _compressImageDataUrl(e.target.result, 800, 0.6, function(small) {
+                if (_photoPhotoSets[prefix].length >= MAX_PHOTOS) return;
+                _photoPhotoSets[prefix].push(small);
+                _photoRenderPhotos(prefix);
+            });
+        };
+        reader.readAsDataURL(file);
+    });
+}
+function _photoRenderPhotos(prefix) {
+    var ui = _PHOTO_UI[prefix]; if (!ui) return;
+    var wrap = document.getElementById(ui.wrap); if (!wrap) return;
+    var list = _photoPhotoSets[prefix] || [];
+    var grid = wrap.querySelector('.mtp-photo-grid');
+    if (!grid) {
+        Array.prototype.forEach.call(wrap.children, function(c) { c.style.display = 'none'; }); // the old single preview
+        grid = document.createElement('div');
+        grid.className = 'mtp-photo-grid';
+        grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;width:100%;';
+        var cnt = document.createElement('div');
+        cnt.className = 'mtp-photo-count';
+        cnt.style.cssText = 'font-size:12px;color:#166534;font-weight:600;font-family:Inter,sans-serif;';
+        wrap.appendChild(grid); wrap.appendChild(cnt);
+    }
+    grid.innerHTML = list.map(function(u, i) {
+        return '<div style="position:relative;aspect-ratio:1/1;">'
+            + '<img src="' + u + '" alt="" onclick="_photoViewPhotos(_photoGetPhotos(\'' + prefix + '\'),' + i + ')" style="width:100%;height:100%;object-fit:cover;border-radius:10px;border:2px solid #86EFAC;cursor:pointer;" />'
+            + '<button type="button" aria-label="Remove" onclick="_photoRemovePhoto(\'' + prefix + '\',' + i + ')" style="position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:#DC2626;color:#fff;font-size:12px;line-height:18px;cursor:pointer;padding:0;">✕</button>'
+            + '</div>';
+    }).join('');
+    wrap.querySelector('.mtp-photo-count').textContent = list.length + ' / ' + MAX_PHOTOS + ' ' + _photoPhotoText('photo_count', 'photos');
+    wrap.style.display = list.length ? 'flex' : 'none';
+    wrap.classList.toggle('hidden', !list.length);
+    if (ui.fn) { var fn = document.getElementById(ui.fn); if (fn) { fn.textContent = ''; fn.classList.add('hidden'); } }
+}
+// Full-screen viewer for a record's photos, with previous / next
+function _photoViewPhotos(list, start) {
+    list = (list || []).filter(Boolean); if (!list.length) return;
+    var i = Math.min(Math.max(start || 0, 0), list.length - 1);
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px;';
+    var img = document.createElement('img');
+    img.style.cssText = 'max-width:100%;max-height:84vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
+    var cnt = document.createElement('div');
+    cnt.style.cssText = 'position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#fff;font:600 14px Inter,sans-serif;';
+    var btn = function(txt, css, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'position:absolute;background:rgba(255,255,255,.18);border:none;color:#fff;font-size:24px;width:44px;height:44px;border-radius:50%;cursor:pointer;' + css; b.onclick = function(e) { e.stopPropagation(); fn(); }; return b; };
+    var show = function() { img.src = list[i]; cnt.textContent = list.length > 1 ? (i + 1) + ' / ' + list.length : ''; };
+    ov.appendChild(img); ov.appendChild(cnt);
+    ov.appendChild(btn('✕', 'top:16px;right:16px;font-size:20px;', function() { ov.remove(); }));
+    if (list.length > 1) {
+        ov.appendChild(btn('‹', 'left:10px;top:50%;margin-top:-22px;', function() { i = (i - 1 + list.length) % list.length; show(); }));
+        ov.appendChild(btn('›', 'right:10px;top:50%;margin-top:-22px;', function() { i = (i + 1) % list.length; show(); }));
+    }
+    ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+    show(); document.body.appendChild(ov);
 }
 
 /** Clears the picture upload field and preview */
 function clearTxnPicture() {
-    const input1  = document.getElementById('txnPicture');
-    const input2  = document.getElementById('txnPictureCamera');
-    const input3  = document.getElementById('txnPictureFile');
-    const preview = document.getElementById('txnPicturePreview');
-    const wrap    = document.getElementById('txnPicturePreviewWrap');
-    const fn      = document.getElementById('txnPictureFilename');
-    if (input1)  input1.value  = '';
-    if (input2)  input2.value  = '';
-    if (input3)  input3.value  = '';
-    if (preview) preview.src   = '';
-    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
-    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+    _photoSetPhotos('txn', []); // up to 5 photos
 }
 
 /* =================================================================
@@ -9696,19 +9898,7 @@ function clearTxnPicture() {
 function viewTxnPicture(id) {
     const txn = transactions.find(t => String(t.id) === String(id));
     if (!txn || !txn.picture) { alert('No picture available for this transaction.'); return; }
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;';
-    overlay.onclick = () => overlay.remove();
-    const img = document.createElement('img');
-    img.src = txn.picture;
-    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
-    const close = document.createElement('button');
-    close.textContent = '✕';
-    close.style.cssText = 'position:absolute;top:16px;right:20px;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:40px;height:40px;border-radius:50%;cursor:pointer;';
-    close.onclick = () => overlay.remove();
-    overlay.appendChild(img);
-    overlay.appendChild(close);
-    document.body.appendChild(overlay);
+    _photoViewPhotos(_photoRecordPhotos(txn), 0); // every photo of the record
 }
 
 /* =================================================================
@@ -10293,7 +10483,7 @@ function renderToolsTxns() {
             ? '<span style="background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">In Store</span>'
             : '<span style="background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Out Store</span>';
         var photoCell = t.picture
-            ? '<button onclick="viewToolsTxnPicture(\'' + t.id + '\')" style="background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;cursor:pointer;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;">📷 View</button>'
+            ? '<button onclick="viewToolsTxnPicture(\'' + t.id + '\')" style="background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;cursor:pointer;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;">📷 View' + (_photoRecordPhotos(t).length > 1 ? ' (' + _photoRecordPhotos(t).length + ')' : '') + '</button>'
             : '<span style="color:#9CA3AF;font-size:12px;">—</span>';
         var bal = calcToolsBalanceUpTo(t.itemName, t);
         var balColor = bal < 0 ? '#DC2626' : '#166534';
@@ -10354,15 +10544,8 @@ function showToolsTxnForm(editId) {
                     chk.checked = chk.value === (txn.itemName || '');
                 });
             }
-            // Pre-populate photo
-            if (txn.picture) {
-                var prev = document.getElementById('toolsTxnPicPreview');
-                var wrap = document.getElementById('toolsTxnPicPreviewWrap');
-                if (prev) prev.src = txn.picture;
-                if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
-            } else {
-                clearToolsTxnPicture();
-            }
+            // Pre-populate photos (up to 5)
+            _photoSetPhotos('toolsTxnPic', _photoRecordPhotos(txn));
         }
     } else {
         document.getElementById('toolsTxnFormTitle').textContent = d.tools_form_add_title || 'Add Tools Transaction';
@@ -10408,7 +10591,13 @@ function saveToolsTransaction() {
     btnLoad(btn);
     setTimeout(function() {
         try {
-            var pictureData = getToolsTxnPictureBase64();
+            var toolsPhotos = _photoGetPhotos('toolsTxnPic'); // up to 5 photos
+            var pictureData = toolsPhotos[0] || null;
+            var photoFields = { picture: pictureData, pictures: toolsPhotos.length ? toolsPhotos : null, _photoSync: true };
+            var photoFieldsFor = function(old) { // edit: mark for sending only when the photos changed
+                var same = JSON.stringify(toolsPhotos) === JSON.stringify(_photoRecordPhotos(old));
+                return Object.assign({}, photoFields, { _photoSync: !same || !!old._photoSync });
+            };
             if (type === 'In Store') {
                 // In Store: single item + quantity
                 var inItemName = ((document.getElementById('toolsInStoreItem') || {}).value || '').trim();
@@ -10422,9 +10611,8 @@ function saveToolsTransaction() {
                             date: date, type: type, itemName: inItemName,
                             itemId: inItem ? inItem.id : transactions[idx].itemId,
                             qty: inQty, unit: inItem ? (inItem.unit || '') : '',
-                            category: 'Tools', remarks: worker,
-                            picture: pictureData !== null ? pictureData : transactions[idx].picture
-                        });
+                            category: 'Tools', remarks: worker
+                        }, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     transactions.push({
@@ -10433,7 +10621,8 @@ function saveToolsTransaction() {
                         category: 'Tools', qty: inQty,
                         unit: inItem ? (inItem.unit || '') : '',
                         location: activeEstate || '', remarks: worker,
-                        picture: pictureData, user: username
+                        picture: pictureData, user: username,
+                        pictures: photoFields.pictures, _photoSync: toolsPhotos.length > 0
                     });
                 }
             } else {
@@ -10447,9 +10636,8 @@ function saveToolsTransaction() {
                         transactions[idx] = Object.assign({}, transactions[idx], {
                             date: date, type: type, itemName: itemName, unit: unit,
                             itemId: item ? item.id : transactions[idx].itemId,
-                            category: 'Tools', remarks: worker,
-                            picture: pictureData !== null ? pictureData : transactions[idx].picture
-                        });
+                            category: 'Tools', remarks: worker
+                        }, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     var baseId = Date.now();
@@ -10467,6 +10655,8 @@ function saveToolsTransaction() {
                             location: activeEstate || '',
                             remarks:  worker,
                             picture:  pictureData,
+                            pictures: photoFields.pictures,
+                            _photoSync: toolsPhotos.length > 0,
                             user:     username
                         });
                     });
@@ -10683,46 +10873,15 @@ window.calcToolsBalance          = calcToolsBalance;
 window.calcToolsBalanceUpTo      = calcToolsBalanceUpTo;
 window.updateToolsInStoreBalance = updateToolsInStoreBalance;
 
-function previewToolsTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    var file = input.files[0];
-    var reader = new FileReader();
-    reader.onload = function(e) {
-        document.getElementById('toolsTxnPicPreview').src = e.target.result;
-        var wrap = document.getElementById('toolsTxnPicPreviewWrap');
-        if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
-        var fn = document.getElementById('toolsTxnPicFilename');
-        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
-    };
-    reader.readAsDataURL(file);
-}
-function getToolsTxnPictureBase64() {
-    var preview = document.getElementById('toolsTxnPicPreview');
-    if (!preview || !preview.src || preview.src === window.location.href) return null;
-    return preview.src.startsWith('data:') ? preview.src : null;
-}
+function previewToolsTxnPicture(input) { _photoAddPhotos('toolsTxnPic', input); } // up to 5, shrunk
+function getToolsTxnPictureBase64() { return _photoGetPhotos('toolsTxnPic')[0] || null; }
 function clearToolsTxnPicture() {
-    ['toolsTxnPicPicture','toolsTxnPicPictureCamera','toolsTxnPicPictureFile'].forEach(function(id) {
-        var el = document.getElementById(id); if (el) el.value = '';
-    });
-    var preview = document.getElementById('toolsTxnPicPreview');
-    var wrap    = document.getElementById('toolsTxnPicPreviewWrap');
-    var fn      = document.getElementById('toolsTxnPicFilename');
-    if (preview) preview.src = '';
-    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
-    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+    _photoSetPhotos('toolsTxnPic', []); // up to 5 photos
 }
 function viewToolsTxnPicture(id) {
     var txn = (typeof transactions !== 'undefined' ? transactions : []).find(function(t) { return String(t.id) === String(id); });
     if (!txn || !txn.picture) { alert('No picture available.'); return; }
-    var overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;cursor:pointer;';
-    overlay.onclick = function() { overlay.remove(); };
-    var img = document.createElement('img');
-    img.src = txn.picture;
-    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
-    overlay.appendChild(img);
-    document.body.appendChild(overlay);
+    _photoViewPhotos(_photoRecordPhotos(txn), 0); // every photo of the record
 }
 window.previewToolsTxnPicture = previewToolsTxnPicture;
 window.clearToolsTxnPicture   = clearToolsTxnPicture;

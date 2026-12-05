@@ -178,12 +178,52 @@ export async function saveCompanies(md: MasterData): Promise<{ added: string[]; 
     const { error: e3 } = await db.from('port_companies').update({ is_active: false, synced_at: now }).in('id', gone.map((r) => r.id));
     if (e3) throw e3;
   }
+  try { await saveLocationLinks(md); } catch (e) { console.warn('[masterSync] location links skipped:', e instanceof Error ? e.message : e); }
+
   return {
     total: rows.filter((r) => r.is_active).length,
     added: rows.filter((r) => !old.has(r.id)).map((r) => r.name),
     renamed: rows.filter((r) => old.has(r.id) && old.get(r.id)!.name !== r.name).map((r) => [old.get(r.id)!.name, r.name] as [string, string]),
     deactivated: [...gone.map((r) => r.name), ...rows.filter((r) => !r.is_active && old.get(r.id)?.is_active).map((r) => r.name)],
   };
+}
+
+/** Every Intranet Location → its company, in port_estate_company (the list the
+ *  database uses to give a saved record its company when the page sent only the
+ *  location name: Mantap workers, Budget). A company without Intranet locations
+ *  is its own one location (its name). A name is linked only when exactly ONE
+ *  company has it; rows linked by hand ('manual') or to a company already are
+ *  left as they are. Returns the names two or more companies share (not linked). */
+export async function saveLocationLinks(md: MasterData): Promise<{ linked: number; shared: string[] }> {
+  const owners = new Map<string, Set<string>>();
+  for (const c of md.companies ?? []) {
+    if (c.is_active === false) continue;
+    const names = intranetEstatesOf(md, c.id);
+    for (const n of names.length ? names : [c.name.trim()]) {
+      if (!n) continue;
+      if (!owners.has(n)) owners.set(n, new Set());
+      owners.get(n)!.add(c.id);
+    }
+  }
+  const shared = [...owners].filter(([, ids]) => ids.size > 1).map(([n]) => n);
+  if (shared.length) console.warn('[masterSync] location name used by more than one company (not linked):', shared.join(', '));
+  const db = serviceClient();
+  const { data, error } = await db.from('port_estate_company').select('estate, company_id, matched_by');
+  if (error) throw error;
+  const have = new Map(((data ?? []) as { estate: string; company_id: string | null; matched_by: string }[]).map((r) => [r.estate, r]));
+  const now = new Date().toISOString();
+  const rows: { estate: string; company_id: string; updated_at: string }[] = [];
+  for (const [name, ids] of owners) {
+    if (ids.size !== 1) continue;
+    const old = have.get(name);
+    if (old && (old.company_id || old.matched_by === 'manual')) continue;
+    rows.push({ estate: name, company_id: [...ids][0], updated_at: now });
+  }
+  if (rows.length) {
+    const { error: e2 } = await db.from('port_estate_company').upsert(rows, { onConflict: 'estate' });
+    if (e2) throw e2;
+  }
+  return { linked: rows.length, shared };
 }
 
 /** Replaces one person's company access for one module with the Intranet's answer. */
