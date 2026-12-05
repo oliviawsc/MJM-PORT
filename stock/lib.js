@@ -308,8 +308,11 @@ async function _executeSyncForEstate(key, estate, data) {
                 if (_syncCoId) rec.company_id = _syncCoId;
                 return rec;
             });
+            // defaultToNull:false — in a bulk upsert, a column missing from some rows
+            // (e.g. `active` on a newly added item) must take the DB default, not NULL,
+            // or NOT NULL columns reject the whole batch.
             const { error: upErr } = await supabaseClient
-                .from(table).upsert(tagged, { onConflict: 'id' });
+                .from(table).upsert(tagged, { onConflict: 'id', defaultToNull: false });
             if (upErr) {
                 if (!navigator.onLine) return false;
                 console.error(`[Supabase] upsert ${table}`, upErr);
