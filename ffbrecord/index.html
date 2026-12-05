@@ -105,6 +105,7 @@
                     <table class="min-w-full text-sm" style="border-collapse:collapse;white-space:nowrap;">
                         <thead class="bg-green-100 text-green-800"><tr>
                             <th class="px-3 py-2 text-center border border-green-200">Year</th>
+                            <th class="px-2 py-2 text-center border border-green-200" title="Which Estate Info this year's area and blocks come from">Area (Ha)</th>
                             <th class="px-2 py-2 text-center border border-green-200">Jan</th><th class="px-2 py-2 text-center border border-green-200">Feb</th><th class="px-2 py-2 text-center border border-green-200">Mar</th><th class="px-2 py-2 text-center border border-green-200">Apr</th><th class="px-2 py-2 text-center border border-green-200">May</th><th class="px-2 py-2 text-center border border-green-200">Jun</th><th class="px-2 py-2 text-center border border-green-200">Jul</th><th class="px-2 py-2 text-center border border-green-200">Aug</th><th class="px-2 py-2 text-center border border-green-200">Sep</th><th class="px-2 py-2 text-center border border-green-200">Oct</th><th class="px-2 py-2 text-center border border-green-200">Nov</th><th class="px-2 py-2 text-center border border-green-200">Dec</th>
                             <th class="px-2 py-2 text-center border border-green-200">Total (MT)</th>
                             <th class="px-2 py-2 text-center border border-green-200">Yield (MT/Ha/Year)</th>
@@ -334,6 +335,8 @@ var _ffbProdRows = { estate: '', rows: [], loaded: false };
 var _ffbBlockYieldYear = new Date().getFullYear();
 var _ffbBlockYieldMonth = new Date().getMonth() + 1;
 var _ffbBlocks = { estate: '', blocks: [], loaded: false };
+// Estate Info of the location: every table (latest first) and, per year, the one chosen for the area
+var _ffbInfo = { estate: '', sets: [], yearSet: {}, loaded: false, table: true };
 var _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
 var _ffbExtraYears = [];
 var _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
@@ -417,6 +420,7 @@ function setActiveEstate(est) {
     _ffbAllRows = { estate: '', rows: [], loaded: false };
     _ffbProdRows = { estate: '', rows: [], loaded: false };
     _ffbBlocks = { estate: '', blocks: [], loaded: false };
+    _ffbInfo = { estate: '', sets: [], yearSet: {}, loaded: false, table: true };
     _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
     _ffbPenaltyRows = { estate: '', rows: [], loaded: false };
     _ffbExtraYears = [];
@@ -561,16 +565,15 @@ function renderFfbModule() {
 /* ── Harvesting Report ── */
 function renderFfbHarvestTab() {
     var estate = activeEstate; var tbody = document.getElementById('ffbHarvestSummaryBody');
-    if (!estate) { if (tbody) tbody.innerHTML='<tr><td colspan="15" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>'; return; }
-    Promise.all([ffbLoadAllRows(estate), ffbLoadBlocks(estate)]).then(function(res) {
-        var totalHa = res[1].reduce(function(s,b){ return s + (parseFloat(b.hectares)||0); }, 0);
-        _renderFfbHarvestSummary(res[0], totalHa);
+    if (!estate) { if (tbody) tbody.innerHTML='<tr><td colspan="16" class="text-center text-gray-400 py-6">Please select an estate.</td></tr>'; return; }
+    Promise.all([ffbLoadAllRows(estate), ffbLoadInfo(estate)]).then(function(res) {
+        if (activeEstate !== estate) return;
+        _renderFfbHarvestSummary(res[0]);
     });
 }
-function _renderFfbHarvestSummary(allRows, totalHa) {
+function _renderFfbHarvestSummary(allRows) {
     var tbody = document.getElementById('ffbHarvestSummaryBody');
     if (!tbody) return;
-    if (totalHa == null) totalHa = 0;
     var curYear = new Date().getFullYear();
     var years = [];
     allRows.forEach(function(r){if(r.ffb_mt!=null&&years.indexOf(r.year)===-1)years.push(r.year);});
@@ -590,9 +593,11 @@ function _renderFfbHarvestSummary(allRows, totalHa) {
                 ' class="w-full text-center text-xs border-0 bg-transparent focus:outline-none focus:ring-1 focus:ring-green-400 rounded px-1 py-0.5"></td>';
         }
         var totalStr=count?total.toFixed(2):'—';
+        var set=ffbSetForYear(yr); var totalHa=set?set.totalHa:0;
         var yieldStr=(count&&totalHa>0)?(total/totalHa).toFixed(2):'—';
         html+='<tr class="hover:bg-green-50">'+
-            '<td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-green-50">'+yr+'</td>'+cells+
+            '<td class="px-3 py-1.5 font-bold text-center border border-gray-200 bg-green-50">'+yr+'</td>'+
+            '<td class="px-1 py-0.5 border border-gray-200 bg-green-50">'+ffbAreaSelectHtml(yr)+'</td>'+cells+
             '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-green-50">'+totalStr+'</td>'+
             '<td class="px-3 py-1.5 font-semibold text-center border border-gray-200 bg-green-50">'+yieldStr+'</td>'+
             '<td class="px-2 py-1 text-center border border-gray-200"><button id="ffbSaveHarvestBtn_'+yr+'" onclick="ffbSaveHarvestYear('+yr+')" class="text-xs bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 font-semibold">Save</button></td></tr>';
@@ -869,20 +874,76 @@ function _estateBlockLabel(r) {
     return parts.join(' / ');
 }
 
-async function ffbLoadBlocks(estate) {
-    if (_ffbBlocks.estate === estate && _ffbBlocks.loaded) return _ffbBlocks.blocks;
-    _ffbBlocks = { estate: estate, blocks: [], loaded: false, error: null };
-    if (!estate) { _ffbBlocks.loaded = true; return []; }
+// Every estate info table of the location (latest first) with its blocks, and
+// the table each year uses for its area (Summary Harvesting Report → Area).
+async function ffbLoadInfo(estate) {
+    if (_ffbInfo.estate === estate && _ffbInfo.loaded) return _ffbInfo;
+    var info = _ffbInfo = { estate: estate, sets: [], yearSet: {}, loaded: false, table: true, error: null };
+    if (!estate) { info.loaded = true; return info; }
+    var E = encodeURIComponent(estate);
     try {
-        // Current Estate Info period only (see budget/index.html, loadCurrentEstateBlocks): the 'current'
-        // project's blocks; no current project (old data) → blocks with no project; never archived ones.
-        var E = encodeURIComponent(estate);
-        var cur = await api('port_estate_projects?select=id&estate=eq.' + E + '&status=eq.current&order=created_at.desc,id.desc&limit=1');
-        var rows = await api('port_estate_blocks?select=division,phase,block,area_ha,palm_count&estate=eq.' + E +
-            (cur && cur.length ? '&project_id=eq.' + cur[0].id : '&project_id=is.null') + '&order=division.asc,phase.asc,block.asc');
-        _ffbBlocks.blocks = (rows || []).map(function(r) { return { block_name: _estateBlockLabel(r), hectares: r.area_ha, palm_count: r.palm_count }; });
-    } catch(e) { console.error('ffbLoadBlocks error:', e); _ffbBlocks.error = e.message || String(e); }
-    _ffbBlocks.loaded = true;
+        var projects = [];
+        try { projects = await api('port_estate_projects?select=id,title,map_date,status,created_at&estate=eq.' + E + '&order=created_at.desc,id.desc') || []; } catch(e) {}
+        var rows = await api('port_estate_blocks?select=*&estate=eq.' + E + '&order=sort_order.asc,id.asc') || [];
+        var mk = function(p, list) {
+            var blocks = list.map(function(r) { return { block_name: _estateBlockLabel(r), hectares: r.area_ha, palm_count: r.palm_count }; });
+            return { id: p.id, map_date: p.map_date, status: p.status, blocks: blocks,
+                     totalHa: blocks.reduce(function(t, b) { return t + (parseFloat(b.hectares) || 0); }, 0) };
+        };
+        projects.sort(function(a, b) { return (a.status === 'current' ? 0 : 1) - (b.status === 'current' ? 0 : 1); });
+        info.sets = projects.map(function(p) { return mk(p, rows.filter(function(r) { return r.project_id === p.id; })); });
+        var loose = rows.filter(function(r) { return r.project_id == null; });   // from before History existed
+        if (loose.length) info.sets.push(mk({ id: 0, map_date: null, status: info.sets.length ? 'archived' : 'current' }, loose));
+    } catch(e) { console.error('ffbLoadInfo error:', e); info.error = e.message || String(e); }
+    try {
+        (await api('port_ffb_year_area?select=year,project_id&estate=eq.' + E) || []).forEach(function(r) { if (r.project_id != null) info.yearSet[r.year] = r.project_id; });
+    } catch(e) {   // table not set up yet: the choice stays on this computer
+        info.table = false;
+        try { info.yearSet = JSON.parse(localStorage.getItem('port_ffb_year_area:' + estate)) || {}; } catch(e2) {}
+    }
+    info.loaded = true;
+    return info;
+}
+function ffbSetForYear(year) {
+    var id = _ffbInfo.yearSet[year];
+    var hit = id == null ? null : _ffbInfo.sets.find(function(x) { return String(x.id) === String(id); });
+    return hit || _ffbInfo.sets[0] || null;
+}
+function ffbSetName(set) {
+    var m = /^(\d{4})-(\d{2})/.exec(set.map_date || '');
+    var when = m ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1] + ' ' + m[1] : '—';
+    return (m ? when : 'No map date') + (set === _ffbInfo.sets[0] && set.status === 'current' ? ' (latest)' : '');
+}
+// Area cell of a year: the latest estate info and the two before it
+function ffbAreaSelectHtml(year) {
+    var sets = _ffbInfo.sets; if (!sets.length) return '<span class="block text-center text-gray-400 text-xs" title="No Estate Info for this location yet">—</span>';
+    var cur = ffbSetForYear(year); var offer = sets.slice(0, 3); if (offer.indexOf(cur) === -1) offer.push(cur);
+    return '<select onchange="ffbSetYearArea(' + year + ',this.value)" title="Estate Info used for the area of ' + year + '" class="text-xs border border-green-200 rounded px-1 py-0.5 bg-white font-semibold" style="max-width:190px;">' +
+        offer.map(function(x) { return '<option value="' + x.id + '"' + (x === cur ? ' selected' : '') + '>' + x.totalHa.toFixed(2) + ' Ha — ' + _ffbEscHtml(ffbSetName(x)) + '</option>'; }).join('') + '</select>';
+}
+async function ffbSetYearArea(year, id) {
+    var estate = activeEstate; if (!estate) return;
+    var pid = +id || null;
+    if (pid == null && _ffbInfo.sets[0] && String(_ffbInfo.sets[0].id) === String(id)) delete _ffbInfo.yearSet[year]; else _ffbInfo.yearSet[year] = id;
+    _ffbBlocks = { estate: '', blocks: [], loaded: false };
+    var keepLocal = function() { try { localStorage.setItem('port_ffb_year_area:' + estate, JSON.stringify(_ffbInfo.yearSet)); } catch(e) {} };
+    if (_ffbInfo.table) {
+        try {
+            await api('port_ffb_year_area?on_conflict=estate,year', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}),
+                body:JSON.stringify([{estate:estate, company_id:company?company.id:null, year:year, project_id:pid}])});
+            showSyncSuccess('Area for ' + year + ' saved.');
+        } catch(e) {
+            _ffbInfo.table = false; keepLocal();
+            alert('The area choice is kept on this computer only for now. To save it for everyone, run docs/estate-info-links.sql in Supabase (SQL Editor) once.');
+        }
+    } else keepLocal();
+    if (activeEstate === estate) _renderFfbHarvestSummary(_ffbAllRows.rows);
+}
+// Blocks (and their area) of the estate info chosen for a year
+async function ffbLoadBlocks(estate, year) {
+    var info = await ffbLoadInfo(estate);
+    var set = info.estate === estate ? ffbSetForYear(year || _ffbBlockYieldYear) : null;
+    _ffbBlocks = { estate: estate, blocks: set ? set.blocks : [], loaded: true, error: info.error, set: set };
     return _ffbBlocks.blocks;
 }
 
@@ -907,7 +968,7 @@ function renderFfbBlockYieldTab() {
     if (!container) return;
     if (!estate) { container.innerHTML = '<p class="text-gray-400 py-6 text-center">Please select an estate.</p>'; return; }
     container.innerHTML = '<p class="text-gray-400 py-4 text-center text-sm">Loading...</p>';
-    Promise.all([ffbLoadBlocks(estate), ffbLoadBlockYieldData(estate, _ffbBlockYieldYear, _ffbBlockYieldMonth)]).then(function(results) {
+    Promise.all([ffbLoadBlocks(estate, _ffbBlockYieldYear), ffbLoadBlockYieldData(estate, _ffbBlockYieldYear, _ffbBlockYieldMonth)]).then(function(results) {
         _renderFfbBlockYieldTable(results[0], results[1], _ffbBlockYieldYear, _ffbBlockYieldMonth);
     });
 }
@@ -917,7 +978,7 @@ function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
     if (!blocks || !blocks.length) {
         var errMsg = (_ffbBlocks && _ffbBlocks.error) ? '<br><span class="text-red-400 text-xs">' + _ffbEscHtml(_ffbBlocks.error) + '</span>' : '';
         var estateLabel = (_ffbBlocks && _ffbBlocks.estate) ? ' &ldquo;' + _ffbEscHtml(_ffbBlocks.estate) + '&rdquo;' : '';
-        container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No locations found for estate' + estateLabel + '. Add blocks in the Locations module first.' + errMsg + '</p>';
+        container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No blocks found for' + estateLabel + '. Add blocks in Estate Info first.' + errMsg + '</p>';
         return;
     }
     var daysInMonth = new Date(year, month, 0).getDate();
@@ -925,7 +986,8 @@ function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
     yieldRows.forEach(function(r) { if (!lookup[r.day]) lookup[r.day] = {}; lookup[r.day][r.block_name] = r.ffb_mt; });
     var mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
     var monthLabel = mn[month - 1] + ' ' + year;
-    var html = '<table class="min-w-full text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
+    var html = _ffbBlocks.set ? '<p class="text-xs text-teal-700 mb-2" style="position:sticky;left:0;">Blocks and area for ' + year + ': Estate Info <b>' + _ffbEscHtml(ffbSetName(_ffbBlocks.set)) + '</b> (' + _ffbBlocks.set.totalHa.toFixed(2) + ' Ha). Change it in Harvesting Report &rarr; Area.</p>' : '';
+    html += '<table class="min-w-full text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
     html += '<thead style="position:relative;z-index:2;"><tr>';
     html += '<th class="px-3 py-2 text-left border border-teal-200 font-semibold text-teal-800 min-w-[110px]" style="position:sticky;top:0;left:0;background:#ccfbf1;">' + _ffbEscHtml(monthLabel) + '</th>';
     blocks.forEach(function(b) { html += '<th class="px-2 py-2 text-center border border-teal-200 font-semibold text-teal-800 min-w-[80px]" style="position:sticky;top:0;background:#ccfbf1;">' + _ffbEscHtml(b.block_name) + '</th>'; });
@@ -1033,8 +1095,8 @@ async function renderFfbBlockYieldSummary() {
     var estate=activeEstate;
     if(!estate){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">Please select an estate.</p>';return;}
     container.innerHTML='<p class="text-gray-400 py-4 text-center text-sm">Loading...</p>';
-    var blocks=await ffbLoadBlocks(estate);
-    if(!blocks||!blocks.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No locations found for this estate.</p>';return;}
+    var info=await ffbLoadInfo(estate);
+    if(!info.sets.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No blocks found. Add blocks in Estate Info first.</p>';return;}
     try {
         var rows=await api('port_ffb_block_yield?select=year,month,day,block_name,ffb_mt&estate=eq.'+encodeURIComponent(estate)+'&order=year.asc,month.asc,day.asc');
         rows=rows||[];
@@ -1045,13 +1107,16 @@ async function renderFfbBlockYieldSummary() {
             data[y][m][bn]=(data[y][m][bn]||0)+v;
         });
         var years=Object.keys(data).map(Number).sort(function(a,b){return a-b;});
-        var totalArea=0; blocks.forEach(function(b){totalArea+=parseFloat(b.hectares)||0;});
         if(!years.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No yield data recorded yet.</p>';return;}
-        _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container);
+        // columns: the blocks of the estate info of each year shown (newest year first), once each
+        var blocks=[],seen={};
+        years.slice().reverse().forEach(function(y){var set=ffbSetForYear(y);(set?set.blocks:[]).forEach(function(b){if(!seen[b.block_name]){seen[b.block_name]=1;blocks.push(b);}});});
+        if(!blocks.length){container.innerHTML='<p class="text-gray-400 py-6 text-center text-sm">No blocks found. Add blocks in Estate Info first.</p>';return;}
+        _renderFfbBlockYieldSummaryTable(blocks,data,years,container);
     }catch(e){container.innerHTML='<p class="text-red-500 py-4 text-center text-sm">Error loading data: '+_ffbEscHtml(e.message)+'</p>';}
 }
 
-function _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container) {
+function _renderFfbBlockYieldSummaryTable(blocks,data,years,container) {
     var mn=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     var hdrBg='#dbeafe';var areaBg='#eff6ff';var yearHdrBg='#eff6ff';var yearSumBg='#dbeafe';
     function getVal(year,month,blockName){return(data[year]&&data[year][month]&&data[year][month][blockName]!=null)?(parseFloat(data[year][month][blockName])||0):0;}
@@ -1067,21 +1132,23 @@ function _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container)
     blocks.forEach(function(b){html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:80px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">'+_ffbEscHtml(b.block_name)+'</th>';});
     html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:90px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Total (MT)</th>';
     html+='<th style="position:sticky;top:0;z-index:4;background:'+hdrBg+';min-width:75px;" class="px-2 py-2 border border-blue-200 text-blue-800 font-semibold text-center">Yield/Ha</th></tr>';
-    html+='<tr><td style="position:sticky;top:33px;left:0;z-index:3;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-xs"></td>';
-    html+='<td style="position:sticky;top:33px;left:55px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-blue-700 font-semibold text-xs">Area (Ha)</td>';
-    blocks.forEach(function(b){var ha=parseFloat(b.hectares)||0;html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 text-xs">'+ha.toFixed(2)+'</td>';});
-    html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 font-semibold text-xs">'+totalArea.toFixed(2)+'</td>';
-    html+='<td style="position:sticky;top:33px;z-index:2;background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr></thead>';
+    html+='</thead>';
     html+='<tbody style="position:relative;z-index:1;">';
     years.forEach(function(year){
         var yearBlockTotal={};var yearTotalMT=0;blocks.forEach(function(b){yearBlockTotal[b.block_name]=0;});
+        // area of this year: the estate info chosen for it in the Harvesting Report
+        var set=ffbSetForYear(year);var haOf={};var totalArea=set?set.totalHa:0;
+        (set?set.blocks:[]).forEach(function(b){haOf[b.block_name]=parseFloat(b.hectares)||0;});
+        html+='<tr><td rowspan="15" style="position:sticky;left:0;z-index:1;background:'+yearHdrBg+';vertical-align:middle;min-width:55px;" class="px-2 py-1 border border-blue-200 text-blue-800 font-bold text-xs text-center">'+year+'</td>';
+        html+='<td style="position:sticky;left:55px;z-index:1;background:'+areaBg+';min-width:72px;" class="px-2 py-1.5 border border-blue-200 text-blue-700 font-semibold text-xs" title="'+(set?_ffbEscHtml(ffbSetName(set)):'')+'">Area (Ha)</td>';
+        blocks.forEach(function(b){html+='<td style="background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 text-xs">'+(haOf[b.block_name]!=null?haOf[b.block_name].toFixed(2):'—')+'</td>';});
+        html+='<td style="background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-center text-blue-700 font-semibold text-xs">'+totalArea.toFixed(2)+'</td><td style="background:'+areaBg+';" class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr>';
         for(var m=1;m<=12;m++){
             var monthTotalMT=0;var cells='';
             blocks.forEach(function(b){var v=getVal(year,m,b.block_name);yearBlockTotal[b.block_name]+=v;monthTotalMT+=v;cells+='<td class="px-2 py-1 border border-gray-200 text-center text-gray-700 text-xs">'+v.toFixed(2)+'</td>';});
             yearTotalMT+=monthTotalMT;
             var monthYieldHa=totalArea>0?monthTotalMT/totalArea:0;
             html+='<tr class="hover:bg-blue-50">';
-            if(m===1){html+='<td rowspan="14" style="position:sticky;left:0;z-index:1;background:'+yearHdrBg+';vertical-align:middle;min-width:55px;" class="px-2 py-1 border border-blue-200 text-blue-800 font-bold text-xs text-center">'+year+'</td>';}
             html+='<td style="position:sticky;left:55px;z-index:1;background:#fff;min-width:72px;" class="px-2 py-1 border border-gray-200 text-blue-700 font-medium text-xs">'+mn[m-1]+'</td>';
             html+=cells+'<td class="px-2 py-1 border border-gray-200 text-center font-semibold text-gray-800 text-xs">'+monthTotalMT.toFixed(2)+'</td>';
             html+='<td class="px-2 py-1 border border-gray-200 text-center text-gray-700 text-xs">'+monthYieldHa.toFixed(2)+'</td></tr>';
@@ -1091,7 +1158,7 @@ function _renderFfbBlockYieldSummaryTable(blocks,data,years,totalArea,container)
         html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-900 font-bold text-xs">'+yearTotalMT.toFixed(2)+'</td><td class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr>';
         var yearYieldHa=totalArea>0?yearTotalMT/totalArea:0;
         html+='<tr style="background:'+yearSumBg+';"><td style="position:sticky;left:55px;z-index:1;background:'+yearSumBg+';min-width:72px;" class="px-2 py-1.5 border border-blue-200 text-blue-800 font-bold text-xs">Yield/Ha</td>';
-        blocks.forEach(function(b){var ha=parseFloat(b.hectares)||0;var yh=ha>0?(yearBlockTotal[b.block_name]||0)/ha:0;html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-800 font-semibold text-xs">'+yh.toFixed(2)+'</td>';});
+        blocks.forEach(function(b){var ha=haOf[b.block_name]||0;html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-800 font-semibold text-xs">'+(ha>0?((yearBlockTotal[b.block_name]||0)/ha).toFixed(2):'—')+'</td>';});
         html+='<td class="px-2 py-1.5 border border-blue-200 text-center text-blue-900 font-bold text-xs">'+yearYieldHa.toFixed(2)+'</td><td class="px-2 py-1.5 border border-blue-200 text-xs"></td></tr>';
     });
     html+='</tbody></table>';
