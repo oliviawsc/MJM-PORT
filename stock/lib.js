@@ -1174,11 +1174,33 @@ function _estateBlockLabel(r) {
     return parts.join(' / ');
 }
 
-function buildLocationOptionsHtml() {
+// The round chosen in the new-transaction form (manuring or maintenance), if its picker is shown
+function activeTxnRound() {
+    const mr = document.getElementById('txnManuringRound'), mw = document.getElementById('txnManuringWrap');
+    if (mr && mr.value && !(mw && mw.classList.contains('hidden'))) {
+        const r = manuringRounds.find(x => String(x.id) === String(mr.value)); if (r) return r;
+    }
+    const fm = document.getElementById('txnMaintRound'), fw = document.getElementById('txnMaintWrap');
+    if (fm && fm.value && !(fw && fw.classList.contains('hidden'))) {
+        const r = fieldMaintRounds.find(x => String(x.id) === String(fm.value)); if (r) return r;
+    }
+    return null;
+}
+// Blocks offered for a round: the blocks ticked in the round, from the Estate Info it was
+// planned on. No round: the current Estate Info.
+function blocksForRound(round) {
+    if (!round) return estateBlocks.slice();
+    const list = roundEstateBlocks(round);
+    const picked = Array.isArray(round.blocks) ? round.blocks.map(b => (b && (b.blockName || b.name)) || b) : [];
+    return picked.length ? list.filter(b => picked.includes(_estateBlockLabel(b))) : list.slice();
+}
+
+function buildLocationOptionsHtml(round) {
     const d = I18N[currentLang] || I18N['en'];
     const noneOpt  = `<option value="None/Storage">${d.opt_none_storage || 'None/Storage'}</option>`;
 
-    var blocks = estateBlocks.slice();
+    if (round === undefined) round = activeTxnRound(); // the Block list follows the chosen round
+    var blocks = blocksForRound(round);
     var optionsHtml;
 
     // Flat list — full label as both value and display text so the stored
@@ -1245,9 +1267,14 @@ function refreshTxnRowLocations() {
     document.querySelectorAll('#txnRowsBody .txn-row-loc').forEach(function(sel) {
         const prev = sel.value;
         sel.innerHTML = opts;
-        if (prev) sel.value = prev;
+        if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
     });
 }
+// Choosing (or changing) the round changes the blocks offered in the breakdown rows
+['txnManuringRound', 'txnMaintRound'].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', refreshTxnRowLocations);
+});
 
 function saveTransaction() {
     const e = { target: document.getElementById('txnForm') };
@@ -4579,7 +4606,12 @@ function openEditTxnModal(id) {
 
     // Populate location dropdown and pre-select current value
     const locSel = document.getElementById('editTxnLocation');
-    locSel.innerHTML = buildLocationOptionsHtml();
+    const tRound = (t.manuringRoundId && manuringRounds.find(r => String(r.id) === String(t.manuringRoundId)))
+                || (t.maintRoundId && fieldMaintRounds.find(r => String(r.id) === String(t.maintRoundId))) || null;
+    locSel.innerHTML = buildLocationOptionsHtml(t.type === 'In' ? null : tRound);
+    if (t.location && ![...locSel.options].some(o => o.value === t.location)) {
+        const o = document.createElement('option'); o.value = t.location; o.textContent = t.location; locSel.appendChild(o);
+    }
     locSel.value = t.location;
 
     // Show manuring round picker only for Fertilizer Out
@@ -4646,6 +4678,31 @@ function clearEditTxnPicture() { _photoSetPhotos('editTxn', []); }
 
 // Re-evaluate manuring wrap when type changes inside the edit modal
 document.getElementById('editTxnType')?.addEventListener('change', () => toggleEditManuringWrap(null));
+
+// In the edit form the Block list follows the chosen round, like the new-transaction form
+function editTxnActiveRound() {
+    const mw = document.getElementById('editTxnManuringWrap'), mr = document.getElementById('editTxnManuringRound');
+    if (mr && mr.value && !(mw && mw.classList.contains('hidden'))) {
+        const r = manuringRounds.find(x => String(x.id) === String(mr.value)); if (r) return r;
+    }
+    const fw = document.getElementById('editTxnMaintWrap'), fm = document.getElementById('editTxnMaintRound');
+    if (fm && fm.value && !(fw && fw.classList.contains('hidden'))) {
+        const r = fieldMaintRounds.find(x => String(x.id) === String(fm.value)); if (r) return r;
+    }
+    return null;
+}
+function refreshEditTxnLocation() {
+    const locSel = document.getElementById('editTxnLocation');
+    if (!locSel) return;
+    if (document.getElementById('editTxnType').value === 'In') return; // In Store goes to the store, not a block: kept as is
+    const prev = locSel.value;
+    locSel.innerHTML = buildLocationOptionsHtml(editTxnActiveRound());
+    if (prev && [...locSel.options].some(o => o.value === prev)) locSel.value = prev; // keep the block if the round has it
+}
+['editTxnManuringRound', 'editTxnMaintRound'].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', refreshEditTxnLocation);
+});
 
 function saveEditTransaction() {
     const id  = parseInt(document.getElementById('editTxnId').value, 10);
