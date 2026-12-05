@@ -4273,36 +4273,38 @@ function renderLiveStockChart() {
    Called after any create/update/delete or page change.
    ----------------------------------------------------------------- */
 function refreshAll() {
-    populateItemDropdowns();
-    populateLocationDropdowns();
-    if (typeof refreshTxnRowLocations === 'function') refreshTxnRowLocations();
-    renderItemsTable();
-    renderLocationGrid();
-    renderMrBlocksGrid();
-    renderFmBlocksGrid();
-    renderLiveStock();
-    updateDashDateDisplay();
-    renderLiveStockChart();
-    renderSummary();
-    renderLedger();
-    renderDashboard();
-    renderManuringRounds();
-    renderManuringHistory();
-    renderRoundProgress();
-    renderFieldMaintRounds();
-    renderMaintProgressDropdowns(); // populate mpRound, mpBlock, ciItem
-    renderCiTable();
-    renderMaintProgressTables();    // all 4 progress/usage tables
-    updateManuringVisibility();
-    if (typeof renderFertRecord === 'function') renderFertRecord();
-    if (typeof renderChemRecord === 'function') renderChemRecord();
-    if (typeof renderPlantRecord === 'function') renderPlantRecord();
-    if (typeof renderRainfallTxns === 'function') renderRainfallTxns();
-    if (typeof renderRainfallReport === 'function') renderRainfallReport();
-    if (typeof renderRainfallSummary === 'function') renderRainfallSummary();
-    if (typeof renderToolsTxns === 'function') renderToolsTxns();
-    if (typeof renderToolsStockSummary === 'function') renderToolsStockSummary();
-    if (typeof renderToolsRecord === 'function') renderToolsRecord();
+    // Wrap every call so a crash in one render function never blocks the rest.
+    const _s = (fn, label) => { try { fn(); } catch(e) { console.error('[refreshAll:' + label + ']', e); } };
+    _s(populateItemDropdowns,       'populateItemDropdowns');
+    _s(populateLocationDropdowns,   'populateLocationDropdowns');
+    if (typeof refreshTxnRowLocations === 'function') _s(refreshTxnRowLocations, 'refreshTxnRowLocations');
+    _s(renderItemsTable,            'renderItemsTable');
+    _s(renderLocationGrid,          'renderLocationGrid');
+    _s(renderMrBlocksGrid,          'renderMrBlocksGrid');
+    _s(renderFmBlocksGrid,          'renderFmBlocksGrid');
+    _s(renderLiveStock,             'renderLiveStock');
+    _s(updateDashDateDisplay,       'updateDashDateDisplay');
+    _s(renderLiveStockChart,        'renderLiveStockChart');
+    _s(renderSummary,               'renderSummary');
+    _s(renderLedger,                'renderLedger');
+    _s(renderDashboard,             'renderDashboard');
+    _s(renderManuringRounds,        'renderManuringRounds');
+    _s(renderManuringHistory,       'renderManuringHistory');
+    _s(renderRoundProgress,         'renderRoundProgress');
+    _s(renderFieldMaintRounds,      'renderFieldMaintRounds');
+    _s(renderMaintProgressDropdowns,'renderMaintProgressDropdowns');
+    _s(renderCiTable,               'renderCiTable');
+    _s(renderMaintProgressTables,   'renderMaintProgressTables');
+    _s(updateManuringVisibility,    'updateManuringVisibility');
+    if (typeof renderFertRecord === 'function')      _s(renderFertRecord,      'renderFertRecord');
+    if (typeof renderChemRecord === 'function')      _s(renderChemRecord,      'renderChemRecord');
+    if (typeof renderPlantRecord === 'function')     _s(renderPlantRecord,     'renderPlantRecord');
+    if (typeof renderRainfallTxns === 'function')    _s(renderRainfallTxns,    'renderRainfallTxns');
+    if (typeof renderRainfallReport === 'function')  _s(renderRainfallReport,  'renderRainfallReport');
+    if (typeof renderRainfallSummary === 'function') _s(renderRainfallSummary, 'renderRainfallSummary');
+    if (typeof renderToolsTxns === 'function')       _s(renderToolsTxns,       'renderToolsTxns');
+    if (typeof renderToolsStockSummary === 'function') _s(renderToolsStockSummary, 'renderToolsStockSummary');
+    if (typeof renderToolsRecord === 'function')     _s(renderToolsRecord,     'renderToolsRecord');
 }
 
 /* -----------------------------------------------------------------
