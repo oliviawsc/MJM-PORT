@@ -281,6 +281,80 @@ async function drainSyncQueue() {
     }
 }
 
+/* ── record photos saved to Supabase ─────────────────────────────
+   A photo is shrunk (800 px, like rainfall) and kept on the phone as a data URL until the
+   next sync. The sync uploads it to Storage (bucket port-photos) and saves the photo
+   links on the record with its own update, so the bulk upsert of the other fields never
+   touches (or wipes) photos. Stock records keep up to 5 photos in `pictures`; `picture`
+   is the first one, which Plantation Operation shows. Rainfall records have 1 (`picture`).
+   A record whose photos changed on this phone carries _photoSync until they are sent. */
+const PHOTO_BUCKET = 'port-photos';
+const MAX_PHOTOS   = 5;
+function _photoIsData(u) { return typeof u === 'string' && u.indexOf('data:') === 0; }
+function _photoRecordPhotos(r) {
+    if (!r) return [];
+    if (Array.isArray(r.pictures) && r.pictures.length) return r.pictures.filter(Boolean);
+    return r.picture ? [r.picture] : [];
+}
+async function _photoUploadPhoto(dataUrl, estate, table, id) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const rnd  = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2));
+    const path = table + '/' + String(estate || 'estate').replace(/[^A-Za-z0-9_-]+/g, '_') + '/' + id + '-' + rnd + '.jpg';
+    const up = await supabaseClient.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
+    if (up.error) throw up.error;
+    return supabaseClient.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+async function _photoSyncPhotos(table, estate, data) {
+    if (table !== 'port_transactions' && table !== 'port_rainfall_txns') return true;
+    const multi = table === 'port_transactions';
+    const todo = (data || []).filter(r => r && (r._photoSync || _photoRecordPhotos(r).some(_photoIsData)));
+    if (!todo.length) return true;
+    const uploaded = new Map(); // one stock-out over several blocks shares its photos: upload each once
+    let ok = true;
+    for (const r of todo) {
+        try {
+            const urls = [];
+            for (const u of _photoRecordPhotos(r).slice(0, multi ? MAX_PHOTOS : 1)) {
+                if (!_photoIsData(u)) { urls.push(u); continue; }
+                if (!uploaded.has(u)) uploaded.set(u, await _photoUploadPhoto(u, estate, table, r.id));
+                urls.push(uploaded.get(u));
+            }
+            const patch = multi ? { picture: urls[0] || null, pictures: urls.length ? urls : null } : { picture: urls[0] || null };
+            Object.assign(r, patch); r._photoSync = true; // links kept even if the save below fails: no second upload
+            const res = await supabaseClient.from(table).update(patch).eq('id', r.id);
+            if (res.error) throw res.error;
+            delete r._photoSync;
+        } catch (e) { ok = false; console.error('[Photos] ' + table + ' ' + r.id, e); }
+    }
+    try { cacheSet(table + '::' + estate, JSON.stringify(data)); } catch (e) {}
+    // The drain path syncs a copy read from the phone: bring the links into the open estate's list too
+    if (estate === activeEstate) {
+        const live = multi ? transactions : rainfallTxns;
+        if (live !== data) todo.forEach(r => {
+            const m = live.find(x => String(x.id) === String(r.id));
+            if (m) { m.picture = r.picture; if (multi) m.pictures = r.pictures; if (r._photoSync) m._photoSync = true; else delete m._photoSync; }
+        });
+    }
+    if (!ok && navigator.onLine) showSyncError('Some photos could not be uploaded yet. They will be sent at the next sync.');
+    return ok;
+}
+// Records loaded from Supabase: keep photos this phone has not sent yet (or never could)
+function _photoKeepLocalPhotos(sbRows, localRows) {
+    const byId = new Map((localRows || []).map(r => [String(r.id), r]));
+    let pending = false;
+    (sbRows || []).forEach(r => {
+        const l = byId.get(String(r.id));
+        if (!l) return;
+        const lp = _photoRecordPhotos(l);
+        if (l._photoSync || (lp.some(_photoIsData) && !_photoRecordPhotos(r).length)) {
+            r.picture = l.picture || null;
+            if (l.pictures !== undefined) r.pictures = l.pictures;
+            r._photoSync = true; pending = true;
+        }
+    });
+    return pending;
+}
+
 // Internal: attempt one sync for a given estate (may differ from activeEstate
 // when draining the queue after an estate switch).
 async function _executeSyncForEstate(key, estate, data) {
@@ -306,6 +380,8 @@ async function _executeSyncForEstate(key, estate, data) {
             const tagged = data.map(r => {
                 const rec = { ...r, estate };
                 delete rec.picture;
+                delete rec.pictures;       // photos are sent separately (_photoSyncPhotos)
+                delete rec._photoSync;
                 if (rec.created_at == null) delete rec.created_at;
                 if (_syncCoId) rec.company_id = _syncCoId;
                 return rec;
@@ -324,6 +400,8 @@ async function _executeSyncForEstate(key, estate, data) {
         }
 
         lastKnownIds[table] = currentIds;
+        // photos go up on their own — uploaded to Storage, then their links saved on each record
+        if (!(await _photoSyncPhotos(table, estate, data))) return false;
         return true;
     } catch (err) {
         if (!navigator.onLine) return false;
@@ -557,6 +635,7 @@ async function loadFromSupabase() {
                 !tombstoneIds.has(String(r.id)) &&
                 !prevKnown.has(r.id)   // not previously confirmed in Supabase = truly new local
             );
+            const _photoPend = _photoKeepLocalPhotos(filtered, transactions); // photos not sent yet
             transactions = [...filtered, ...localUnsynced];
             // Update lastKnownIds to reflect what is actually in Supabase now
             lastKnownIds.port_transactions = new Set(transactions.map(r => r.id));
@@ -568,7 +647,7 @@ async function loadFromSupabase() {
                     cacheSet(_estKey.transactions, JSON.stringify(transactions));
                 } catch(e) {}
             }
-            if (localUnsynced.length > 0) syncToSupabase(STORAGE_KEYS.transactions, transactions);
+            if (localUnsynced.length > 0 || _photoPend) syncToSupabase(STORAGE_KEYS.transactions, transactions);
         }
         if (!roundsRes.error && roundsRes.data !== null) manuringRounds   = roundsRes.data;
         if (!fmRoundsRes.error && fmRoundsRes.data !== null) fieldMaintRounds = fmRoundsRes.data;
@@ -580,6 +659,7 @@ async function loadFromSupabase() {
             // (e.g. records saved before Supabase sync was added) and push them up.
             const keys0 = getEstateKeys(activeEstate);
             const localRf = JSON.parse(localStorage.getItem(keys0.rainfallTxns)) || [];
+            const _photoRfPend = _photoKeepLocalPhotos(sbRf, localRf); // photos not sent yet
             const sbIds = new Set(sbRf.map(r => String(r.id)));
             const unsynced = localRf.filter(r => !sbIds.has(String(r.id)));
             let merged = unsynced.length > 0 ? [...sbRf, ...unsynced] : sbRf;
@@ -592,8 +672,8 @@ async function loadFromSupabase() {
             const deduped = Object.values(byDate);
             const hadDuplicates = deduped.length < merged.length;
             rainfallTxns = deduped.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-            if (unsynced.length > 0 || hadDuplicates) {
-                // Push cleaned data back to Supabase (removes duplicates + adds unsynced)
+            if (unsynced.length > 0 || hadDuplicates || _photoRfPend) {
+                // Push cleaned data back to Supabase (removes duplicates + adds unsynced; unsent photos)
                 syncToSupabase(STORAGE_KEYS.rainfallTxns, rainfallTxns);
             }
         }
@@ -1220,7 +1300,8 @@ function saveTransaction() {
         const baseDate    = document.getElementById('txnDate').value;
         const baseRemarks = (document.getElementById('txnRemarks') ? document.getElementById('txnRemarks').value.trim() : '');
         const baseId      = Date.now();
-        const pictureData = getTxnPictureBase64();
+        const photoList   = _photoGetPhotos('txn'); // up to 5 photos
+        const pictureData = photoList[0] || null;
         const currentUserName = (loadSession() && loadSession().name) || 'Unknown User';
         parsedRows.forEach((r, idx) => {
             transactions.push({
@@ -1241,6 +1322,8 @@ function saveTransaction() {
                 maintRoundId: maintRoundId,
                 maintRoundName: maintRoundName,
                 picture: pictureData,
+                pictures: photoList.length ? photoList : null,
+                _photoSync: photoList.length > 0,
                 user: currentUserName
             });
         });
@@ -1268,7 +1351,8 @@ function saveTransaction() {
     const qtyUnitSel= document.getElementById('txnQtyUnit').value;
     const baseQty   = convertToBase(rawQty, qtyUnitSel, item);
     const enteredUnit = qtyUnitSel === 'package' ? (item.packageUnit || item.unit) : (item.baseUnit || item.unit);
-    const pictureData = getTxnPictureBase64();
+    const photoList   = _photoGetPhotos('txn'); // up to 5 photos
+    const pictureData = photoList[0] || null;
 
     const newTxn = {
         id: Date.now(),
@@ -1286,6 +1370,8 @@ function saveTransaction() {
         manuringRoundId: manuringRoundId,
         manuringRoundName: manuringRoundName,
         picture: pictureData,
+        pictures: photoList.length ? photoList : null,
+        _photoSync: photoList.length > 0,
         user: (loadSession() && loadSession().name) || 'Unknown User'
     };
     transactions.push(newTxn);
@@ -2147,8 +2233,8 @@ function renderSummary() {
             <td class="${cellCls}" data-label="${d.col_user}">${t.user}</td>
             <td class="${cellCls}">
                 ${t.picture
-                    ? `<img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
-                           style="width:56px;height:56px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid #d1fae5;" />`
+                    ? `<span style="position:relative;display:inline-block;"><img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
+                           style="width:56px;height:56px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid #d1fae5;" />${_photoRecordPhotos(t).length > 1 ? `<span style="position:absolute;right:-6px;bottom:-6px;background:#166534;color:#fff;font-size:11px;font-weight:700;border-radius:10px;padding:1px 6px;">+${_photoRecordPhotos(t).length - 1}</span>` : ''}</span>`
                     : '<span class="text-gray-300 text-xs">—</span>'}
             </td>
             <td class="${cellCls}">
@@ -4496,16 +4582,8 @@ function openEditTxnModal(id) {
 
     document.getElementById('editTxnModal').classList.remove('hidden');
 
-    // Populate picture preview
-    const editPreview = document.getElementById('editTxnPicturePreview');
-    const editWrap    = document.getElementById('editTxnPicturePreviewWrap');
-    if (t.picture) {
-        editPreview.src = t.picture;
-        editWrap.style.display = 'flex';
-    } else {
-        editPreview.src = '';
-        editWrap.style.display = 'none';
-    }
+    // Populate pictures (up to 5)
+    _photoSetPhotos('editTxn', _photoRecordPhotos(t));
 }
 
 function toggleEditManuringWrap(t) {
@@ -4536,29 +4614,9 @@ function closeEditTxnModal() {
     clearEditTxnPicture();
 }
 
-function previewEditTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-        document.getElementById('editTxnPicturePreview').src = e.target.result;
-        const _w = document.getElementById('editTxnPicturePreviewWrap');
-        if (_w) _w.style.display = 'flex';
-    };
-    reader.readAsDataURL(input.files[0]);
-}
+function previewEditTxnPicture(input) { _photoAddPhotos('editTxn', input); } // up to 5, shrunk
 
-function clearEditTxnPicture() {
-    const inp1 = document.getElementById('editTxnPicture');
-    const inp2 = document.getElementById('editTxnPictureCamera');
-    const inp3 = document.getElementById('editTxnPictureFile');
-    const prev = document.getElementById('editTxnPicturePreview');
-    const wrap = document.getElementById('editTxnPicturePreviewWrap');
-    if (inp1) inp1.value = '';
-    if (inp2) inp2.value = '';
-    if (inp3) inp3.value = '';
-    if (prev) prev.src  = '';
-    if (wrap) wrap.style.display = 'none';
-}
+function clearEditTxnPicture() { _photoSetPhotos('editTxn', []); }
 
 // Re-evaluate manuring wrap when type changes inside the edit modal
 document.getElementById('editTxnType')?.addEventListener('change', () => toggleEditManuringWrap(null));
@@ -4607,11 +4665,10 @@ function saveEditTransaction() {
         ? rawEditQty * editFactor   // convert package → base
         : rawEditQty;               // already base
 
-    // Read picture — keep existing if no new one selected
-    const editPrevImg = document.getElementById('editTxnPicturePreview');
-    const newPicture  = (editPrevImg && editPrevImg.src && editPrevImg.src.startsWith('data:'))
-        ? editPrevImg.src
-        : (t.picture || null);
+    // the photos as left in the form (up to 5; existing ones are pre-filled)
+    const editPhotos  = _photoGetPhotos('editTxn');
+    const newPicture  = editPhotos[0] || null;
+    const photosChanged = JSON.stringify(editPhotos) !== JSON.stringify(_photoRecordPhotos(t));
 
     transactions[idx] = {
         ...t,
@@ -4621,6 +4678,8 @@ function saveEditTransaction() {
         location:          document.getElementById('editTxnLocation').value,
         remarks:           t.remarks || '',
         picture:           newPicture,
+        pictures:          editPhotos.length ? editPhotos : null,
+        _photoSync:     photosChanged || !!t._photoSync,
         manuringRoundId,
         manuringRoundName,
         maintRoundId,
@@ -4864,6 +4923,9 @@ const I18N = {
         txn_lbl_picture:     'Supporting Picture',
         txn_picture_hint:    '(Optional — photo of delivery note, DO, or site)',
         photo_tap_hint:      'Tap to select a photo',
+        photo_tap_hint_multi:'Tap to add photos (up to 5)',
+        photo_max:           'You can attach up to 5 photos.',
+        photo_count:         'photos',
         hub_anak_sawit:          'Oil Palm Seedling',
         hub_peralatan:           'Tools',
         mobile_lbl_baki_stok:    'Balance Stock',
@@ -5392,6 +5454,9 @@ const I18N = {
         txn_lbl_picture:     'Gambar Sokongan',
         txn_picture_hint:    '(Pilihan — gambar nota penghantaran, DO, atau tapak)',
         photo_tap_hint:      'Ketik untuk pilih gambar',
+        photo_tap_hint_multi:'Ketik untuk tambah gambar (maksimum 5)',
+        photo_max:           'Maksimum 5 gambar sahaja.',
+        photo_count:         'gambar',
         hub_anak_sawit:          'Anak Sawit',
         hub_peralatan:           'Peralatan',
         mobile_lbl_baki_stok:    'Baki Stok',
@@ -6070,6 +6135,7 @@ function selectEditTxnType(type) {
 /* ── Photo source picker ───────────────────────────────────────── */
 var _photoMenuTarget = null;
 function showPhotoSelectMenu(target) {
+    if (_photoPhotoSets[target] && _photoPhotoSets[target].length >= MAX_PHOTOS) { alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.')); return; }
     _photoMenuTarget = target;
     var menu = document.getElementById('photoSelectMenu');
     if (menu) menu.style.display = 'flex';
@@ -9695,41 +9761,117 @@ ${reportEl.innerHTML}
    ================================================================= */
 
 /** Called when the user selects a file — shows thumbnail preview */
-function previewTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    const file = input.files[0];
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        document.getElementById('txnPicturePreview').src = e.target.result;
-        const _wrap = document.getElementById('txnPicturePreviewWrap');
-        if (_wrap) { _wrap.style.display = 'flex'; _wrap.classList.remove('hidden'); }
-        const fn = document.getElementById('txnPictureFilename');
-        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
+function previewTxnPicture(input) { _photoAddPhotos('txn', input); } // up to 5, shrunk
+
+/** Returns the first chosen picture, or null if none (_photoGetPhotos('txn') has them all) */
+function getTxnPictureBase64() { return _photoGetPhotos('txn')[0] || null; }
+
+/* Shrink a photo: longest side at most maxPx, JPEG at the given quality (as the Rainfall page does) */
+function _compressImageDataUrl(dataUrl, maxPx, quality, callback) {
+    const img = new Image();
+    img.onload = function() {
+        let w = img.width, h = img.height;
+        if (w > maxPx || h > maxPx) {
+            if (w >= h) { h = Math.round(h * maxPx / w); w = maxPx; }
+            else        { w = Math.round(w * maxPx / h); h = maxPx; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        callback(canvas.toDataURL('image/jpeg', quality));
     };
-    reader.readAsDataURL(file);
+    img.onerror = function() { callback(dataUrl); }; // fallback: keep original
+    img.src = dataUrl;
 }
 
-/** Returns the base64 data URL of the selected picture, or null if none */
-function getTxnPictureBase64() {
-    const preview = document.getElementById('txnPicturePreview');
-    if (!preview || !preview.src || preview.src === window.location.href) return null;
-    return preview.src.startsWith('data:') ? preview.src : null;
+/* ── up to 5 photos per form, each shrunk like rainfall photos (800 px, JPEG 0.6) ── */
+var _photoPhotoSets = { txn: [], toolsTxnPic: [], editTxn: [] };
+var _PHOTO_UI = {
+    txn:         { wrap: 'txnPicturePreviewWrap',     inputs: ['txnPicture', 'txnPictureCamera', 'txnPictureFile'],                         fn: 'txnPictureFilename' },
+    toolsTxnPic: { wrap: 'toolsTxnPicPreviewWrap',    inputs: ['toolsTxnPicPicture', 'toolsTxnPicPictureCamera', 'toolsTxnPicPictureFile'], fn: 'toolsTxnPicFilename' },
+    editTxn:     { wrap: 'editTxnPicturePreviewWrap', inputs: ['editTxnPicture', 'editTxnPictureCamera', 'editTxnPictureFile'] }
+};
+function _photoGetPhotos(prefix) { return (_photoPhotoSets[prefix] || []).slice(); }
+function _photoSetPhotos(prefix, list) {
+    _photoPhotoSets[prefix] = (list || []).filter(Boolean).slice(0, MAX_PHOTOS);
+    var ui = _PHOTO_UI[prefix];
+    if (ui) ui.inputs.forEach(function(id) { var el = document.getElementById(id); if (el) el.value = ''; });
+    _photoRenderPhotos(prefix);
+}
+function _photoRemovePhoto(prefix, i) {
+    var l = _photoGetPhotos(prefix); l.splice(i, 1);
+    _photoPhotoSets[prefix] = l; _photoRenderPhotos(prefix);
+}
+function _photoPhotoText(k, fb) { var d = I18N[currentLang] || I18N['en']; return d[k] || fb; }
+function _photoAddPhotos(prefix, input) {
+    var files = Array.prototype.slice.call((input && input.files) || []);
+    if (input) input.value = '';
+    if (!files.length) return;
+    var room = MAX_PHOTOS - _photoGetPhotos(prefix).length;
+    if (files.length > room) alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.'));
+    files.slice(0, Math.max(0, room)).forEach(function(file) {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            _compressImageDataUrl(e.target.result, 800, 0.6, function(small) {
+                if (_photoPhotoSets[prefix].length >= MAX_PHOTOS) return;
+                _photoPhotoSets[prefix].push(small);
+                _photoRenderPhotos(prefix);
+            });
+        };
+        reader.readAsDataURL(file);
+    });
+}
+function _photoRenderPhotos(prefix) {
+    var ui = _PHOTO_UI[prefix]; if (!ui) return;
+    var wrap = document.getElementById(ui.wrap); if (!wrap) return;
+    var list = _photoPhotoSets[prefix] || [];
+    var grid = wrap.querySelector('.mtp-photo-grid');
+    if (!grid) {
+        Array.prototype.forEach.call(wrap.children, function(c) { c.style.display = 'none'; }); // the old single preview
+        grid = document.createElement('div');
+        grid.className = 'mtp-photo-grid';
+        grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;width:100%;';
+        var cnt = document.createElement('div');
+        cnt.className = 'mtp-photo-count';
+        cnt.style.cssText = 'font-size:12px;color:#166534;font-weight:600;font-family:Inter,sans-serif;';
+        wrap.appendChild(grid); wrap.appendChild(cnt);
+    }
+    grid.innerHTML = list.map(function(u, i) {
+        return '<div style="position:relative;aspect-ratio:1/1;">'
+            + '<img src="' + u + '" alt="" onclick="_photoViewPhotos(_photoGetPhotos(\'' + prefix + '\'),' + i + ')" style="width:100%;height:100%;object-fit:cover;border-radius:10px;border:2px solid #86EFAC;cursor:pointer;" />'
+            + '<button type="button" aria-label="Remove" onclick="_photoRemovePhoto(\'' + prefix + '\',' + i + ')" style="position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:#DC2626;color:#fff;font-size:12px;line-height:18px;cursor:pointer;padding:0;">✕</button>'
+            + '</div>';
+    }).join('');
+    wrap.querySelector('.mtp-photo-count').textContent = list.length + ' / ' + MAX_PHOTOS + ' ' + _photoPhotoText('photo_count', 'photos');
+    wrap.style.display = list.length ? 'flex' : 'none';
+    wrap.classList.toggle('hidden', !list.length);
+    if (ui.fn) { var fn = document.getElementById(ui.fn); if (fn) { fn.textContent = ''; fn.classList.add('hidden'); } }
+}
+// Full-screen viewer for a record's photos, with previous / next
+function _photoViewPhotos(list, start) {
+    list = (list || []).filter(Boolean); if (!list.length) return;
+    var i = Math.min(Math.max(start || 0, 0), list.length - 1);
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px;';
+    var img = document.createElement('img');
+    img.style.cssText = 'max-width:100%;max-height:84vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
+    var cnt = document.createElement('div');
+    cnt.style.cssText = 'position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#fff;font:600 14px Inter,sans-serif;';
+    var btn = function(txt, css, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'position:absolute;background:rgba(255,255,255,.18);border:none;color:#fff;font-size:24px;width:44px;height:44px;border-radius:50%;cursor:pointer;' + css; b.onclick = function(e) { e.stopPropagation(); fn(); }; return b; };
+    var show = function() { img.src = list[i]; cnt.textContent = list.length > 1 ? (i + 1) + ' / ' + list.length : ''; };
+    ov.appendChild(img); ov.appendChild(cnt);
+    ov.appendChild(btn('✕', 'top:16px;right:16px;font-size:20px;', function() { ov.remove(); }));
+    if (list.length > 1) {
+        ov.appendChild(btn('‹', 'left:10px;top:50%;margin-top:-22px;', function() { i = (i - 1 + list.length) % list.length; show(); }));
+        ov.appendChild(btn('›', 'right:10px;top:50%;margin-top:-22px;', function() { i = (i + 1) % list.length; show(); }));
+    }
+    ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+    show(); document.body.appendChild(ov);
 }
 
 /** Clears the picture upload field and preview */
 function clearTxnPicture() {
-    const input1  = document.getElementById('txnPicture');
-    const input2  = document.getElementById('txnPictureCamera');
-    const input3  = document.getElementById('txnPictureFile');
-    const preview = document.getElementById('txnPicturePreview');
-    const wrap    = document.getElementById('txnPicturePreviewWrap');
-    const fn      = document.getElementById('txnPictureFilename');
-    if (input1)  input1.value  = '';
-    if (input2)  input2.value  = '';
-    if (input3)  input3.value  = '';
-    if (preview) preview.src   = '';
-    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
-    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+    _photoSetPhotos('txn', []); // up to 5 photos
 }
 
 /* =================================================================
@@ -9738,19 +9880,7 @@ function clearTxnPicture() {
 function viewTxnPicture(id) {
     const txn = transactions.find(t => String(t.id) === String(id));
     if (!txn || !txn.picture) { alert('No picture available for this transaction.'); return; }
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;';
-    overlay.onclick = () => overlay.remove();
-    const img = document.createElement('img');
-    img.src = txn.picture;
-    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
-    const close = document.createElement('button');
-    close.textContent = '✕';
-    close.style.cssText = 'position:absolute;top:16px;right:20px;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:40px;height:40px;border-radius:50%;cursor:pointer;';
-    close.onclick = () => overlay.remove();
-    overlay.appendChild(img);
-    overlay.appendChild(close);
-    document.body.appendChild(overlay);
+    _photoViewPhotos(_photoRecordPhotos(txn), 0); // every photo of the record
 }
 
 /* =================================================================
@@ -10335,7 +10465,7 @@ function renderToolsTxns() {
             ? '<span style="background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">In Store</span>'
             : '<span style="background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">Out Store</span>';
         var photoCell = t.picture
-            ? '<button onclick="viewToolsTxnPicture(\'' + t.id + '\')" style="background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;cursor:pointer;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;">📷 View</button>'
+            ? '<button onclick="viewToolsTxnPicture(\'' + t.id + '\')" style="background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;cursor:pointer;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;">📷 View' + (_photoRecordPhotos(t).length > 1 ? ' (' + _photoRecordPhotos(t).length + ')' : '') + '</button>'
             : '<span style="color:#9CA3AF;font-size:12px;">—</span>';
         var bal = calcToolsBalanceUpTo(t.itemName, t);
         var balColor = bal < 0 ? '#DC2626' : '#166534';
@@ -10396,15 +10526,8 @@ function showToolsTxnForm(editId) {
                     chk.checked = chk.value === (txn.itemName || '');
                 });
             }
-            // Pre-populate photo
-            if (txn.picture) {
-                var prev = document.getElementById('toolsTxnPicPreview');
-                var wrap = document.getElementById('toolsTxnPicPreviewWrap');
-                if (prev) prev.src = txn.picture;
-                if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
-            } else {
-                clearToolsTxnPicture();
-            }
+            // Pre-populate photos (up to 5)
+            _photoSetPhotos('toolsTxnPic', _photoRecordPhotos(txn));
         }
     } else {
         document.getElementById('toolsTxnFormTitle').textContent = d.tools_form_add_title || 'Add Tools Transaction';
@@ -10450,7 +10573,13 @@ function saveToolsTransaction() {
     btnLoad(btn);
     setTimeout(function() {
         try {
-            var pictureData = getToolsTxnPictureBase64();
+            var toolsPhotos = _photoGetPhotos('toolsTxnPic'); // up to 5 photos
+            var pictureData = toolsPhotos[0] || null;
+            var photoFields = { picture: pictureData, pictures: toolsPhotos.length ? toolsPhotos : null, _photoSync: true };
+            var photoFieldsFor = function(old) { // edit: mark for sending only when the photos changed
+                var same = JSON.stringify(toolsPhotos) === JSON.stringify(_photoRecordPhotos(old));
+                return Object.assign({}, photoFields, { _photoSync: !same || !!old._photoSync });
+            };
             if (type === 'In Store') {
                 // In Store: single item + quantity
                 var inItemName = ((document.getElementById('toolsInStoreItem') || {}).value || '').trim();
@@ -10464,9 +10593,8 @@ function saveToolsTransaction() {
                             date: date, type: type, itemName: inItemName,
                             itemId: inItem ? inItem.id : transactions[idx].itemId,
                             qty: inQty, unit: inItem ? (inItem.unit || '') : '',
-                            category: 'Tools', remarks: worker,
-                            picture: pictureData !== null ? pictureData : transactions[idx].picture
-                        });
+                            category: 'Tools', remarks: worker
+                        }, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     transactions.push({
@@ -10475,7 +10603,8 @@ function saveToolsTransaction() {
                         category: 'Tools', qty: inQty,
                         unit: inItem ? (inItem.unit || '') : '',
                         location: activeEstate || '', remarks: worker,
-                        picture: pictureData, user: username
+                        picture: pictureData, user: username,
+                        pictures: photoFields.pictures, _photoSync: toolsPhotos.length > 0
                     });
                 }
             } else {
@@ -10489,9 +10618,8 @@ function saveToolsTransaction() {
                         transactions[idx] = Object.assign({}, transactions[idx], {
                             date: date, type: type, itemName: itemName, unit: unit,
                             itemId: item ? item.id : transactions[idx].itemId,
-                            category: 'Tools', remarks: worker,
-                            picture: pictureData !== null ? pictureData : transactions[idx].picture
-                        });
+                            category: 'Tools', remarks: worker
+                        }, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     var baseId = Date.now();
@@ -10509,6 +10637,8 @@ function saveToolsTransaction() {
                             location: activeEstate || '',
                             remarks:  worker,
                             picture:  pictureData,
+                            pictures: photoFields.pictures,
+                            _photoSync: toolsPhotos.length > 0,
                             user:     username
                         });
                     });
@@ -10725,46 +10855,15 @@ window.calcToolsBalance          = calcToolsBalance;
 window.calcToolsBalanceUpTo      = calcToolsBalanceUpTo;
 window.updateToolsInStoreBalance = updateToolsInStoreBalance;
 
-function previewToolsTxnPicture(input) {
-    if (!input.files || !input.files[0]) return;
-    var file = input.files[0];
-    var reader = new FileReader();
-    reader.onload = function(e) {
-        document.getElementById('toolsTxnPicPreview').src = e.target.result;
-        var wrap = document.getElementById('toolsTxnPicPreviewWrap');
-        if (wrap) { wrap.style.display = 'flex'; wrap.classList.remove('hidden'); }
-        var fn = document.getElementById('toolsTxnPicFilename');
-        if (fn) { fn.textContent = '✅ ' + file.name; fn.classList.remove('hidden'); }
-    };
-    reader.readAsDataURL(file);
-}
-function getToolsTxnPictureBase64() {
-    var preview = document.getElementById('toolsTxnPicPreview');
-    if (!preview || !preview.src || preview.src === window.location.href) return null;
-    return preview.src.startsWith('data:') ? preview.src : null;
-}
+function previewToolsTxnPicture(input) { _photoAddPhotos('toolsTxnPic', input); } // up to 5, shrunk
+function getToolsTxnPictureBase64() { return _photoGetPhotos('toolsTxnPic')[0] || null; }
 function clearToolsTxnPicture() {
-    ['toolsTxnPicPicture','toolsTxnPicPictureCamera','toolsTxnPicPictureFile'].forEach(function(id) {
-        var el = document.getElementById(id); if (el) el.value = '';
-    });
-    var preview = document.getElementById('toolsTxnPicPreview');
-    var wrap    = document.getElementById('toolsTxnPicPreviewWrap');
-    var fn      = document.getElementById('toolsTxnPicFilename');
-    if (preview) preview.src = '';
-    if (wrap)    { wrap.style.display = 'none'; wrap.classList.add('hidden'); }
-    if (fn)      { fn.textContent = ''; fn.classList.add('hidden'); }
+    _photoSetPhotos('toolsTxnPic', []); // up to 5 photos
 }
 function viewToolsTxnPicture(id) {
     var txn = (typeof transactions !== 'undefined' ? transactions : []).find(function(t) { return String(t.id) === String(id); });
     if (!txn || !txn.picture) { alert('No picture available.'); return; }
-    var overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;cursor:pointer;';
-    overlay.onclick = function() { overlay.remove(); };
-    var img = document.createElement('img');
-    img.src = txn.picture;
-    img.style.cssText = 'max-width:100%;max-height:90vh;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.6);';
-    overlay.appendChild(img);
-    document.body.appendChild(overlay);
+    _photoViewPhotos(_photoRecordPhotos(txn), 0); // every photo of the record
 }
 window.previewToolsTxnPicture = previewToolsTxnPicture;
 window.clearToolsTxnPicture   = clearToolsTxnPicture;
