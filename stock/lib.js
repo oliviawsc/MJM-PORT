@@ -498,7 +498,7 @@ async function loadFromSupabase() {
             supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
-            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count'), // current Estate Info period only
+            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count,area_ha,sort_order'), // current Estate Info period only
             supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate) // palms for rounds planned on an older Estate Info
         ]);
 
@@ -9104,6 +9104,27 @@ ${reportEl.innerHTML}
    CHEMICAL APPLICATION RECORD
    ================================================================= */
 
+// Chemical Issuance / Field Planting Record columns: the blocks of the current Estate Info, in
+// its order, then any other block a record was saved against (e.g. one removed from Estate Info).
+function recordBlocks(txns) {
+    var names = estateBlocks.slice()
+        .sort(function(a, b) { return (a.sort_order || 0) - (b.sort_order || 0); })
+        .map(_estateBlockLabel);
+    var seen = new Set(names), extra = [];
+    (txns || []).forEach(function(t) {
+        if (t.type === 'Out' && t.location && t.location !== 'None/Storage' && !seen.has(t.location)) { seen.add(t.location); extra.push(t.location); }
+    });
+    extra.sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); });
+    return names.concat(extra);
+}
+// A block's area (Ha) from the current Estate Info; the old block list as a fallback; null when unknown
+function blockArea(name) {
+    var b = estateBlocks.find(function(r) { return _estateBlockLabel(r) === name; });
+    if (b && b.area_ha != null && b.area_ha !== '') return parseFloat(b.area_ha) || 0;
+    var l = locations.find(function(x) { return x.name === name; });
+    return l ? (parseFloat(l.area) || 0) : null;
+}
+
 function renderChemRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9155,10 +9176,7 @@ function renderChemRecord() {
     });
 
     // Dynamic block columns from Out transactions
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     // Bring Forward = balance just before fromFilter (0 if no date filter)
     let bfQty = 0;
@@ -9204,13 +9222,10 @@ function renderChemRecord() {
 
     // Detail pivot table
     const nCols = 2 + dynamicBlocks.length + 2;
-    const totalHa = dynamicBlocks.reduce((s, b) => {
-        const loc = locations.find(l => l.name === b);
-        return s + (loc ? (parseFloat(loc.area) || 0) : 0);
-    }, 0);
+    const totalHa = dynamicBlocks.reduce((s, b) => s + (blockArea(b) || 0), 0); // area from Estate Info
     const blockHdrs = dynamicBlocks.map(b => {
-        const loc  = locations.find(l => l.name === b);
-        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        const ha   = blockArea(b);
+        const area = ha != null ? ha.toFixed(2) : '—';
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dbeafe;min-width:80px;background:#dbeafe;">${b}<br/><span style="font-weight:400;font-size:11px;">${area} Ha</span></th>`;
     }).join('');
 
@@ -9291,10 +9306,7 @@ function exportChemRecord() {
         return Object.assign({}, t, { _bal: runBal });
     });
 
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     let bfQty = 0;
     if (fromFilter) {
@@ -9328,8 +9340,8 @@ function exportChemRecord() {
     wsRows.push([]);
 
     const blockAreaLabels = dynamicBlocks.map(b => {
-        const loc  = locations.find(l => l.name === b);
-        const area = loc ? (parseFloat(loc.area) || 0).toFixed(2) : '—';
+        const ha   = blockArea(b); // area from Estate Info
+        const area = ha != null ? ha.toFixed(2) : '—';
         return `${b}\n(${area} Ha)`;
     });
     wsRows.push([`Date`, `Quantity In (${unit})`, ...blockAreaLabels, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
@@ -9453,10 +9465,7 @@ function renderPlantRecord() {
     });
 
     // Dynamic block columns from Out transactions
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     // Bring Forward = balance just before fromFilter (0 if no date filter)
     let bfQty = 0;
@@ -9583,10 +9592,7 @@ function exportPlantRecord() {
         return Object.assign({}, t, { _bal: runBal });
     });
 
-    const blockSet = new Set();
-    allItemTxns.filter(t => t.type === 'Out' && t.location && t.location !== 'None/Storage')
-        .forEach(t => blockSet.add(t.location));
-    const dynamicBlocks = Array.from(blockSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const dynamicBlocks = recordBlocks(allItemTxns); // the blocks of Estate Info
 
     let bfQty = 0;
     if (fromFilter) {
