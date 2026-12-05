@@ -4260,19 +4260,165 @@ function getDashAsAt() {
     return sel || new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * Monthly issuance + cumulative line chart for Oil Palm Seedling Out transactions.
+ * Replaces the old balance-per-item bar chart for the seedling card.
+ */
+function renderSeedlingIssuanceChart() {
+    const canvas   = document.getElementById('chartSeedling');
+    const wrap     = document.getElementById('chartSeedlingWrap');
+    const emptyMsg = document.getElementById('chartSeedlingEmpty');
+    if (!canvas || !wrap || !emptyMsg) return;
+
+    const year = new Date().getFullYear();
+    const yearStr = String(year);
+
+    // Collect Oil Palm Seedling item IDs for the active estate
+    const seedlingIds = new Set(
+        items.filter(it => it.category === 'Oil Palm Seedling').map(it => String(it.id))
+    );
+
+    // Monthly Out totals (Jan=0 … Dec=11)
+    const monthly = Array(12).fill(0);
+    transactions.forEach(function(t) {
+        if (t.type !== 'Out') return;
+        if (!seedlingIds.has(String(t.itemId))) return;
+        if (!t.date || !t.date.startsWith(yearStr)) return;
+        const m = parseInt(t.date.slice(5, 7), 10) - 1;
+        monthly[m] += parseFloat(t.qty) || 0;
+    });
+
+    // Cumulative
+    const cumulative = [];
+    let running = 0;
+    monthly.forEach(function(q) { running += q; cumulative.push(running); });
+
+    const hasData = running > 0 || seedlingIds.size > 0;
+    if (!hasData) {
+        emptyMsg.textContent = (I18N[currentLang] || I18N['en']).chart_no_plant_data || 'No planting data recorded.';
+        emptyMsg.classList.remove('hidden');
+        wrap.style.display = 'none';
+        return;
+    }
+
+    emptyMsg.classList.add('hidden');
+    wrap.style.display = 'block';
+
+    if (stockChartInstances['Oil Palm Seedling']) {
+        stockChartInstances['Oil Palm Seedling'].destroy();
+        stockChartInstances['Oil Palm Seedling'] = null;
+    }
+
+    // Update year footer
+    const footerEl = document.getElementById('chartSeedlingAsAt');
+    if (footerEl) footerEl.textContent = yearStr;
+
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    canvas.style.height = '300px';
+
+    // Value label plugin: bar labels (above bar or at baseline for 0)
+    // and line point labels (above point)
+    const valueLabelPlugin = {
+        id: 'seedlingValueLabels',
+        afterDatasetsDraw(chart) {
+            const ctx = chart.ctx;
+            chart.data.datasets.forEach(function(dataset, dsIdx) {
+                const meta = chart.getDatasetMeta(dsIdx);
+                if (meta.hidden) return;
+                meta.data.forEach(function(el, idx) {
+                    const val = dataset.data[idx];
+                    if (val === null || val === undefined) return;
+                    ctx.save();
+                    ctx.font         = 'bold 10px "Segoe UI", sans-serif';
+                    ctx.textAlign    = 'center';
+                    ctx.textBaseline = 'bottom';
+                    if (dsIdx === 0) {
+                        // Bar dataset — label above bar (or just above baseline for 0)
+                        ctx.fillStyle = '#92400e';
+                        const yPos = val === 0 ? el.base - 4 : el.y - 3;
+                        ctx.fillText(val === 0 ? '0' : val.toLocaleString(), el.x, yPos);
+                    } else {
+                        // Line dataset — label above point
+                        ctx.fillStyle = '#1e40af';
+                        ctx.fillText(val.toLocaleString(), el.x, el.y - 6);
+                    }
+                    ctx.restore();
+                });
+            });
+        }
+    };
+
+    stockChartInstances['Oil Palm Seedling'] = new Chart(canvas, {
+        type: 'bar',
+        plugins: [valueLabelPlugin],
+        data: {
+            labels: MONTHS,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: currentLang === 'ms' ? 'Pencapaian' : 'Monthly Issued',
+                    data: monthly,
+                    backgroundColor: '#fbbf24',
+                    borderColor: '#f59e0b',
+                    borderWidth: 1,
+                    order: 2
+                },
+                {
+                    type: 'line',
+                    label: currentLang === 'ms' ? 'Pencapaian (Kumulative)' : 'Cumulative',
+                    data: cumulative,
+                    borderColor: '#3b82f6',
+                    backgroundColor: '#3b82f6',
+                    pointBackgroundColor: '#3b82f6',
+                    pointRadius: 5,
+                    fill: false,
+                    tension: 0,
+                    order: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'bottom',
+                    labels: { font: { size: 11 }, boxWidth: 16, padding: 12 }
+                },
+                tooltip: { enabled: true }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { font: { size: 11 } }
+                },
+                y: {
+                    beginAtZero: true,
+                    title: { display: true, text: 'Bibit', font: { size: 11 } },
+                    ticks: { font: { size: 11 } },
+                    grid: { color: '#e5e7eb' }
+                }
+            },
+            layout: { padding: { top: 20 } }
+        }
+    });
+}
+
 /** Re-renders all three category charts. Called from refreshAll(). */
 function renderLiveStockChart() {
     const asAt   = getDashAsAt();
     const noteEl = document.getElementById('dashFilterNote');
     if (noteEl) noteEl.classList.add('hidden');
-    buildCategoryChart('Fertilizer',        'chartFertilizer', 'chartFertilizerWrap', 'chartFertilizerEmpty', '#16a34a', null, asAt, 'Bags');
-    buildCategoryChart('Chemical',          'chartChemical',   'chartChemicalWrap',   'chartChemicalEmpty',   '#2563eb', null, asAt, 'Jar/Can');
-    buildCategoryChart('Oil Palm Seedling', 'chartSeedling',   'chartSeedlingWrap',   'chartSeedlingEmpty',   '#db2777', null, asAt);
+    buildCategoryChart('Fertilizer', 'chartFertilizer', 'chartFertilizerWrap', 'chartFertilizerEmpty', '#16a34a', null, asAt, 'Bags');
+    buildCategoryChart('Chemical',   'chartChemical',   'chartChemicalWrap',   'chartChemicalEmpty',   '#2563eb', null, asAt, 'Jar/Can');
+    renderSeedlingIssuanceChart();
 
-    // Populate "As at" date footer on each card
+    // "As at" footer for Fertilizer and Chemical cards
     const asAtLabel = (currentLang === 'ms' ? 'Stok setakat: ' : 'Balance as at: ')
         + new Date(asAt + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    ['chartFertilizerAsAt', 'chartChemicalAsAt', 'chartSeedlingAsAt'].forEach(function(id) {
+    ['chartFertilizerAsAt', 'chartChemicalAsAt'].forEach(function(id) {
         const el = document.getElementById(id);
         if (el) el.textContent = asAtLabel;
     });
