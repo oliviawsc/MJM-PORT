@@ -81,6 +81,7 @@ let maintClaims      = []; // { id, roundId, roundName, blockName, claimedArea, 
 let chemIngredients  = []; // { id, name, itemId, itemName, unit, maxDosage }
 let rainfallTxns     = []; // { id, date, mm, picture, createdAt }
 let estateBlocks     = []; // { division, phase, block } from port_estate_blocks
+let estateBlocksAll  = []; // blocks of every Estate Info period { project_id, division, phase, block, palm_count }
 
 // Snapshot of last-known ids per estate+table for Supabase delete sync
 const lastKnownIds = {
@@ -119,6 +120,7 @@ function loadEstateData(estate) {
     lastKnownIds.port_chem_ingredients   = new Set(chemIngredients.map(r => r.id));
     lastKnownIds.port_rainfall_txns      = new Set(rainfallTxns.map(r => r.id));
     estateBlocks = []; // reset on estate switch; repopulated by loadFromSupabase()
+    estateBlocksAll = [];
 }
 
 // Show a spinner + disable a save button while an operation is in flight.
@@ -487,7 +489,7 @@ async function loadFromSupabase() {
     _showDashLoadingSpinner();
     try {
         const [itemsRes, locsRes, txnsRes, roundsRes,
-               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes] = await Promise.all([
+               fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes, allBlocksRes] = await Promise.all([
             supabaseClient.from('port_items').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_locations').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate),
@@ -496,7 +498,8 @@ async function loadFromSupabase() {
             supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
-            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count') // current Estate Info period only
+            loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count'), // current Estate Info period only
+            supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate) // palms for rounds planned on an older Estate Info
         ]);
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
@@ -595,6 +598,7 @@ async function loadFromSupabase() {
             }
         }
         if (!estBlocksRes.error && estBlocksRes.data !== null) estateBlocks = estBlocksRes.data;
+        if (!allBlocksRes.error && allBlocksRes.data !== null) estateBlocksAll = allBlocksRes.data;
 
         // Cache all tables with estate-scoped localStorage keys
         const keys = getEstateKeys(activeEstate);
@@ -1516,17 +1520,42 @@ function saveManuringRound() {
     });
 }
 
-// Total palms across every registered block (used for budget calc when no blocks specified)
-function getTotalPalms() {
+// Palms come from Estate Info (port_estate_blocks.palm_count), as in the Budget module.
+// A round uses the Estate Info period it was planned on (estateProjectId); otherwise the
+// current one. The old block list (port_locations) is only a fallback for blocks Estate
+// Info does not have.
+function roundEstateBlocks(round) {
+    var pid = round && round.estateProjectId;
+    if (pid != null && pid !== '') {
+        var set = estateBlocksAll.filter(function(b) { return String(b.project_id) === String(pid); });
+        if (set.length) return set;
+    }
+    return estateBlocks;
+}
+function blockPalms(round, blockName) {
+    var b = roundEstateBlocks(round).find(function(r) { return _estateBlockLabel(r) === blockName; });
+    if (b) return parseInt(b.palm_count, 10) || 0;
+    var l = locations.find(function(x) { return x.name === blockName; });
+    return l ? (parseInt(l.numPalms, 10) || 0) : 0;
+}
+// Block names of a round: its own blocks, else every block of its Estate Info
+function roundBlockNames(round) {
+    if (round && round.blocks && round.blocks.length > 0) return round.blocks;
+    var set = roundEstateBlocks(round);
+    return set.length ? set.map(_estateBlockLabel) : locations.map(function(l) { return l.name; });
+}
+
+// Total palms across every block (used for budget calc when no blocks specified)
+function getTotalPalms(round) {
+    var set = roundEstateBlocks(round);
+    if (set.length) return set.reduce(function(s, b) { return s + (parseInt(b.palm_count, 10) || 0); }, 0);
     return locations.reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
 }
 
 // Palms for a specific set of block names
-function getPalmsForBlocks(blockNames) {
-    if (!blockNames || blockNames.length === 0) return getTotalPalms();
-    return locations
-        .filter(l => blockNames.includes(l.name))
-        .reduce((s, l) => s + (parseInt(l.numPalms, 10) || 0), 0);
+function getPalmsForBlocks(blockNames, round) {
+    if (!blockNames || blockNames.length === 0) return getTotalPalms(round);
+    return blockNames.reduce(function(s, n) { return s + blockPalms(round, n); }, 0);
 }
 
 // Returns kg per unit for a round, sourced from the round's stored kgPerUnit
@@ -1551,8 +1580,8 @@ function calcRoundBudget(round) {
     const kg       = parseFloat(round.kgPerPalm) || 0;
     const kgPerUnit = getKgPerUnit(round);
     const palms    = round.blocks && round.blocks.length > 0
-        ? getPalmsForBlocks(round.blocks)
-        : getTotalPalms();
+        ? getPalmsForBlocks(round.blocks, round)
+        : getTotalPalms(round);
     return (palms * kg) / kgPerUnit;
 }
 
@@ -1617,8 +1646,8 @@ function renderManuringRounds() {
             `<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${b}</span>`
         ).join('');
         const palmsUsed = r.blocks && r.blocks.length > 0
-            ? getPalmsForBlocks(r.blocks).toLocaleString()
-            : getTotalPalms().toLocaleString();
+            ? getPalmsForBlocks(r.blocks, r).toLocaleString()
+            : getTotalPalms(r).toLocaleString();
         const pkgUnit = getRoundPkgUnit(r);
         const kgLabel = `<span class="text-xs text-gray-400">(${r.kgPerPalm || 0} kg/palm × ${palmsUsed} palms ÷ ${getKgPerUnit(r)} kg/${pkgUnit})</span>`;
         const isActive = r.active !== false; // default true if field absent
@@ -1702,8 +1731,7 @@ function renderManuringHistory() {
 function calcBlockBudget(round, blockName) {
     const kg       = parseFloat(round.kgPerPalm) || 0;
     const kgPerUnit = getKgPerUnit(round);
-    const loc      = locations.find(l => l.name === blockName);
-    const palms    = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+    const palms    = blockPalms(round, blockName); // from Estate Info
     return (palms * kg) / kgPerUnit;
 }
 
@@ -1767,9 +1795,7 @@ function renderRoundProgress() {
     const blockRows = [];
     manuringRounds.forEach(r => {
         // Use the blocks defined on the round; fall back to all locations
-        const roundBlocks = r.blocks && r.blocks.length > 0
-            ? r.blocks
-            : locations.map(l => l.name);
+        const roundBlocks = roundBlockNames(r); // else every Estate Info block
 
         roundBlocks.forEach(blockName => {
             const applied  = calcBlockApplied(r.id, blockName);
@@ -2869,7 +2895,7 @@ function renderMaintPctTracker() {
         var tpMIdx  = tp ? parseInt(tp.split('-')[1],10)-1 : -1;
         var tpLabel = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
 
-        var roundBlocks = r.blocks && r.blocks.length>0 ? r.blocks : locations.map(function(l){return l.name;});
+        var roundBlocks = roundBlockNames(r); // else every Estate Info block
         var totalArea   = roundBlocks.reduce(function(s,b){
             var loc = locations.find(function(l){return l.name===b;});
             return s + (loc ? parseFloat(loc.area)||0 : 0);
@@ -8669,9 +8695,7 @@ function renderFertRecord() {
     const itemId      = round.fertilizerItemId;
 
     // Blocks for this round — sorted in natural numeric order
-    const roundBlocks = ((round.blocks && round.blocks.length > 0)
-        ? round.blocks
-        : locations.map(l => l.name))
+    const roundBlocks = roundBlockNames(round) // else every Estate Info block
         .slice()
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
@@ -8681,8 +8705,7 @@ function renderFertRecord() {
         const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
         const budgetPkg  = calcBlockBudget(round, bName);
         const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
-        const loc        = locations.find(l => l.name === bName);
-        const palms      = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms      = blockPalms(round, bName); // from Estate Info
         return { bName, appliedPkg, budgetPkg, pct, palms };
     });
     const totalApplied = blockSummary.reduce((s, b) => s + b.appliedPkg, 0);
@@ -8821,8 +8844,7 @@ function renderFertRecord() {
     // Detail pivot table
     const nCols   = 2 + roundBlocks.length + 2; // Date + QtyIn + blocks + TotalOut + Balance
     const blockHdrs = roundBlocks.map(b => {
-        const loc   = locations.find(l => l.name === b);
-        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms = blockPalms(round, b); // from Estate Info
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dcfce7;min-width:80px;background:#dcfce7;">${b}<br/><span style="font-weight:400;font-size:11px;">${palms.toLocaleString()} palms</span></th>`;
     }).join('');
     const totalPalmsStr = totalPalms.toLocaleString() + ' palms';
@@ -8884,8 +8906,7 @@ function _getFertRecordPivotData() {
     const kgPerUnit   = getKgPerUnit(round);
     const pkgUnit     = getRoundPkgUnit(round);
     const itemId      = round.fertilizerItemId;
-    const roundBlocks = (round.blocks && round.blocks.length > 0)
-        ? round.blocks : locations.map(l => l.name);
+    const roundBlocks = roundBlockNames(round); // else every Estate Info block
     const fromFilter = (document.getElementById('fertRecordFrom') || {}).value || '';
     const toFilter   = (document.getElementById('fertRecordTo')   || {}).value || '';
 
@@ -8991,8 +9012,7 @@ function exportFertRecord() {
     // Detail headers
     const blockCols = roundBlocks.length;
     wsRows.push(['Date', 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
-        const loc = locations.find(l => l.name === b);
-        const palms = loc ? (parseInt(loc.numPalms, 10) || 0) : 0;
+        const palms = blockPalms(round, b); // from Estate Info
         return b + '\n(' + palms.toLocaleString() + ' palms)';
     }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + pkgUnit + ')']);
 
