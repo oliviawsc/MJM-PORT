@@ -1289,7 +1289,9 @@ function saveTransaction() {
    Filter rounds to those defined for the selected fertilizer.
    ----------------------------------------------------------------- */
 function updateManuringVisibility() {
-    const itemIdRaw = document.getElementById('txnItem').value;
+    const _txnItemEl = document.getElementById('txnItem');
+    if (!_txnItemEl) return; // transaction form not present on this page
+    const itemIdRaw = _txnItemEl.value;
     const txnType = document.getElementById('txnType').value;
     const item    = items.find(i => String(i.id) === String(itemIdRaw));
     const wrap    = document.getElementById('txnManuringWrap');
