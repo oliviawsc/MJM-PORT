@@ -562,6 +562,18 @@ async function loadCurrentEstateBlocks(client, estate, columns) {
     return q.order('division').order('phase').order('block');
 }
 
+// Supabase returns at most 1,000 rows per request. Read every page, so an estate
+// with more than 1,000 records (e.g. a year of stock transactions) loads in full.
+async function _selectAll(makeQuery, pageSize = 1000) {
+    const all = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await makeQuery().order('id').range(from, from + pageSize - 1);
+        if (error) return { data: null, error };
+        if (data) all.push(...data);
+        if (!data || data.length < pageSize) return { data: all, error: null };
+    }
+}
+
 async function loadFromSupabase() {
     if (!activeEstate) return;
     _showDashLoadingSpinner();
@@ -570,14 +582,14 @@ async function loadFromSupabase() {
                fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes, allBlocksRes] = await Promise.all([
             supabaseClient.from('port_items').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_locations').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate),
+            _selectAll(() => supabaseClient.from('port_transactions').select('*').eq('estate', activeEstate)),
             supabaseClient.from('port_manuring_rounds').select('*').eq('estate', activeEstate),
             supabaseClient.from('port_fieldmaint_rounds').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate),
+            _selectAll(() => supabaseClient.from('port_maint_claims').select('*').eq('estate', activeEstate)),
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
-            supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate),
+            _selectAll(() => supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate)),
             loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count,area_ha,sort_order'), // current Estate Info period only
-            supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate) // palms for rounds planned on an older Estate Info
+            _selectAll(() => supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate)) // palms for rounds planned on an older Estate Info
         ]);
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);

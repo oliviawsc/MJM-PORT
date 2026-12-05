@@ -31,9 +31,15 @@ export const supabaseRemote: RemoteApi = {
   async fetchEstate(estate) {
     const results = await Promise.all(COLLECTION_KEYS.map(async (k) => {
       try {
-        const { data, error } = await supabase.from(TABLES[k]).select('*').eq('estate', estate);
-        if (error) { console.error(`[Supabase] load ${TABLES[k]}`, error); return null; }
-        return (data ?? null) as unknown[] | null;
+        // Supabase returns at most 1,000 rows per request: read every page
+        const all: unknown[] = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from(TABLES[k]).select('*').eq('estate', estate)
+            .order('id').range(from, from + 999);
+          if (error) { console.error(`[Supabase] load ${TABLES[k]}`, error); return null; }
+          if (data) all.push(...data);
+          if (!data || data.length < 1000) return all;
+        }
       } catch (e) {
         console.error(`[Supabase] load ${TABLES[k]}`, e);
         return null;
