@@ -540,7 +540,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261205-119';
+var APP_BUILD = '20261205-122';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -1246,6 +1246,20 @@ var APP_BUILD = '20261205-119';
                     </button>
                 </div>
             </div>
+            <!-- Manuring Round (hidden by default) -->
+            <div id="editTxnManuringWrap" class="md:col-span-2 hidden bg-green-50 border border-green-300 rounded p-3">
+                <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_round">Manuring Round</span> <span class="text-gray-400 font-normal text-xs">(Optional)</span></label>
+                <select id="editTxnManuringRound" class="w-full border border-green-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-green-600">
+                    <option value="" data-i18n="select_round">-- Select a Manuring Round --</option>
+                </select>
+            </div>
+            <!-- Maintenance Round (hidden by default) -->
+            <div id="editTxnMaintWrap" class="md:col-span-2 hidden bg-orange-50 border border-orange-300 rounded p-3">
+                <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_maint_round">🔧 Maintenance Round</span> <span class="text-gray-400 font-normal text-xs">(Optional)</span></label>
+                <select id="editTxnMaintRound" class="w-full border border-orange-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="" data-i18n="select_maint_round">-- Select a Maintenance Round --</option>
+                </select>
+            </div>
             <!-- Quantity - stepper -->
             <div id="editTxnQtyWrap" class="md:col-span-2">
                 <label class="block text-sm font-semibold mb-1" data-i18n="col_qty">
@@ -1273,20 +1287,6 @@ var APP_BUILD = '20261205-119';
                 <label class="block text-sm font-semibold mb-1" data-i18n="col_location">Location</label>
                 <select id="editTxnLocation" class="w-full border border-green-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-green-600">
                     <option value="None/Storage" data-i18n="opt_none_storage">None/Storage</option>
-                </select>
-            </div>
-            <!-- Manuring Round (hidden by default) -->
-            <div id="editTxnManuringWrap" class="md:col-span-2 hidden bg-green-50 border border-green-300 rounded p-3">
-                <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_round">Manuring Round</span> <span class="text-gray-400 font-normal text-xs">(Optional)</span></label>
-                <select id="editTxnManuringRound" class="w-full border border-green-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-green-600">
-                    <option value="" data-i18n="select_round">-- Select a Manuring Round --</option>
-                </select>
-            </div>
-            <!-- Maintenance Round (hidden by default) -->
-            <div id="editTxnMaintWrap" class="md:col-span-2 hidden bg-orange-50 border border-orange-300 rounded p-3">
-                <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_maint_round">🔧 Maintenance Round</span> <span class="text-gray-400 font-normal text-xs">(Optional)</span></label>
-                <select id="editTxnMaintRound" class="w-full border border-orange-300 rounded p-2 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400">
-                    <option value="" data-i18n="select_maint_round">-- Select a Maintenance Round --</option>
                 </select>
             </div>
             <!-- Supporting picture - dashed card -->
