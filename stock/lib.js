@@ -95,6 +95,13 @@ const lastKnownIds = {
     port_rainfall_txns:      new Set()
 };
 
+/** Convert ISO date string yyyy-mm-dd to display format dd-mm-yyyy. */
+function fmtDate(d) {
+    if (!d) return '';
+    const p = d.split('-');
+    return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : d;
+}
+
 /**
  * Load in-memory arrays from localStorage for the given estate.
  * Falls back to [] if nothing stored yet.
@@ -1817,7 +1824,7 @@ function renderManuringHistory() {
         const tr = document.createElement('tr');
         tr.className = 'border-b border-green-100 hover:bg-green-50';
         tr.innerHTML = `
-            <td class="px-3 py-2">${t.date}</td>
+            <td class="px-3 py-2">${fmtDate(t.date)}</td>
             <td class="px-3 py-2 font-semibold">${t.manuringRoundName}</td>
             <td class="px-3 py-2">${t.location}</td>
             <td class="px-3 py-2">${t.itemName}</td>
@@ -2237,7 +2244,7 @@ function renderSummary() {
         const d = I18N[currentLang] || I18N['en'];
         const cellCls = 'px-3 py-2 text-center border border-green-100';
         tr.innerHTML = `
-            <td class="${cellCls}" data-label="${d.col_date}"><span class="sum-date-val">${t.date}</span></td>
+            <td class="${cellCls}" data-label="${d.col_date}"><span class="sum-date-val">${fmtDate(t.date)}</span></td>
             <td class="${cellCls}" data-label="${d.col_item}">${t.itemName}</td>
             <td class="${cellCls} text-green-700 font-semibold${!qtyIn ? ' em-empty' : ''}" data-label="${d.sum_lbl_qty_in}">${qtyIn}</td>
             <td class="${cellCls} text-red-600 font-semibold${!qtyOut ? ' em-empty' : ''}" data-label="${d.sum_lbl_qty_out}">${qtyOut}</td>
@@ -2707,7 +2714,7 @@ function renderDashboard() {
                         : t.type === 'Out' ? 'text-red-600'
                         : 'text-yellow-700';
         tr.innerHTML = `
-            <td class="px-3 py-2">${t.date}</td>
+            <td class="px-3 py-2">${fmtDate(t.date)}</td>
             <td class="px-3 py-2">${t.itemName}</td>
             <td class="px-3 py-2 font-semibold ${typeColour}">${t.type}</td>
             <td class="px-3 py-2">${parseFloat(t.qty).toFixed(2)} ${t.unit}</td>
@@ -10489,7 +10496,7 @@ function renderToolsTxns() {
         var balColor = bal < 0 ? '#DC2626' : '#166534';
         var balCell = '<span style="font-weight:600;color:' + balColor + ';">' + bal + ' ' + (t.unit || '') + '</span>';
         return '<tr class="hover:bg-gray-50">' +
-            '<td class="px-3 py-2 border border-gray-100">' + (t.date || '') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + fmtDate(t.date) + '</td>' +
             '<td class="px-3 py-2 border border-gray-100">' + typeBadge + '</td>' +
             '<td class="px-3 py-2 border border-gray-100">' + (t.itemName || '') + '</td>' +
             '<td class="px-3 py-2 border border-gray-100">' + (t.qty || '') + ' ' + (t.unit || '') + '</td>' +
