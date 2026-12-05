@@ -3989,7 +3989,7 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
     const canvas   = document.getElementById(canvasId);
     const wrap     = document.getElementById(wrapId);
     const emptyMsg = document.getElementById(emptyId);
-    if (!canvas && !wrap && !emptyMsg) return; // chart elements not on this page
+    if (!canvas || !wrap || !emptyMsg) return; // chart elements not on this page
 
     const filtered = items
         .filter(it => it.category === category)
