@@ -2290,7 +2290,14 @@ function getFilteredTransactions() {
         if (from && t.date < from)     return false;
         if (to   && t.date > to)       return false;
         return true;
-    }).sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+    }).sort((a,b) => {
+        const dateCmp = b.date.localeCompare(a.date);
+        if (dateCmp !== 0) return dateCmp;
+        const typeOrder = {In: 0, Adj: 1, Out: 2};
+        const typeCmp = (typeOrder[a.type] ?? 1) - (typeOrder[b.type] ?? 1);
+        if (typeCmp !== 0) return typeCmp;
+        return b.id - a.id;
+    });
 }
 
 // Running balance for an item up to and including the given transaction
