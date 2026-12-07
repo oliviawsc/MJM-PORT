@@ -8981,13 +8981,13 @@ function renderFertRecord() {
     const round = manuringRounds.find(r => String(r.id) === String(roundId));
     if (!round) { container.innerHTML = ''; return; }
 
-    const ferts       = roundFertilizersArr(round);
-    // Block summary uses first fertilizer's kgPerUnit (consistent with calcRoundBudget)
     const kgPerUnit   = getKgPerUnit(round);
     const pkgUnit     = getRoundPkgUnit(round);
+    const fertItem    = items.find(i => String(i.id) === String(round.fertilizerItemId));
+    const itemId      = round.fertilizerItemId;
 
     // Blocks for this round — sorted in natural numeric order
-    const roundBlocks = roundBlockNames(round)
+    const roundBlocks = roundBlockNames(round) // else every Estate Info block
         .slice()
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
@@ -8997,7 +8997,7 @@ function renderFertRecord() {
         const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
         const budgetPkg  = calcBlockBudget(round, bName);
         const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
-        const palms      = blockPalms(round, bName);
+        const palms      = blockPalms(round, bName); // from Estate Info
         return { bName, appliedPkg, budgetPkg, pct, palms };
     });
     const totalApplied = blockSummary.reduce((s, b) => s + b.appliedPkg, 0);
@@ -9005,61 +9005,64 @@ function renderFertRecord() {
     const totalPct     = totalBudget > 0 ? (totalApplied / totalBudget) * 100 : 0;
     const totalPalms   = blockSummary.reduce((s, b) => s + b.palms, 0);
 
-    // ── Helper: build bring-forward + detail ledger for one fertilizer item ──
-    const buildLedger = (fItemId, fKgPerUnit) => {
-        const allItemTxns = transactions
-            .filter(t => String(t.itemId) === String(fItemId))
-            .slice()
-            .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
-        let runBal = 0;
-        const txnWithBal = allItemTxns.map(t => {
-            const q = parseFloat(t.qty) || 0;
-            if (t.type === 'In')  runBal += q;
-            if (t.type === 'Out') runBal -= q;
-            if (t.type === 'Adj') runBal += q;
-            return Object.assign({}, t, { _bal: runBal });
-        });
-        const roundFirstDate = txnWithBal
-            .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
-            .reduce((min, t) => !min || t.date < min ? t.date : min, '');
-        const bfCutoff = fromFilter || roundFirstDate;
-        let bfQty = 0;
-        if (bfCutoff) {
-            const bfRows = txnWithBal.filter(t => (t.date || '') < bfCutoff);
-            bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    // ── All item txns with cumulative running balance (all rounds, all time) ──
+    const allItemTxns = transactions
+        .filter(t => String(t.itemId) === String(itemId))
+        .slice()
+        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
+
+    let runBal = 0;
+    const txnWithBal = allItemTxns.map(t => {
+        const q = parseFloat(t.qty) || 0;
+        if (t.type === 'In')  runBal += q;
+        if (t.type === 'Out') runBal -= q;
+        if (t.type === 'Adj') runBal += q;
+        return Object.assign({}, t, { _bal: runBal });
+    });
+
+    // ── Bring Forward = balance just before this round's earliest tagged transaction ──
+    const roundFirstDate = txnWithBal
+        .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
+        .reduce((min, t) => !min || t.date < min ? t.date : min, '');
+    const bfCutoff = fromFilter || roundFirstDate;
+    let bfQty = 0;
+    if (bfCutoff) {
+        const bfRows = txnWithBal.filter(t => (t.date || '') < bfCutoff);
+        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
+    }
+    const bfPkg = kgPerUnit > 0 ? bfQty / kgPerUnit : bfQty;
+
+    // ── Filter display: In/Adj tagged to this round + Out for this round only ──
+    let display = txnWithBal.filter(t => {
+        if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
+        // In / Adj: only show if explicitly tagged to this round
+        return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
+    });
+    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
+    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
+
+    // Group by date
+    const dateMap = {};
+    display.forEach(t => {
+        const dt = t.date || '';
+        if (!dateMap[dt]) {
+            dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
+            roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
         }
-        const bfPkg = fKgPerUnit > 0 ? bfQty / fKgPerUnit : bfQty;
-        let display = txnWithBal.filter(t => {
-            if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
-            return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
-        });
-        if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
-        if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
-        const dateMap = {};
-        display.forEach(t => {
-            const dt = t.date || '';
-            if (!dateMap[dt]) {
-                dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
-                roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
+        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
+        if (t.type === 'Out') {
+            const b = t.location || '';
+            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b)) {
+                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
             }
-            if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
-            if (t.type === 'Out') {
-                const b = t.location || '';
-                if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b))
-                    dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
-            }
-            dateMap[dt].lastBal = t._bal;
-        });
-        return { bfPkg, dateRows: Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0) };
-    };
+        }
+        dateMap[dt].lastBal = t._bal;
+    });
+    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
 
     // ── Build HTML ─────────────────────────────────────────────────
 
-    // Header: list all fertilizer names
-    const allFertNames = ferts.length
-        ? ferts.map(f => { const fi = items.find(i => String(i.id) === String(f.itemId)); return f.name || (fi && fi.name) || '—'; }).join(' + ')
-        : (round.fertilizerName || '-');
-
+    // Header info
     const headerHtml = `
         <div style="margin-bottom:12px;">
             <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 16px;margin-bottom:6px;">
@@ -9074,7 +9077,7 @@ function renderFertRecord() {
             </div>
             <div>
                 <span style="font-size:12px;font-weight:600;color:#555;">Item: </span>
-                <span style="font-size:13px;font-weight:700;word-break:break-word;">${allFertNames}</span>
+                <span style="font-size:13px;font-weight:700;word-break:break-word;">${round.fertilizerName || (fertItem && fertItem.name) || '-'}</span>
             </div>
         </div>`;
 
@@ -9124,79 +9127,65 @@ function renderFertRecord() {
             </table>
         </div>`;
 
-    // Per-fertilizer detail sections (one ledger per fertilizer item)
-    const nCols   = 2 + roundBlocks.length + 2;
+    // Status line with Bring Forward
+    const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
+        <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfPkg.toFixed(2)}</strong></p>
+    </div>`;
+
+    // Detail pivot table
+    const nCols   = 2 + roundBlocks.length + 2; // Date + QtyIn + blocks + TotalOut + Balance
     const blockHdrs = roundBlocks.map(b => {
-        const palms = blockPalms(round, b);
+        const palms = blockPalms(round, b); // from Estate Info
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dcfce7;min-width:80px;background:#dcfce7;">${b}<br/><span style="font-weight:400;font-size:11px;">${palms.toLocaleString()} palms</span></th>`;
     }).join('');
     const totalPalmsStr = totalPalms.toLocaleString() + ' palms';
 
-    const fertList = ferts.length ? ferts : [{ itemId: round.fertilizerItemId, name: round.fertilizerName, kgPerUnit: round.kgPerUnit || 0, unit: round.unit || '' }];
-    const ledgerHtml = fertList.map((f, idx) => {
-        const fi = items.find(i => String(i.id) === String(f.itemId));
-        const fName = f.name || (fi && fi.name) || '—';
-        const fKgPerUnit = parseFloat(f.kgPerUnit) || (fi && parseFloat(fi.qtyPerUnit)) || 1;
-        const fPkgUnit = (fi && fi.packageUnit) || f.unit || 'bags';
-        const { bfPkg, dateRows } = buildLedger(f.itemId, fKgPerUnit);
+    let detailRows = '';
+    if (dateRows.length === 0) {
+        detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.fr_no_data || 'No records found.'}</td></tr>`;
+    } else {
+        detailRows = dateRows.map(row => {
+            const qtyInPkg   = kgPerUnit > 0 ? row.qtyInKg / kgPerUnit : row.qtyInKg;
+            const blockCells = roundBlocks.map(b => {
+                const outKg  = row.blockOuts[b] || 0;
+                const outPkg = kgPerUnit > 0 ? outKg / kgPerUnit : outKg;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? outPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+            }).join('');
+            const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
+            const totalOutPkg = kgPerUnit > 0 ? totalOutKg / kgPerUnit : totalOutKg;
+            const balPkg      = kgPerUnit > 0 ? row.lastBal / kgPerUnit : row.lastBal;
+            const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
+            return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? qtyInPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                ${blockCells}
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? totalOutPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${balPkg.toFixed(2)}</td>
+            </tr>`;
+        }).join('');
+    }
 
-        const fertSubHdr = fertList.length > 1
-            ? `<div style="margin:14px 0 6px;padding:6px 10px;background:#f0fdf4;border-radius:6px;font-size:12.5px;font-weight:700;color:#166534;">📦 ${fName} <span style="font-weight:400;color:#64748B;">(${fPkgUnit})</span></div>`
-            : '';
-
-        const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
-            <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
-            <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfPkg.toFixed(2)}</strong></p>
+    const detailHtml = `
+        <div style="overflow:auto;max-height:420px;">
+            <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
+                <thead style="position:sticky;top:0;z-index:3;background:#dcfce7;color:#166534;">
+                    <tr>
+                        <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;position:sticky;left:0;z-index:4;background:#dcfce7;">${d.col_date || 'Date'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'}</th>
+                        <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'}</th>
+                    </tr>
+                    <tr>
+                        ${blockHdrs}
+                    </tr>
+                </thead>
+                <tbody>${detailRows}</tbody>
+            </table>
         </div>`;
 
-        let detailRows = '';
-        if (dateRows.length === 0) {
-            detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.fr_no_data || 'No records found.'}</td></tr>`;
-        } else {
-            detailRows = dateRows.map(row => {
-                const qtyInPkg   = fKgPerUnit > 0 ? row.qtyInKg / fKgPerUnit : row.qtyInKg;
-                const blockCells = roundBlocks.map(b => {
-                    const outKg  = row.blockOuts[b] || 0;
-                    const outPkg = fKgPerUnit > 0 ? outKg / fKgPerUnit : outKg;
-                    return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? outPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
-                }).join('');
-                const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-                const totalOutPkg = fKgPerUnit > 0 ? totalOutKg / fKgPerUnit : totalOutKg;
-                const balPkg      = fKgPerUnit > 0 ? row.lastBal / fKgPerUnit : row.lastBal;
-                const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
-                return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                    <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
-                    <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? qtyInPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
-                    ${blockCells}
-                    <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? totalOutPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
-                    <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${balPkg.toFixed(2)}</td>
-                </tr>`;
-            }).join('');
-        }
-
-        const detailHtml = `
-            <div style="overflow:auto;max-height:420px;">
-                <table style="min-width:100%;font-size:13px;border-collapse:collapse;">
-                    <thead style="position:sticky;top:0;z-index:3;background:#dcfce7;color:#166534;">
-                        <tr>
-                            <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;position:sticky;left:0;z-index:4;background:#dcfce7;">${d.col_date || 'Date'}</th>
-                            <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'} (${fPkgUnit})</th>
-                            <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'} (${fPkgUnit})</th>
-                            <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'} (${fPkgUnit})</th>
-                            <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'} (${fPkgUnit})</th>
-                        </tr>
-                        <tr>
-                            ${blockHdrs}
-                        </tr>
-                    </thead>
-                    <tbody>${detailRows}</tbody>
-                </table>
-            </div>`;
-
-        return fertSubHdr + statusHtml + detailHtml;
-    }).join('');
-
-    container.innerHTML = `<div class="bg-white p-6 rounded-xl shadow">${headerHtml}${summaryHtml}${ledgerHtml}</div>`;
+    container.innerHTML = `<div class="bg-white p-6 rounded-xl shadow">${headerHtml}${summaryHtml}${statusHtml}${detailHtml}</div>`;
 }
 
 // Store pivot data for export
