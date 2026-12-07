@@ -1798,15 +1798,15 @@ function roundFertilizersArr(r) {
     return [];
 }
 
-// Budgeted Fertilizer Needed = sum across all fertilizers of (Palms × kg/palm) ÷ kg per unit
+// Budgeted Fertilizer Needed = (Palms × kg/palm of primary fertilizer) ÷ kg per unit
+// Uses only the first fertilizer so the value stays in one consistent unit for % Applied tracking.
 function calcRoundBudget(round) {
     const palms = round.blocks && round.blocks.length > 0
         ? getPalmsForBlocks(round.blocks, round)
         : getTotalPalms(round);
-    return roundFertilizersArr(round).reduce((s, f) => {
-        const kpu = parseFloat(f.kgPerUnit) || 1;
-        return s + (palms * (parseFloat(f.kgPerPalm) || 0)) / kpu;
-    }, 0);
+    const f = roundFertilizersArr(round)[0];
+    if (!f) return 0;
+    return (palms * (parseFloat(f.kgPerPalm) || 0)) / (parseFloat(f.kgPerUnit) || 1);
 }
 
 // Render the block checkboxes inside the manuring form

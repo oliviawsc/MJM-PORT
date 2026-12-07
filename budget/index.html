@@ -803,10 +803,8 @@
     }
     function calcRoundBudget(r) {
         const palms=getPalmsForBlocks(r.blocks,r);
-        return roundFertilizersArr(r).reduce((s,f)=>{
-            const kpu=parseFloat(f.kgPerUnit)||1;
-            return s+(palms*(parseFloat(f.kgPerPalm)||0))/kpu;
-        },0);
+        const f=roundFertilizersArr(r)[0]; if(!f)return 0;
+        return (palms*(parseFloat(f.kgPerPalm)||0))/(parseFloat(f.kgPerUnit)||1);
     }
 
     window.renderMrBlocksGrid = function(checked) { drawBlockPicker('mr',checked); };
