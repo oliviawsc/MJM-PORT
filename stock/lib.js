@@ -6264,7 +6264,10 @@ function updateTxnItemBalance() {
     var baseBalance = txns.filter(function(t) { return String(t.itemId) === String(itemId); })
         .reduce(function(acc, t) {
             var qty = parseFloat(t.qty) || 0;
-            return acc + (t.type === 'In' ? qty : -qty);
+            // In and Adj (opening balance / adjustment) add stock, Out takes it away — as in Balance Stock
+            if (t.type === 'In' || t.type === 'Adj') return acc + qty;
+            if (t.type === 'Out') return acc - qty;
+            return acc;
         }, 0);
     var pkgUnit    = item.packageUnit;
     var qtyPerPkg  = parseFloat(item.qtyPerUnit) || 0;
