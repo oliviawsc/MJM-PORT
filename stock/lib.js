@@ -1520,6 +1520,15 @@ function updateManuringVisibility() {
         locSelect.required = true;
         if (totalEl) totalEl.style.display = 'none';
     }
+
+    // Adj allows negative quantity (stock reduction); In/Out require >= 0
+    if (qtyInput) {
+        if (txnType === 'Adj') {
+            qtyInput.removeAttribute('min');
+        } else {
+            qtyInput.min = '0';
+        }
+    }
 }
 document.getElementById('txnItem')?.addEventListener('change', updateManuringVisibility);
 document.getElementById('txnItem')?.addEventListener('change', updateTxnItemBalance);
@@ -2246,8 +2255,8 @@ function renderSummary() {
             return `${qty} ${baseUnit}`;
         }
 
-        const qtyIn  = (t.type === 'In'  || t.type === 'Adj') ? formatQty(baseQty) : '';
-        const qtyOut = (t.type === 'Out')                      ? formatQty(baseQty) : '';
+        const qtyIn  = t.type === 'In' || (t.type === 'Adj' && baseQty >= 0) ? formatQty(Math.abs(baseQty)) : '';
+        const qtyOut = t.type === 'Out' || (t.type === 'Adj' && baseQty < 0) ? formatQty(Math.abs(baseQty)) : '';
 
         // Round badges
         let roundHtml = '<span class="text-gray-300 text-xs">—</span>';
@@ -2469,8 +2478,8 @@ function getLedgerRows(applyFilters) {
             groups[key] = { itemId: t.itemId, itemName: t.itemName, category: t.category,
                              unit: t.unit, month, received: 0, issued: 0 };
         }
-        if (t.type === 'In' || t.type === 'Adj') groups[key].received += t.qty;
-        else if (t.type === 'Out')               groups[key].issued  += t.qty;
+        if (t.type === 'In' || (t.type === 'Adj' && t.qty >= 0)) groups[key].received += t.qty;
+        else if (t.type === 'Out' || (t.type === 'Adj' && t.qty < 0)) groups[key].issued += Math.abs(t.qty);
     });
 
     const rows = Object.values(groups).sort((a, b) =>
@@ -6182,9 +6191,11 @@ function isEstateMobile(session) {
 function stepTxnQty(delta) {
     var inp = document.getElementById('txnQty');
     if (!inp) return;
+    var txnType = (document.getElementById('txnType') || {}).value;
     var step = parseFloat(inp.step) || 1;
     var val  = parseFloat(inp.value) || 0;
-    var next = Math.max(0, parseFloat((val + delta * step).toFixed(3)));
+    var next = parseFloat((val + delta * step).toFixed(3));
+    if (txnType !== 'Adj') next = Math.max(0, next);
     inp.value = next;
     updateTxnQtyConversion();
 }
