@@ -559,12 +559,26 @@ function _hideDashLoadingSpinner() {
 
 function _showSyncBanner() {
     var el = document.getElementById('stockSyncBanner');
-    if (el) el.classList.remove('hidden');
+    if (!el) return;
+    var txt = el.querySelector('span[data-sync-text]') || el.querySelector('span');
+    if (txt) txt.textContent = 'Syncing latest data from server…';
+    var sp = el.querySelector('.sync-spinner');
+    if (sp) sp.style.display = '';
+    el.classList.remove('hidden');
 }
 
-function _hideSyncBanner() {
+function _hideSyncBanner(txnCount) {
     var el = document.getElementById('stockSyncBanner');
-    if (el) el.classList.add('hidden');
+    if (!el) return;
+    if (typeof txnCount === 'number') {
+        var txt = el.querySelector('span[data-sync-text]') || el.querySelector('span');
+        if (txt) txt.textContent = 'Synced — ' + txnCount + ' records loaded';
+        var sp = el.querySelector('.sync-spinner');
+        if (sp) sp.style.display = 'none';
+        setTimeout(function() { el.classList.add('hidden'); }, 3000);
+    } else {
+        el.classList.add('hidden');
+    }
 }
 
 /* Blocks of the estate's CURRENT Estate Info period only.
@@ -639,6 +653,7 @@ async function loadFromSupabase() {
         if (!locsRes.error   && locsRes.data   !== null) locations        = locsRes.data;
         if (!txnsRes.error   && txnsRes.data   !== null) {
             const sbTxns    = txnsRes.data;
+            console.log('[Supabase] transactions fetched from server:', sbTxns.length, 'estate:', activeEstate);
             const prevKnown = lastKnownIds.port_transactions; // ids known at last sync
             const localIds  = new Set(transactions.map(r => String(r.id)));
             // Tombstone: ids deleted locally that may not yet be deleted in Supabase
@@ -682,6 +697,9 @@ async function loadFromSupabase() {
             );
             const _photoPend = _photoKeepLocalPhotos(filtered, transactions); // photos not sent yet
             transactions = [...filtered, ...localUnsynced];
+            console.log('[Supabase] transactions after merge:', transactions.length,
+                '(from server:', filtered.length, '+ local-only:', localUnsynced.length,
+                ', tombstoned:', tombstoneIds.size, ')');
             // Update lastKnownIds to reflect what is actually in Supabase now
             lastKnownIds.port_transactions = new Set(transactions.map(r => r.id));
             // Persist updated transactions to localStorage so stale remote-deleted records
@@ -788,7 +806,7 @@ async function loadFromSupabase() {
     } catch (err) {
         console.error('[Supabase] loadFromSupabase failed', err);
     } finally {
-        if (_seq === _loadSeq) { _hideDashLoadingSpinner(); _hideSyncBanner(); }
+        if (_seq === _loadSeq) { _hideDashLoadingSpinner(); _hideSyncBanner(transactions.length); }
     }
 }
 
