@@ -284,12 +284,11 @@
                                 <label class="form-label" style="margin:0;">Fertilizers <span style="color:#EF4444;">*</span></label>
                                 <button type="button" onclick="mrAddFertRow()" class="btn-secondary" style="height:28px;padding:0 10px;font-size:12px;">➕ Add Fertilizer</button>
                             </div>
-                            <div style="display:grid;grid-template-columns:1fr 110px 36px;gap:6px;margin-bottom:4px;">
-                                <span style="font-size:11px;font-weight:600;color:#64748B;">Fertilizer</span>
-                                <span style="font-size:11px;font-weight:600;color:#64748B;">kg / palm</span>
-                                <span></span>
-                            </div>
                             <div id="mrFertilizerRows"></div>
+                        </div>
+                        <div>
+                            <label class="form-label">kg / Palm <span style="color:#EF4444;">*</span></label>
+                            <input id="mrKgPerPalm" type="number" min="0" step="0.01" placeholder="e.g. 2" class="form-input" />
                         </div>
                         <div>
                             <label class="form-label">Target Period</label>
@@ -655,13 +654,12 @@
         return '<option value="">— Select Fertilizer —</option>' +
             fertilizerItems.map(i=>`<option value="${i.id}"${String(i.id)===String(selId)?'selected':''}>${esc(i.name)}</option>`).join('');
     }
-    window.mrAddFertRow=function(itemId,kg){
+    window.mrAddFertRow=function(itemId){
         const rows=document.getElementById('mrFertilizerRows'); if(!rows)return;
         const div=document.createElement('div');
         div.className='mr-fert-row';
-        div.style.cssText='display:grid;grid-template-columns:1fr 110px 36px;gap:6px;margin-bottom:6px;align-items:center;';
+        div.style.cssText='display:grid;grid-template-columns:1fr 36px;gap:6px;margin-bottom:6px;align-items:center;';
         div.innerHTML=`<select class="mr-fert-sel form-input" style="margin:0;">${mrFertOptions(itemId||'')}</select>`+
-            `<input class="mr-kg-palm form-input" style="margin:0;" type="number" min="0" step="0.01" placeholder="e.g. 2" value="${kg||''}">`+
             `<button type="button" onclick="mrRemoveFertRow(this)" class="btn-secondary" style="width:36px;height:36px;padding:0;text-align:center;font-size:14px;" title="Remove">✕</button>`;
         rows.appendChild(div);
         mrUpdateRemoveBtns();
@@ -678,16 +676,16 @@
     }
     function mrGetFertilizers(){
         return[...(document.getElementById('mrFertilizerRows')||{querySelectorAll:()=>[]}).querySelectorAll('.mr-fert-row')].map(row=>{
-            const sel=row.querySelector('.mr-fert-sel'), kg=row.querySelector('.mr-kg-palm');
+            const sel=row.querySelector('.mr-fert-sel');
             const fert=fertilizerItems.find(i=>String(i.id)===String(sel&&sel.value));
-            return fert?{itemId:fert.id,name:fert.name,kgPerPalm:parseFloat(kg&&kg.value)||0,unit:fert.unit||'',kgPerUnit:parseFloat(fert.qtyPerUnit)||0}:null;
+            return fert?{itemId:fert.id,name:fert.name,unit:fert.unit||'',kgPerUnit:parseFloat(fert.qtyPerUnit)||0}:null;
         }).filter(Boolean);
     }
     function mrSetFertilizers(arr){
         const rows=document.getElementById('mrFertilizerRows'); if(!rows)return;
         rows.innerHTML='';
         const list=(Array.isArray(arr)&&arr.length)?arr:[{}];
-        list.forEach(f=>mrAddFertRow(f.itemId||'',f.kgPerPalm||''));
+        list.forEach(f=>mrAddFertRow(f.itemId||''));
     }
     function mrResetFertRows(){
         const rows=document.getElementById('mrFertilizerRows'); if(!rows)return;
@@ -803,10 +801,8 @@
     }
     function calcRoundBudget(r) {
         const palms=getPalmsForBlocks(r.blocks,r);
-        return roundFertilizersArr(r).reduce((s,f)=>{
-            const kpu=parseFloat(f.kgPerUnit)||1;
-            return s+(palms*(parseFloat(f.kgPerPalm)||0))/kpu;
-        },0);
+        const f=roundFertilizersArr(r)[0]; if(!f)return 0;
+        return (palms*(parseFloat(r.kgPerPalm)||0))/(parseFloat(f.kgPerUnit)||1);
     }
 
     window.renderMrBlocksGrid = function(checked) { drawBlockPicker('mr',checked); };
@@ -823,13 +819,15 @@
             const fertHtml=ferts.length
                 ?ferts.map(f=>`<div style="font-size:12.5px;">${esc(f.name||'—')}</div>`).join('')
                 :'<span style="color:#94A3B8;">—</span>';
-            const budgetHtml=ferts.map(f=>{
+            const kgpp=parseFloat(r.kgPerPalm)||0;
+            const budgetHtml=(ferts.length?ferts.map(f=>{
                 const kpu=parseFloat(f.kgPerUnit)||1;
                 const fItem=fertilizerItems.find(i=>String(i.id)===String(f.itemId));
                 const pkgUnit=(fItem&&fItem.packageUnit)||f.unit||'bags';
-                const bags=Math.round((palmsUsed*(parseFloat(f.kgPerPalm)||0))/kpu);
-                return`<div style="font-size:12.5px;font-weight:600;">${bags} ${pkgUnit} <span style="font-size:11px;color:#94A3B8;font-weight:400;">(${f.kgPerPalm||0} kg/palm)</span></div>`;
-            }).join('')+`<div style="font-size:11px;color:#94A3B8;">${palmsUsed.toLocaleString()} palms</div>`;
+                const bags=Math.round((palmsUsed*kgpp)/kpu);
+                return`<div style="font-size:12.5px;font-weight:600;">${bags} ${pkgUnit}</div>`;
+            }).join(''):'')
+            +`<div style="font-size:11px;color:#94A3B8;">${kgpp} kg/palm × ${palmsUsed.toLocaleString()} palms</div>`;
             return`<tr style="${isActive?'':'opacity:.55;'}">
                 <td style="font-weight:600;">🌱 ${esc(r.name)}</td>
                 <td>${fertHtml}</td>
@@ -852,7 +850,7 @@
     };
     window.cancelEditRound=function(){
         editingRoundId=null;
-        ['mrName','mrNotes','mrTargetPeriod'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+        ['mrName','mrKgPerPalm','mrNotes','mrTargetPeriod'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
         mrResetFertRows();
         document.getElementById('mrFormPanel').style.display='none';
         document.getElementById('mrListPanel').style.display='block';
@@ -861,6 +859,7 @@
         const r=manuringRounds.find(x=>String(x.id)===String(id)); if(!r)return;
         editingRoundId=id;
         document.getElementById('mrName').value=r.name||'';
+        document.getElementById('mrKgPerPalm').value=r.kgPerPalm||'';
         document.getElementById('mrNotes').value=r.notes||'';
         document.getElementById('mrTargetPeriod').value=r.targetPeriod||'';
         mrSetFertilizers(roundFertilizersArr(r));
@@ -872,19 +871,21 @@
     };
     window.saveManuringRound=async function(){
         const name=document.getElementById('mrName').value.trim();
+        const kgPerPalm=parseFloat(document.getElementById('mrKgPerPalm').value)||0;
         const notes=document.getElementById('mrNotes').value.trim();
         const targetPeriod=document.getElementById('mrTargetPeriod').value;
         const blocks=[...document.querySelectorAll('.mr-block-cb:checked')].map(cb=>cb.value);
         if(!name){alert('Please enter a Round Name.');return;}
+        if(!kgPerPalm){alert('Please enter kg / Palm.');return;}
         const ferts=mrGetFertilizers();
         if(!ferts.length){alert('Please select at least one fertilizer.');return;}
         const btn=document.getElementById('mrSubmitBtn');
         btn.disabled=true;btn.textContent='⏳ Saving…';
         const first=ferts[0];
-        const row={name,notes,blocks,targetPeriod,active:true,estate:activeEstate,estateProjectId:pickedSetId('mr'),
+        const row={name,notes,blocks,targetPeriod,kgPerPalm,active:true,estate:activeEstate,estateProjectId:pickedSetId('mr'),
             fertilizers:ferts,
             fertilizerItemId:first.itemId,fertilizerName:first.name,
-            kgPerPalm:first.kgPerPalm,unit:first.unit||'',kgPerUnit:first.kgPerUnit||0};
+            unit:first.unit||'',kgPerUnit:first.kgPerUnit||0};
         if(!editingRoundId)row.id=Date.now();
         const err=await writeRound('port_manuring_rounds',row,editingRoundId);
         btn.disabled=false;
