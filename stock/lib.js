@@ -557,6 +557,16 @@ function _hideDashLoadingSpinner() {
     });
 }
 
+function _showSyncBanner() {
+    var el = document.getElementById('stockSyncBanner');
+    if (el) el.classList.remove('hidden');
+}
+
+function _hideSyncBanner() {
+    var el = document.getElementById('stockSyncBanner');
+    if (el) el.classList.add('hidden');
+}
+
 /* Blocks of the estate's CURRENT Estate Info period only.
    Estate Info keeps history: port_estate_projects has one 'current' project per location and
    older 'archived' ones, each with its own set of port_estate_blocks (project_id). Reading by
@@ -593,6 +603,7 @@ async function loadFromSupabase() {
     const _seq = ++_loadSeq;
     const _estAtStart = activeEstate;
     _showDashLoadingSpinner();
+    _showSyncBanner();
     try {
         const [itemsRes, locsRes, txnsRes, roundsRes,
                fmRoundsRes, claimsRes, chemRes, rainfallRes, estBlocksRes, allBlocksRes] = await Promise.all([
@@ -777,7 +788,7 @@ async function loadFromSupabase() {
     } catch (err) {
         console.error('[Supabase] loadFromSupabase failed', err);
     } finally {
-        if (_seq === _loadSeq) _hideDashLoadingSpinner(); // keep spinner while a newer load runs
+        if (_seq === _loadSeq) { _hideDashLoadingSpinner(); _hideSyncBanner(); }
     }
 }
 
