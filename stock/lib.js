@@ -4092,14 +4092,7 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         thresholds.push(threshDisp);
     });
 
-    // Show empty state if no item has a positive balance (catches 0, NaN, negative).
-    if (!values.some(v => v > 0)) {
-        const d = I18N[currentLang] || I18N['en'];
-        emptyMsg.textContent = d.chart_no_stock || 'No stock on hand.';
-        emptyMsg.classList.remove('hidden');
-        wrap.style.display = 'none';
-        return;
-    }
+    // Always render the chart when items exist (shows 0 bars when no stock on hand).
 
     // Fixed height; width fills the card naturally
     canvas.style.height = '300px';
