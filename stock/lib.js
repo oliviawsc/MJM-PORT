@@ -550,7 +550,10 @@ function _hideDashLoadingSpinner() {
             el.innerHTML = el.dataset.origText;
             delete el.dataset.origText;
         }
-        el.classList.add('hidden');
+        // Do NOT re-add 'hidden' here. buildCategoryChart (called in refreshAll,
+        // which runs before this finally-block) owns the visibility of these
+        // elements. Re-adding 'hidden' would erase the empty-state that
+        // buildCategoryChart just made visible for categories with no stock.
     });
 }
 
