@@ -574,11 +574,20 @@ function _hideSyncBanner(txnCount, errMsg) {
     var sp = el.querySelector('.sync-spinner');
     if (sp) sp.style.display = 'none';
     if (errMsg) {
-        if (txt) txt.textContent = 'Sync error: ' + errMsg;
+        var isPermErr = /permission denied/i.test(errMsg);
+        if (txt) txt.textContent = isPermErr
+            ? 'Session expired — please log out and log back in to load latest data.'
+            : 'Sync error: ' + errMsg;
         el.style.background = '#FEF2F2';
         el.style.borderColor = '#FECACA';
         el.style.color = '#B91C1C';
-        setTimeout(function() { el.classList.add('hidden'); el.style = ''; }, 15000);
+        // Keep visible until dismissed if it needs action
+        if (isPermErr) {
+            var dismiss = el.querySelector('.sync-dismiss-btn');
+            if (dismiss) dismiss.style.display = '';
+        } else {
+            setTimeout(function() { el.classList.add('hidden'); el.style = ''; }, 15000);
+        }
     } else if (typeof txnCount === 'number') {
         if (txt) txt.textContent = 'Synced — ' + txnCount + ' records loaded';
         setTimeout(function() { el.classList.add('hidden'); }, 15000);
@@ -622,6 +631,19 @@ let _txnsSyncErr = null;
 async function loadFromSupabase() {
     if (!activeEstate) return;
     _txnsSyncErr = null;
+    // Ensure the Supabase auth session is fresh before making queries.
+    // getSession() auto-refreshes an expired access token using the refresh token.
+    // If the session is completely gone (expired refresh token), queries would run
+    // as anon and fail — we detect that and skip the fetch.
+    try {
+        const { data: { session: _sbSess } } = await supabaseClient.auth.getSession();
+        if (!_sbSess) {
+            // Session is gone — show the banner manually since the normal flow hasn't started yet
+            _showSyncBanner();
+            _hideSyncBanner(undefined, 'permission denied');
+            return;
+        }
+    } catch (_se) { /* network error — proceed anyway, query will surface a real error */ }
     const _seq = ++_loadSeq;
     const _estAtStart = activeEstate;
     _showDashLoadingSpinner();
@@ -7922,6 +7944,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     //   - If localSession exists: silently sync permissions; re-apply nav if anything changed
     try {
         const { data: { session: authSession } } = await supabaseClient.auth.getSession();
+        // If the local session exists but Supabase auth has expired, force re-login so
+        // the user gets a fresh JWT. Without it, all Supabase queries run as anon and
+        // fail with "permission denied".
+        if (!authSession && localSession && localSession.email) {
+            console.warn('[Auth] Supabase session expired for', localSession.email, '— forcing re-login');
+            clearSession();
+            supabaseClient.auth.signOut().catch(() => {});
+            window.location.reload();
+            return;
+        }
         if (authSession && authSession.user) {
             const email = authSession.user.email;
 
