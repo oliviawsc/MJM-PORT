@@ -820,13 +820,11 @@
                 ?ferts.map(f=>`<div style="font-size:12.5px;">${esc(f.name||'—')}</div>`).join('')
                 :'<span style="color:#94A3B8;">—</span>';
             const kgpp=parseFloat(r.kgPerPalm)||0;
-            const budgetHtml=(ferts.length?ferts.map(f=>{
-                const kpu=parseFloat(f.kgPerUnit)||1;
-                const fItem=fertilizerItems.find(i=>String(i.id)===String(f.itemId));
-                const pkgUnit=(fItem&&fItem.packageUnit)||f.unit||'bags';
-                const bags=Math.round((palmsUsed*kgpp)/kpu);
-                return`<div style="font-size:12.5px;font-weight:600;">${bags} ${pkgUnit}</div>`;
-            }).join(''):'')
+            const f0=ferts[0], kpu0=parseFloat(f0&&f0.kgPerUnit)||1;
+            const fItem0=f0&&fertilizerItems.find(i=>String(i.id)===String(f0.itemId));
+            const pkgUnit0=(fItem0&&fItem0.packageUnit)||(f0&&f0.unit)||'bags';
+            const bags0=Math.round((palmsUsed*kgpp)/kpu0);
+            const budgetHtml=`<div style="font-size:12.5px;font-weight:600;">${ferts.length?bags0+' '+pkgUnit0:'—'}</div>`
             +`<div style="font-size:11px;color:#94A3B8;">${kgpp} kg/palm × ${palmsUsed.toLocaleString()} palms</div>`;
             return`<tr style="${isActive?'':'opacity:.55;'}">
                 <td style="font-weight:600;">🌱 ${esc(r.name)}</td>

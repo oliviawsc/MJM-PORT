@@ -1875,14 +1875,12 @@ function renderManuringRounds() {
 
         const fertHtml = ferts.length ? ferts.map(f => `<div>${f.name || '—'}</div>`).join('') : '—';
         const kgpp = parseFloat(r.kgPerPalm) || 0;
-        const budgetHtml = (ferts.length ? ferts.map(f => {
-            const kpu = parseFloat(f.kgPerUnit) || 1;
-            const fItem = items.find(i => String(i.id) === String(f.itemId));
-            const pu = (fItem && fItem.packageUnit) || f.unit || 'bags';
-            const bags = Math.round((palmsCount * kgpp) / kpu);
-            return `<div><b>${bags}</b> ${pu}</div>`;
-        }).join('') : '')
-        + `<div class="text-xs text-gray-400">${kgpp} kg/palm × ${palmsCount.toLocaleString()} palms</div>`;
+        const f0 = ferts[0], kpu0 = parseFloat(f0 && f0.kgPerUnit) || 1;
+        const fItem0 = f0 && items.find(i => String(i.id) === String(f0.itemId));
+        const pu0 = (fItem0 && fItem0.packageUnit) || (f0 && f0.unit) || 'bags';
+        const bags0 = Math.round((palmsCount * kgpp) / kpu0);
+        const budgetHtml = `<div><b>${ferts.length ? bags0 : '—'}</b>${ferts.length ? ' ' + pu0 : ''}</div>`
+            + `<div class="text-xs text-gray-400">${kgpp} kg/palm × ${palmsCount.toLocaleString()} palms</div>`;
 
         const mainRow = document.createElement('tr');
         mainRow.className = `border-b border-green-200 hover:bg-green-50${isActive ? '' : ' opacity-60'}`;
