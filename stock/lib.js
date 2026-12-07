@@ -2486,8 +2486,9 @@ function getLedgerRows(applyFilters) {
             groups[key] = { itemId: t.itemId, itemName: t.itemName, category: t.category,
                              unit: t.unit, month, received: 0, issued: 0 };
         }
-        if (t.type === 'In' || (t.type === 'Adj' && t.qty >= 0)) groups[key].received += t.qty;
-        else if (t.type === 'Out' || (t.type === 'Adj' && t.qty < 0)) groups[key].issued += Math.abs(t.qty);
+        const _qty = parseFloat(t.qty) || 0;
+        if (t.type === 'In' || (t.type === 'Adj' && _qty >= 0)) groups[key].received += _qty;
+        else if (t.type === 'Out' || (t.type === 'Adj' && _qty < 0)) groups[key].issued += Math.abs(_qty);
     });
 
     const rows = Object.values(groups).sort((a, b) =>
@@ -2511,8 +2512,11 @@ function getLedgerRows(applyFilters) {
 }
 
 // Right-aligned numeric format with thousands separators, e.g. 12,345.00
+// Rounds to 2dp and converts -0 / floating-point noise to 0 before formatting.
 function formatLedgerQty(qty) {
-    return Number(qty).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const v = Math.round(parseFloat(qty) * 100) / 100;
+    const clean = v === 0 ? 0 : v;
+    return clean.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // Item ordering for the Stock Ledger: Fertilizer, then Chemical, then
@@ -2624,11 +2628,13 @@ function formatLedgerDualQty(baseQty, it) {
 
 // Plain-text equivalent of formatLedgerDualQty for the Excel export (no HTML).
 function formatLedgerDualQtyPlain(baseQty, it) {
+    const v = Math.round(parseFloat(baseQty) * 100) / 100;
+    const clean = v === 0 ? 0 : v;
     if (it.packageUnit && it.qtyPerUnit > 0) {
-        const pkgQty = baseQty / it.qtyPerUnit;
+        const pkgQty = clean / it.qtyPerUnit;
         return `${pkgQty.toFixed(2)} ${it.packageUnit}`;
     }
-    return `${baseQty.toFixed(2)} ${it.unit}`;
+    return `${clean.toFixed(2)} ${it.unit}`;
 }
 
 function renderLedger() {
