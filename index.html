@@ -135,8 +135,8 @@
         // The MANTAP phone app (repo MJMElon/Mantap), opened as this person: no second login
         { module: 'mantap',    title: 'MANTAP', sub: 'Mobile View', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/m',
           icon: svg('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>') },
-        // MANTAP User Setting: who may use the app, worker User IDs, passwords and module access (Admins only)
-        { module: 'mantapusers', title: 'MANTAP', sub: 'User Setting', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/portal/users', admin: true,
+        // MANTAP User Setting: who may use the app, worker User IDs, passwords and module access (same people as Mobile View)
+        { module: 'mantapusers', title: 'MANTAP', sub: 'User Setting', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/portal/users',
           icon: svg('<rect x="3" y="2" width="11" height="20" rx="2.5"/><path d="M8 18h1"/><circle cx="18" cy="11" r="2.5"/><path d="M14.5 20a3.5 3.5 0 0 1 7 0"/>') },
         { module: 'carlos',    title: 'Carlos',            bg: '#4338CA', href: 'carlos/index.html',
           icon: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/>') },
@@ -164,7 +164,7 @@
         if (!session) return false;
         if (session.role === 'superadmin') return true;
         if (m.admin) return session.role === 'admin';
-        if (m.module === 'workers' || m.module === 'mantap') { // Worker List and MANTAP Mobile View: Admins, or Worker list = View / Edit in User Access
+        if (m.module === 'workers' || m.module === 'mantap' || m.module === 'mantapusers') { // Worker List and MANTAP Mobile View: Admins, or Worker list = View / Edit in User Access
             if (session.role === 'admin') return true;
             const wp = session.permissions && !Array.isArray(session.permissions) ? session.permissions : {};
             return wp.workers === 'view' || wp.workers === 'edit';
