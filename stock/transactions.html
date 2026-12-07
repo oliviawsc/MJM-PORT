@@ -170,6 +170,15 @@
         .sync-toast{position:fixed;bottom:24px;right:24px;z-index:9998;background:#1E1E2E;color:#F1F5F9;padding:12px 18px;border-radius:10px;font-size:13px;font-weight:500;box-shadow:0 8px 32px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px;cursor:pointer;max-width:380px;animation:toastIn .22s ease}
         @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 
+        /* ── Supabase sync banner (transactions summary tab) ── */
+        #stockSyncBanner{display:flex;align-items:center;gap:10px;padding:10px 16px;margin-bottom:12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;font-size:13px;color:#1D4ED8;animation:syncBannerIn .2s ease}
+        #stockSyncBanner.hidden{display:none!important}
+        @keyframes syncBannerIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+        .sync-spinner{width:15px;height:15px;flex-shrink:0;border:2px solid #BFDBFE;border-top-color:#3B82F6;border-radius:50%;animation:saveBtnSpin .8s linear infinite}
+        .sync-dismiss-btn{background:none;border:none;cursor:pointer;color:#1D4ED8;opacity:.5;padding:2px 4px;font-size:17px;line-height:1;margin-left:auto;flex-shrink:0}
+        .sync-dismiss-btn:hover{opacity:1}
+        .dark #stockSyncBanner{background:#1E3A5F;border-color:#2563EB;color:#93C5FD}
+
         /* Scrollbar */
         ::-webkit-scrollbar{width:5px;height:5px}
         ::-webkit-scrollbar-track{background:transparent}
@@ -1040,6 +1049,12 @@ var APP_BUILD = '20261207-123';
                 <button class="htab-btn" data-target="ledger" onclick="navigateToSection('ledger')" data-i18n="tab_stock_summary">Stock Summary</button>
             </div>
             <h2 class="text-3xl font-bold mb-6" data-i18n="nav_summary">Stock Transactions</h2>
+            <!-- Supabase sync banner — visible only while loadFromSupabase() is running -->
+            <div id="stockSyncBanner" class="hidden">
+                <div class="sync-spinner"></div>
+                <span style="font-weight:500;">Syncing latest data from server…</span>
+                <button class="sync-dismiss-btn" onclick="this.parentElement.classList.add('hidden')" aria-label="Dismiss">×</button>
+            </div>
             <!-- Filters -->
             <div class="bg-white p-6 rounded-xl shadow mb-6">
                 <h3 class="text-lg font-bold mb-3" data-i18n="summary_filters">Filters</h3>
@@ -1337,6 +1352,6 @@ var APP_BUILD = '20261207-123';
     </div>
 </div>
 
-<script src="./lib.js?v=20261207e"></script>
+<script src="./lib.js?v=20261207f"></script>
 </body>
 </html>
