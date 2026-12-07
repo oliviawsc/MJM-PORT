@@ -4089,9 +4089,8 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         thresholds.push(threshDisp);
     });
 
-    // If every item has zero balance, show the empty-state message rather than
-    // rendering an invisible all-zero bar chart.
-    if (values.every(v => v === 0)) {
+    // Show empty state if no item has a positive balance (catches 0, NaN, negative).
+    if (!values.some(v => v > 0)) {
         const d = I18N[currentLang] || I18N['en'];
         emptyMsg.textContent = d.chart_no_stock || 'No stock on hand.';
         emptyMsg.classList.remove('hidden');
@@ -4167,68 +4166,76 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         }
     ];
 
-    stockChartInstances[category] = new Chart(canvas, {
-        type: 'bar',
-        data: { labels, datasets },
-        plugins: [valueLabelPlugin, thresholdLinePlugin],
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            layout: { padding: { top: 18 } },
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    callbacks: {
-                        label(ctx) {
-                            const it       = filtered[ctx.dataIndex];
-                            const factor   = parseFloat(it.qtyPerUnit) || 0;
-                            const pkgUnit  = it.packageUnit || '';
-                            const dispUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
-                            const lines = [
-                                (currentLang === 'ms' ? 'Stok Semasa: ' : 'On Hand: ') + parseFloat(ctx.raw).toFixed(2) + ' ' + dispUnit,
-                            ];
-                            if (category === 'Chemical') {
-                                const onHandBase = calcOnHand(it.id);
-                                const threshBase = it.threshold || 0;
-                                const threshDisp = (pkgUnit && factor > 0 && threshBase > 0)
-                                    ? (threshBase / factor).toFixed(2) + ' ' + pkgUnit
-                                    : threshBase + ' ' + (it.baseUnit || it.unit);
-                                const isLow = onHandBase <= threshBase;
-                                lines.push((currentLang === 'ms' ? 'Had Minimum: ' : 'Min Threshold: ') + threshDisp);
-                                lines.push(isLow
-                                    ? (currentLang === 'ms' ? '⚠️ Stok Rendah' : '⚠️ Low Stock')
-                                    : '✅ OK');
+    try {
+        stockChartInstances[category] = new Chart(canvas, {
+            type: 'bar',
+            data: { labels, datasets },
+            plugins: [valueLabelPlugin, thresholdLinePlugin],
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { top: 18 } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label(ctx) {
+                                const it       = filtered[ctx.dataIndex];
+                                const factor   = parseFloat(it.qtyPerUnit) || 0;
+                                const pkgUnit  = it.packageUnit || '';
+                                const dispUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
+                                const lines = [
+                                    (currentLang === 'ms' ? 'Stok Semasa: ' : 'On Hand: ') + parseFloat(ctx.raw).toFixed(2) + ' ' + dispUnit,
+                                ];
+                                if (category === 'Chemical') {
+                                    const onHandBase = calcOnHand(it.id);
+                                    const threshBase = it.threshold || 0;
+                                    const threshDisp = (pkgUnit && factor > 0 && threshBase > 0)
+                                        ? (threshBase / factor).toFixed(2) + ' ' + pkgUnit
+                                        : threshBase + ' ' + (it.baseUnit || it.unit);
+                                    const isLow = onHandBase <= threshBase;
+                                    lines.push((currentLang === 'ms' ? 'Had Minimum: ' : 'Min Threshold: ') + threshDisp);
+                                    lines.push(isLow
+                                        ? (currentLang === 'ms' ? '⚠️ Stok Rendah' : '⚠️ Low Stock')
+                                        : '✅ OK');
+                                }
+                                return lines;
                             }
-                            return lines;
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            color: '#374151',
+                            font: { size: 10 },
+                            maxRotation: 0,
+                            minRotation: 0,
+                            autoSkip: false,
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(0,0,0,0.06)' },
+                        ticks: { color: '#374151', font: { size: 10 } },
+                        title: {
+                            display: true,
+                            text: axisLabel || (currentLang === 'ms' ? 'Kuantiti' : 'Quantity'),
+                            color: '#64748B',
+                            font: { size: 10, weight: 'bold' }
                         }
                     }
                 }
-            },
-            scales: {
-                x: {
-                    grid: { display: false },
-                    ticks: {
-                        color: '#374151',
-                        font: { size: 10 },
-                        maxRotation: 0,
-                        minRotation: 0,
-                        autoSkip: false,
-                    }
-                },
-                y: {
-                    beginAtZero: true,
-                    grid: { color: 'rgba(0,0,0,0.06)' },
-                    ticks: { color: '#374151', font: { size: 10 } },
-                    title: {
-                        display: true,
-                        text: axisLabel || (currentLang === 'ms' ? 'Kuantiti' : 'Quantity'),
-                        color: '#64748B',
-                        font: { size: 10, weight: 'bold' }
-                    }
-                }
             }
-        }
-    });
+        });
+    } catch (err) {
+        console.error('[buildCategoryChart:' + category + ']', err);
+        const d = I18N[currentLang] || I18N['en'];
+        emptyMsg.textContent = d.chart_empty || 'No stock data to display yet.';
+        emptyMsg.classList.remove('hidden');
+        wrap.style.display = 'none';
+    }
 }
 
 /** Called when dashboard date filter changes — refreshes charts and all three trackers. */
