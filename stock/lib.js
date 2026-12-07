@@ -581,8 +581,14 @@ async function _selectAll(makeQuery, pageSize = 1000) {
     }
 }
 
+// Each call gets a sequence number. If the user switches estate while a load is
+// still in flight, the older response is discarded instead of overwriting the
+// newly selected estate's data (and its localStorage cache) with the old estate's.
+let _loadSeq = 0;
 async function loadFromSupabase() {
     if (!activeEstate) return;
+    const _seq = ++_loadSeq;
+    const _estAtStart = activeEstate;
     _showDashLoadingSpinner();
     try {
         const [itemsRes, locsRes, txnsRes, roundsRes,
@@ -598,6 +604,12 @@ async function loadFromSupabase() {
             loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count,area_ha,sort_order'), // current Estate Info period only
             _selectAll(() => supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate)) // palms for rounds planned on an older Estate Info
         ]);
+
+        // Stale response: a newer load started or the estate changed meanwhile — drop it.
+        if (_seq !== _loadSeq || activeEstate !== _estAtStart) {
+            console.warn('[Supabase] discarded stale load for', _estAtStart);
+            return;
+        }
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
         if (locsRes.error)     console.error('[Supabase] load locations',      locsRes.error);
@@ -762,7 +774,7 @@ async function loadFromSupabase() {
     } catch (err) {
         console.error('[Supabase] loadFromSupabase failed', err);
     } finally {
-        _hideDashLoadingSpinner();
+        if (_seq === _loadSeq) _hideDashLoadingSpinner(); // keep spinner while a newer load runs
     }
 }
 
