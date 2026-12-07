@@ -2115,8 +2115,9 @@ function calcOnHand(itemId) {
     return transactions
         .filter(t => String(t.itemId) === String(itemId))
         .reduce((total, t) => {
-            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
-            if (t.type === 'Out')                    return total - t.qty;
+            const qty = parseFloat(t.qty) || 0;
+            if (t.type === 'In' || t.type === 'Adj') return total + qty;
+            if (t.type === 'Out')                    return total - qty;
             return total;
         }, 0);
 }
@@ -2130,8 +2131,9 @@ function calcOnHandFiltered(itemId, from, to) {
             return true;
         })
         .reduce((total, t) => {
-            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
-            if (t.type === 'Out')                    return total - t.qty;
+            const qty = parseFloat(t.qty) || 0;
+            if (t.type === 'In' || t.type === 'Adj') return total + qty;
+            if (t.type === 'Out')                    return total - qty;
             return total;
         }, 0);
 }
@@ -2158,13 +2160,15 @@ function renderLiveStock() {
         const onHandBase = calcOnHand(it.id);
         const factor     = parseFloat(it.qtyPerUnit) || 0;
         const pkgUnit    = it.packageUnit || '';
+        // Round to 2dp and eliminate -0 / floating-point noise
+        const cleanBase  = (() => { const v = Math.round(onHandBase * 100) / 100; return v === 0 ? 0 : v; })();
         // Display in package unit if defined, otherwise base unit
         const displayQty  = (pkgUnit && factor > 0)
-            ? parseFloat((onHandBase / factor).toFixed(2))
-            : parseFloat(onHandBase.toFixed(2));
+            ? parseFloat((cleanBase / factor).toFixed(2))
+            : cleanBase;
         const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
         const secondaryHtml = (pkgUnit && factor > 0)
-            ? ` <span class="text-gray-400 text-xs font-normal">(${onHandBase.toFixed(2)} ${it.baseUnit || it.unit})</span>`
+            ? ` <span class="text-gray-400 text-xs font-normal">(${cleanBase.toFixed(2)} ${it.baseUnit || it.unit})</span>`
             : '';
 
         // Status logic: Low Stock alert ONLY for Chemicals at/below threshold
@@ -2221,8 +2225,9 @@ function calcBalanceUpTo(itemId, refTxn) {
         .filter(t => String(t.itemId) === String(itemId) &&
                     (t.date < refTxn.date || (t.date === refTxn.date && t.id <= refTxn.id)))
         .reduce((total, t) => {
-            if (t.type === 'In' || t.type === 'Adj') return total + t.qty;
-            if (t.type === 'Out')                    return total - t.qty;
+            const qty = parseFloat(t.qty) || 0;
+            if (t.type === 'In' || t.type === 'Adj') return total + qty;
+            if (t.type === 'Out')                    return total - qty;
             return total;
         }, 0);
 }
@@ -2271,10 +2276,13 @@ function renderSummary() {
 
         const balance = calcBalanceUpTo(t.itemId, t);
         const balanceDisplay = (() => {
+            // Eliminate -0 and floating-point noise before formatting
+            const raw = parseFloat(balance);
+            const clean = (() => { const v = Math.round(raw * 100) / 100; return v === 0 ? 0 : v; })();
             if (defUnit === 'package' && pkgUnit && factor > 0) {
-                return `${(parseFloat(balance) / factor).toFixed(2)} ${pkgUnit}`;
+                return `${(clean / factor).toFixed(2)} ${pkgUnit}`;
             }
-            return `${parseFloat(balance).toFixed(2)} ${baseUnit}`;
+            return `${clean.toFixed(2)} ${baseUnit}`;
         })();
 
         const d = I18N[currentLang] || I18N['en'];
