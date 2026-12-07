@@ -567,15 +567,21 @@ function _showSyncBanner() {
     el.classList.remove('hidden');
 }
 
-function _hideSyncBanner(txnCount) {
+function _hideSyncBanner(txnCount, errMsg) {
     var el = document.getElementById('stockSyncBanner');
     if (!el) return;
-    if (typeof txnCount === 'number') {
-        var txt = el.querySelector('span[data-sync-text]') || el.querySelector('span');
+    var txt = el.querySelector('span[data-sync-text]') || el.querySelector('span');
+    var sp = el.querySelector('.sync-spinner');
+    if (sp) sp.style.display = 'none';
+    if (errMsg) {
+        if (txt) txt.textContent = 'Sync error: ' + errMsg;
+        el.style.background = '#FEF2F2';
+        el.style.borderColor = '#FECACA';
+        el.style.color = '#B91C1C';
+        setTimeout(function() { el.classList.add('hidden'); el.style = ''; }, 15000);
+    } else if (typeof txnCount === 'number') {
         if (txt) txt.textContent = 'Synced — ' + txnCount + ' records loaded';
-        var sp = el.querySelector('.sync-spinner');
-        if (sp) sp.style.display = 'none';
-        setTimeout(function() { el.classList.add('hidden'); }, 3000);
+        setTimeout(function() { el.classList.add('hidden'); }, 15000);
     } else {
         el.classList.add('hidden');
     }
@@ -612,8 +618,10 @@ async function _selectAll(makeQuery, pageSize = 1000) {
 // still in flight, the older response is discarded instead of overwriting the
 // newly selected estate's data (and its localStorage cache) with the old estate's.
 let _loadSeq = 0;
+let _txnsSyncErr = null;
 async function loadFromSupabase() {
     if (!activeEstate) return;
+    _txnsSyncErr = null;
     const _seq = ++_loadSeq;
     const _estAtStart = activeEstate;
     _showDashLoadingSpinner();
@@ -641,7 +649,7 @@ async function loadFromSupabase() {
 
         if (itemsRes.error)    console.error('[Supabase] load items',          itemsRes.error);
         if (locsRes.error)     console.error('[Supabase] load locations',      locsRes.error);
-        if (txnsRes.error)     console.error('[Supabase] load transactions',   txnsRes.error);
+        if (txnsRes.error) { console.error('[Supabase] load transactions', txnsRes.error); _txnsSyncErr = (txnsRes.error.message || String(txnsRes.error)); }
         if (roundsRes.error)   console.error('[Supabase] load manuring_rounds',roundsRes.error);
         if (fmRoundsRes.error) console.error('[Supabase] load fm_rounds',      fmRoundsRes.error);
         if (claimsRes.error)   console.error('[Supabase] load maint_claims',   claimsRes.error);
@@ -806,7 +814,7 @@ async function loadFromSupabase() {
     } catch (err) {
         console.error('[Supabase] loadFromSupabase failed', err);
     } finally {
-        if (_seq === _loadSeq) { _hideDashLoadingSpinner(); _hideSyncBanner(transactions.length); }
+        if (_seq === _loadSeq) { _hideDashLoadingSpinner(); _hideSyncBanner(_txnsSyncErr ? undefined : transactions.length, _txnsSyncErr); }
     }
 }
 
