@@ -1791,15 +1791,22 @@ function getRoundPkgUnit(round) {
     return (item && item.packageUnit) ? item.packageUnit : 'bags';
 }
 
-// Budgeted Fertilizer Needed = (Selected Blocks' Palms × kg/palm) ÷ kg per unit
-// kg per unit comes from the fertilizer item's Qty/Unit field in Item File
+// Normalize old single-fertilizer fields and new fertilizers array into one array
+function roundFertilizersArr(r) {
+    if (Array.isArray(r.fertilizers) && r.fertilizers.length) return r.fertilizers;
+    if (r.fertilizerItemId) return [{itemId: r.fertilizerItemId, name: r.fertilizerName || '', kgPerPalm: parseFloat(r.kgPerPalm) || 0, unit: r.unit || '', kgPerUnit: parseFloat(r.kgPerUnit) || 0}];
+    return [];
+}
+
+// Budgeted Fertilizer Needed = sum across all fertilizers of (Palms × kg/palm) ÷ kg per unit
 function calcRoundBudget(round) {
-    const kg       = parseFloat(round.kgPerPalm) || 0;
-    const kgPerUnit = getKgPerUnit(round);
-    const palms    = round.blocks && round.blocks.length > 0
+    const palms = round.blocks && round.blocks.length > 0
         ? getPalmsForBlocks(round.blocks, round)
         : getTotalPalms(round);
-    return (palms * kg) / kgPerUnit;
+    return roundFertilizersArr(round).reduce((s, f) => {
+        const kpu = parseFloat(f.kgPerUnit) || 1;
+        return s + (palms * (parseFloat(f.kgPerPalm) || 0)) / kpu;
+    }, 0);
 }
 
 // Render the block checkboxes inside the manuring form
@@ -1857,23 +1864,30 @@ function renderManuringRounds() {
 
     const sortedManuringRounds = manuringRounds.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
     sortedManuringRounds.forEach(r => {
-        const budget         = calcRoundBudget(r);
+        const ferts          = roundFertilizersArr(r);
         const selectedBlocks = r.blocks && r.blocks.length > 0 ? r.blocks : ['All blocks'];
         const blocksHtml     = selectedBlocks.map(b =>
             `<span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${b}</span>`
         ).join('');
-        const palmsUsed = r.blocks && r.blocks.length > 0
-            ? getPalmsForBlocks(r.blocks, r).toLocaleString()
-            : getTotalPalms(r).toLocaleString();
-        const pkgUnit = getRoundPkgUnit(r);
-        const kgLabel = `<span class="text-xs text-gray-400">(${r.kgPerPalm || 0} kg/palm × ${palmsUsed} palms ÷ ${getKgPerUnit(r)} kg/${pkgUnit})</span>`;
-        const isActive = r.active !== false; // default true if field absent
+        const palmsCount = r.blocks && r.blocks.length > 0
+            ? getPalmsForBlocks(r.blocks, r)
+            : getTotalPalms(r);
+        const isActive = r.active !== false;
+
+        const fertHtml = ferts.length ? ferts.map(f => `<div>${f.name || '—'}</div>`).join('') : '—';
+        const budgetHtml = ferts.map(f => {
+            const kpu = parseFloat(f.kgPerUnit) || 1;
+            const fItem = items.find(i => String(i.id) === String(f.itemId));
+            const pu = (fItem && fItem.packageUnit) || f.unit || 'bags';
+            const bags = Math.round((palmsCount * (parseFloat(f.kgPerPalm) || 0)) / kpu);
+            return `<div><b>${bags}</b> ${pu} <span class="text-xs text-gray-400">(${f.kgPerPalm || 0} kg/palm)</span></div>`;
+        }).join('') + `<div class="text-xs text-gray-400">${palmsCount.toLocaleString()} palms</div>`;
 
         const mainRow = document.createElement('tr');
         mainRow.className = `border-b border-green-200 hover:bg-green-50${isActive ? '' : ' opacity-60'}`;
         mainRow.innerHTML = `
             <td class="px-3 py-2 font-semibold">🌱 ${r.name}</td>
-            <td class="px-3 py-2">${r.fertilizerName || '-'}</td>
+            <td class="px-3 py-2 text-sm">${fertHtml}</td>
             <td class="px-3 py-2 text-xs text-gray-500">${r.targetPeriod || '—'}</td>
             <td class="px-3 py-2 text-center">
                 <input type="checkbox" ${isActive ? 'checked' : ''}
@@ -1882,9 +1896,7 @@ function renderManuringRounds() {
                     title="${isActive ? 'Active — appears in Record Stock dropdown' : 'Inactive — hidden from Record Stock dropdown'}">
             </td>
             <td class="px-3 py-2">${blocksHtml}</td>
-            <td class="px-3 py-2 text-right">
-                <b>${Math.round(budget)}</b> ${pkgUnit}<br/>${kgLabel}
-            </td>
+            <td class="px-3 py-2 text-right text-sm">${budgetHtml}</td>
             <td class="px-3 py-2 text-gray-600 italic text-sm">${r.notes || '-'}</td>
             <td class="px-3 py-2 space-x-2 whitespace-nowrap">
                 <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded"
