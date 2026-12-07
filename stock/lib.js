@@ -6343,8 +6343,8 @@ function selectEditTxnType(type) {
     if (!sel) return;
     sel.value = type;
     sel.dispatchEvent(new Event('change'));
-    var styles = { In: ['#16a34a','#DCFCE7','#166534'], Out: ['#dc2626','#FEE2E2','#991B1B'] };
-    ['In','Out'].forEach(function(t) {
+    var styles = { In: ['#16a34a','#DCFCE7','#166534'], Out: ['#dc2626','#FEE2E2','#991B1B'], Adj: ['#d97706','#FEF3C7','#92400E'] };
+    ['In','Out','Adj'].forEach(function(t) {
         var btn = document.getElementById('editTxnTypeBtn' + t);
         if (!btn) return;
         var s = t === type ? styles[t] : null;
