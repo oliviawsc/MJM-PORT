@@ -135,6 +135,9 @@
         // The MANTAP phone app (repo MJMElon/Mantap), opened as this person: no second login
         { module: 'mantap',    title: 'MANTAP', sub: 'Mobile View', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/m',
           icon: svg('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>') },
+        // MANTAP User Setting: who may use the app, worker User IDs, passwords and module access (Admins only)
+        { module: 'mantapusers', title: 'MANTAP', sub: 'User Setting', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/portal/users', admin: true,
+          icon: svg('<rect x="3" y="2" width="11" height="20" rx="2.5"/><path d="M8 18h1"/><circle cx="18" cy="11" r="2.5"/><path d="M14.5 20a3.5 3.5 0 0 1 7 0"/>') },
         { module: 'carlos',    title: 'Carlos',            bg: '#4338CA', href: 'carlos/index.html',
           icon: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/>') },
         { module: 'weighbridge', title: 'Weighbridge',      bg: '#6B21A8', href: 'weighbridge/index.html',
@@ -248,9 +251,9 @@
         const u = new URL((m && m.href) || APP, location.href);
         if (m && /^https?:/.test(m.href || '')) {
             // Another site of this system (Mantap): hand over this sign-in so no second login is needed
-            if (m.module === 'mantap' && authTokens) u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(authTokens.access_token) + '&pr=' + encodeURIComponent(authTokens.refresh_token);
+            if ((m.module === 'mantap' || m.module === 'mantapusers') && authTokens) u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(authTokens.access_token) + '&pr=' + encodeURIComponent(authTokens.refresh_token);
             // ...and the chosen company, so MANTAP opens on that company
-            if (m.module === 'mantap' && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
+            if ((m.module === 'mantap' || m.module === 'mantapusers') && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
             return u.toString();
         }
         // Always pass ?module= for standalone stock-app pages (mgmtreport, ffbrecord, etc.)
@@ -278,7 +281,12 @@
     const ORDER_KEY = 'port_module_order';
     function orderedModules() {
         let order = []; try { order = JSON.parse(localStorage.getItem(ORDER_KEY)) || []; } catch (e) {}
-        const at = (m) => { const i = order.indexOf(m.module); return i < 0 ? 1e6 + MODULES.indexOf(m) : i; };
+        // A module not in the saved order yet (a new one) goes right after the module before it in the list
+        const at = (m) => {
+            const i = order.indexOf(m.module); if (i >= 0) return i;
+            const k = MODULES.indexOf(m), j = k > 0 ? order.indexOf(MODULES[k - 1].module) : -1;
+            return j >= 0 ? j + 0.5 : 1e6 + k;
+        };
         return MODULES.slice().sort((a, b) => at(a) - at(b));
     }
     function saveOrder() {
