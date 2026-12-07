@@ -1798,15 +1798,14 @@ function roundFertilizersArr(r) {
     return [];
 }
 
-// Budgeted Fertilizer Needed = (Palms × kg/palm of primary fertilizer) ÷ kg per unit
-// Uses only the first fertilizer so the value stays in one consistent unit for % Applied tracking.
+// Budgeted Fertilizer Needed = (Palms × round kgPerPalm) ÷ kg per unit of first fertilizer
 function calcRoundBudget(round) {
     const palms = round.blocks && round.blocks.length > 0
         ? getPalmsForBlocks(round.blocks, round)
         : getTotalPalms(round);
     const f = roundFertilizersArr(round)[0];
     if (!f) return 0;
-    return (palms * (parseFloat(f.kgPerPalm) || 0)) / (parseFloat(f.kgPerUnit) || 1);
+    return (palms * (parseFloat(round.kgPerPalm) || 0)) / (parseFloat(f.kgPerUnit) || 1);
 }
 
 // Render the block checkboxes inside the manuring form
@@ -1875,13 +1874,15 @@ function renderManuringRounds() {
         const isActive = r.active !== false;
 
         const fertHtml = ferts.length ? ferts.map(f => `<div>${f.name || '—'}</div>`).join('') : '—';
-        const budgetHtml = ferts.map(f => {
+        const kgpp = parseFloat(r.kgPerPalm) || 0;
+        const budgetHtml = (ferts.length ? ferts.map(f => {
             const kpu = parseFloat(f.kgPerUnit) || 1;
             const fItem = items.find(i => String(i.id) === String(f.itemId));
             const pu = (fItem && fItem.packageUnit) || f.unit || 'bags';
-            const bags = Math.round((palmsCount * (parseFloat(f.kgPerPalm) || 0)) / kpu);
-            return `<div><b>${bags}</b> ${pu} <span class="text-xs text-gray-400">(${f.kgPerPalm || 0} kg/palm)</span></div>`;
-        }).join('') + `<div class="text-xs text-gray-400">${palmsCount.toLocaleString()} palms</div>`;
+            const bags = Math.round((palmsCount * kgpp) / kpu);
+            return `<div><b>${bags}</b> ${pu}</div>`;
+        }).join('') : '')
+        + `<div class="text-xs text-gray-400">${kgpp} kg/palm × ${palmsCount.toLocaleString()} palms</div>`;
 
         const mainRow = document.createElement('tr');
         mainRow.className = `border-b border-green-200 hover:bg-green-50${isActive ? '' : ' opacity-60'}`;
