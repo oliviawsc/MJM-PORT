@@ -2311,11 +2311,20 @@ function getFilteredTransactions() {
     });
 }
 
-// Running balance for an item up to and including the given transaction
+// Running balance for an item up to and including the given transaction.
+// Same-date tiebreaker: In(0) → Adj(1) → Out(2), matching the display sort order.
 function calcBalanceUpTo(itemId, refTxn) {
+    const typeOrder = {In: 0, Adj: 1, Out: 2};
+    const refOrd = typeOrder[refTxn.type] ?? 1;
     return transactions
-        .filter(t => String(t.itemId) === String(itemId) &&
-                    (t.date < refTxn.date || (t.date === refTxn.date && t.id <= refTxn.id)))
+        .filter(t => {
+            if (String(t.itemId) !== String(itemId)) return false;
+            if (t.date < refTxn.date) return true;
+            if (t.date > refTxn.date) return false;
+            const tOrd = typeOrder[t.type] ?? 1;
+            if (tOrd !== refOrd) return tOrd <= refOrd;
+            return t.id <= refTxn.id;
+        })
         .reduce((total, t) => {
             const qty = parseFloat(t.qty) || 0;
             if (t.type === 'In' || t.type === 'Adj') return total + qty;
