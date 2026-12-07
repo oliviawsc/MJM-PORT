@@ -1529,7 +1529,7 @@ function updateManuringVisibility() {
     if (item && item.category === 'Fertilizer' && (txnType === 'Out' || txnType === 'In')) {
         wrap.classList.remove('hidden');
         // Populate dropdown filtered to this fertilizer
-        const matchingRounds = manuringRounds.filter(r => String(r.fertilizerItemId) === String(item.id) && r.active !== false);
+        const matchingRounds = manuringRounds.filter(r => r.active !== false && roundFertilizersArr(r).some(f => String(f.itemId) === String(item.id)));
         if (matchingRounds.length === 0) {
             sel.innerHTML = `<option value="">${d.txn_no_rounds_defined}</option>`;
         } else {
@@ -4782,8 +4782,8 @@ function toggleEditManuringWrap(t) {
         const keepId  = t ? linkedId : (sel.value ? String(sel.value) : null); // In/Out switch keeps the current pick
         const itemKey = editTxn ? String(editTxn.itemId) : '';
         const matchingRounds = manuringRounds.filter(r =>
-            String(r.fertilizerItemId) === itemKey &&
-            (r.active !== false || String(r.id) === keepId) // always keep already-linked round visible
+            (r.active !== false || String(r.id) === keepId) &&
+            roundFertilizersArr(r).some(f => String(f.itemId) === itemKey)
         );
         sel.innerHTML = '<option value="">-- Select a Manuring Round --</option>' +
             matchingRounds.map(r => `<option value="${r.id}">${r.name}${r.active === false ? ' (inactive)' : ''}</option>`).join('');
