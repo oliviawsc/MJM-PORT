@@ -9124,12 +9124,12 @@ function renderFertRecord() {
                 </thead>
                 <tbody>
                     <tr>
-                        <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_applied || 'Total Applied'}</td>
+                        <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_applied || 'Total Applied'} (${pkgUnit})</td>
                         ${appliedCells}
                         <td style="padding:5px 10px;text-align:right;font-weight:700;border:1px solid #f0f0f0;">${totalApplied.toFixed(2)}</td>
                     </tr>
                     <tr>
-                        <td style="padding:5px 10px;font-weight:600;background:#f9fafb;border:1px solid #f0f0f0;">${d.fr_row_budgeted || 'Budgeted Fertilizer Needed'}</td>
+                        <td style="padding:5px 10px;font-weight:600;background:#f9fafb;border:1px solid #f0f0f0;">${d.fr_row_budgeted || 'Budgeted Fertilizer Needed'} (${pkgUnit})</td>
                         ${budgetCells}
                         <td style="padding:5px 10px;text-align:right;font-weight:700;background:#f9fafb;border:1px solid #f0f0f0;">${totalBudget.toFixed(2)}</td>
                     </tr>
@@ -9187,10 +9187,10 @@ function renderFertRecord() {
                 <thead style="position:sticky;top:0;z-index:3;background:#dcfce7;color:#166534;">
                     <tr>
                         <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;position:sticky;left:0;z-index:4;background:#dcfce7;">${d.col_date || 'Date'}</th>
-                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'}</th>
-                        <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'}</th>
-                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'}</th>
-                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'}</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'} (${pkgUnit})</th>
+                        <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'} (${pkgUnit})</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'} (${pkgUnit})</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'} (${pkgUnit})</th>
                     </tr>
                     <tr>
                         ${blockHdrs}
