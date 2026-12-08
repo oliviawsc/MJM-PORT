@@ -6872,7 +6872,7 @@ async function signInFromIntranet(token, module, companyHints) {
             stripGwToken();
             const splash = document.getElementById('ssoSplash');
             if (splash) splash.remove();
-            bootApp(data.session);
+            bootApp(data.session, companyHints);
             applyIntranetCompany(companyHints);
             return true;
         }
@@ -6913,7 +6913,7 @@ function toggleLoginPw() {
 const WORKER_PORTAL_URL = 'https://mjmelon.github.io/Mantap/#/m';
 
 // ── Boot the app after successful login ────────────────────────────
-function bootApp(session) {
+function bootApp(session, _bootHints) {
     if (isEstateMobile(session) && WORKER_PORTAL_URL) {
         clearSession();
         supabaseClient.auth.signOut().catch(() => {});
@@ -7015,29 +7015,50 @@ function bootApp(session) {
         try { localStorage.setItem('port_company_id', _co.id); localStorage.setItem('port_company', _co.name); } catch(e2) {}
     })();
 
-    // First-SSO: stock-sso never includes company_id in the session, and
-    // port_estate_company may be empty OR have stale estate names that don't
-    // match the actual data tables. Apply the full single-company setup NOW —
-    // identical to the gw_company_id block above — so estates always come from
-    // Intranet locations (company_estates), which is what gw_company_id uses
-    // and what the data tables actually contain.
-    // This runs unconditionally when company_id is absent (not just when estates
-    // is empty), so stale names in port_estate_company can't cause a mismatch.
-    if (!session.company_id && Array.isArray(session.companies) && session.companies.length === 1) {
-        var _firstCo = session.companies[0];
-        var _firstEst = session.company_estates && session.company_estates[_firstCo.id];
-        var _firstEstates = (Array.isArray(_firstEst) && _firstEst.length) ? _firstEst : [_firstCo.name];
-        var _firstAcc = session.company_access && session.company_access[_firstCo.id];
-        if (_firstAcc && session.role !== 'superadmin') {
-            session.role = _firstAcc.role;
-            session.permissions = _firstAcc.permissions;
+    // First-SSO auto-company select: stock-sso never includes company_id, and
+    // port_estate_company may be stale or empty. Use Intranet locations
+    // (company_estates) as the authoritative estate list — identical to what
+    // the gw_company_id block does on a company-picker switch.
+    // Single company → pick it automatically.
+    // Multiple companies + Intranet hints (from signInFromIntranet) → match the
+    //   company whose estates fuzzy-match the hints (gw_company / gw_estate).
+    if (!session.company_id) {
+        var _ssoCompanies = Array.isArray(session.companies) ? session.companies : [];
+        var _ssoCo = null;
+        if (_ssoCompanies.length === 1) {
+            _ssoCo = _ssoCompanies[0];
+        } else if (_ssoCompanies.length > 1 && Array.isArray(_bootHints) && _bootHints.length) {
+            // Try each company: does matchEstateForCompany find a hit in its estates?
+            for (var _ssoI = 0; _ssoI < _ssoCompanies.length && !_ssoCo; _ssoI++) {
+                var _ssoC = _ssoCompanies[_ssoI];
+                var _ssoE = session.company_estates && session.company_estates[_ssoC.id];
+                if (!Array.isArray(_ssoE) || !_ssoE.length) continue;
+                if (matchEstateForCompany(_bootHints, _ssoE).estate) _ssoCo = _ssoC;
+            }
+            // Also try matching hint against company name directly
+            if (!_ssoCo) {
+                var _hintLow = _bootHints.map(function(h) { return h.toLowerCase(); });
+                _ssoCo = _ssoCompanies.find(function(c) {
+                    var n = (c.name || '').toLowerCase(), s = (c.short_name || '').toLowerCase(), k = (c.code || '').toLowerCase();
+                    return _hintLow.some(function(h) { return h === n || h === s || (k && h === k); });
+                });
+            }
         }
-        session.estates = _firstEstates;
-        if (!_firstEstates.includes(session.estate)) session.estate = '';
-        session.company_id = _firstCo.id;
-        session.company_name = _firstCo.name;
-        saveSession(session);
-        try { localStorage.setItem('port_company_id', _firstCo.id); localStorage.setItem('port_company', _firstCo.name); } catch(_e3) {}
+        if (_ssoCo) {
+            var _ssoEst = session.company_estates && session.company_estates[_ssoCo.id];
+            var _ssoEstates = (Array.isArray(_ssoEst) && _ssoEst.length) ? _ssoEst : [_ssoCo.name];
+            var _ssoAcc = session.company_access && session.company_access[_ssoCo.id];
+            if (_ssoAcc && session.role !== 'superadmin') {
+                session.role = _ssoAcc.role;
+                session.permissions = _ssoAcc.permissions;
+            }
+            session.estates = _ssoEstates;
+            if (!_ssoEstates.includes(session.estate)) session.estate = '';
+            session.company_id = _ssoCo.id;
+            session.company_name = _ssoCo.name;
+            saveSession(session);
+            try { localStorage.setItem('port_company_id', _ssoCo.id); localStorage.setItem('port_company', _ssoCo.name); } catch(_e3) {}
+        }
     }
     // Belt-and-suspenders: company_id is set but estates list is still empty —
     // populate from Intranet locations so the picker is never blank.
