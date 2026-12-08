@@ -764,10 +764,10 @@ function renderRfSummaryTable(rows) {
             if (p === 0) { html += '<td style="' + varStyle + 'color:#64748B;">—</td>'; continue; }
             var pct = (c - p) / p * 100;
             var sty2 = pct > 0 ? varPos : (pct < 0 ? varNeg : varStyle);
-            html += '<td style="' + sty2 + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%</td>';
+            html += '<td style="' + sty2 + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%</td>';
         }
         if (totalPct !== null) {
-            html += '<td style="' + (totalPct >= 0 ? varPos : varNeg) + '">' + (totalPct >= 0 ? '+' : '') + totalPct.toFixed(1) + '%</td>';
+            html += '<td style="' + (totalPct >= 0 ? varPos : varNeg) + '">' + (totalPct >= 0 ? '+' : '') + totalPct.toFixed(2) + '%</td>';
         } else {
             html += '<td style="' + varStyle + 'color:#64748B;">—</td>';
         }
