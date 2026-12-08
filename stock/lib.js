@@ -637,6 +637,7 @@ async function loadFromSupabase() {
     // as anon and fail — we detect that and skip the fetch.
     try {
         const { data: { session: _sbSess } } = await supabaseClient.auth.getSession();
+        console.log('[loadFromSupabase] estate:', activeEstate, '| auth session:', _sbSess ? 'ok' : 'MISSING');
         if (!_sbSess) {
             // Session is gone — show the banner manually since the normal flow hasn't started yet
             _showSyncBanner();
@@ -7022,6 +7023,7 @@ function bootApp(session, _bootHints) {
     // Single company → pick it automatically.
     // Multiple companies + Intranet hints (from signInFromIntranet) → match the
     //   company whose estates fuzzy-match the hints (gw_company / gw_estate).
+    console.log('[boot] company_id:', session.company_id, '| companies:', (session.companies||[]).length, '| hints:', _bootHints, '| estates:', session.estates, '| company_estates:', JSON.stringify(session.company_estates));
     if (!session.company_id) {
         var _ssoCompanies = Array.isArray(session.companies) ? session.companies : [];
         var _ssoCo = null;
@@ -7058,6 +7060,9 @@ function bootApp(session, _bootHints) {
             session.company_name = _ssoCo.name;
             saveSession(session);
             try { localStorage.setItem('port_company_id', _ssoCo.id); localStorage.setItem('port_company', _ssoCo.name); } catch(_e3) {}
+            console.log('[boot] auto-selected company:', _ssoCo.name, '| estates now:', session.estates);
+        } else {
+            console.log('[boot] no company auto-selected — _ssoCo null, companies:', _ssoCompanies.length);
         }
     }
     // Belt-and-suspenders: company_id is set but estates list is still empty —
@@ -7239,6 +7244,7 @@ function bootApp(session, _bootHints) {
     try { refreshAll(); } catch (_rErr) { console.error('[refreshAll]', _rErr); }
 
     // Pull fresh estate data from Supabase in the background
+    console.log('[boot] activeEstate:', activeEstate, '| defaultEstate:', defaultEstate, '| allowedEstates:', allowedEstates);
     if (activeEstate) loadFromSupabase();
 
     setLang(localStorage.getItem('opp_lang') || 'en');
