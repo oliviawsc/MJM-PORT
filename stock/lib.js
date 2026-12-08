@@ -7076,6 +7076,51 @@ function bootApp(session, _bootHints) {
             saveSession(session);
         }
     }
+    // Recovery: company_id is set but that company has no Intranet-mapped estates —
+    // the saved company may be a holding/admin company without locations. Find a
+    // company whose estates overlap with session.estates (or any company with mapped
+    // estates) and switch to it so data loads without requiring the user to switch manually.
+    if (session.company_id && session.company_estates &&
+            (!Array.isArray(session.company_estates[session.company_id]) || !session.company_estates[session.company_id].length)) {
+        var _recCos = Array.isArray(session.companies) ? session.companies : [];
+        var _recCo = null;
+        var _savedEst = session.estate || '';
+        // 1. Find company that owns the last active estate
+        if (_savedEst) {
+            for (var _ri = 0; _ri < _recCos.length && !_recCo; _ri++) {
+                var _rce = session.company_estates[_recCos[_ri].id];
+                if (Array.isArray(_rce) && _rce.some(function(e) { return e === _savedEst; })) _recCo = _recCos[_ri];
+            }
+        }
+        // 2. Find company whose mapped estates overlap with session.estates
+        if (!_recCo && Array.isArray(session.estates)) {
+            for (var _ri2 = 0; _ri2 < _recCos.length && !_recCo; _ri2++) {
+                var _rce2 = session.company_estates[_recCos[_ri2].id];
+                if (Array.isArray(_rce2) && _rce2.length && session.estates.some(function(e) { return _rce2.indexOf(e) >= 0; })) _recCo = _recCos[_ri2];
+            }
+        }
+        // 3. Fall back to first company with any mapped estates
+        if (!_recCo) {
+            _recCo = _recCos.find(function(c) { var ce = session.company_estates[c.id]; return Array.isArray(ce) && ce.length > 0; });
+        }
+        if (_recCo) {
+            var _recEst = session.company_estates[_recCo.id];
+            var _recAcc = session.company_access && session.company_access[_recCo.id];
+            if (_recAcc && session.role !== 'superadmin') {
+                session.role = _recAcc.role;
+                session.permissions = _recAcc.permissions;
+            }
+            session.estates = _recEst;
+            if (!_recEst.includes(session.estate)) session.estate = '';
+            session.company_id = _recCo.id;
+            session.company_name = _recCo.name;
+            saveSession(session);
+            try { localStorage.setItem('port_company_id', _recCo.id); localStorage.setItem('port_company', _recCo.name); } catch(_e4) {}
+            console.log('[boot] stale company recovered to:', _recCo.name, '| estates:', session.estates);
+        } else {
+            console.log('[boot] stale company, no mapped-estate company found to recover to');
+        }
+    }
 
     // Remove the pre-auth flash-prevention style (no longer needed once booted)
     const _preAuthHide = document.getElementById('pre-auth-hide');
