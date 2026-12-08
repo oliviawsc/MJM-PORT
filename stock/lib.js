@@ -7113,6 +7113,23 @@ function bootApp(session) {
     // stay in sync with whatever the super admin has configured in Settings.
     loadEstatesFromSupabase().then(() => {
         refreshEstateSidebar(session);
+        // If the estate picker resolved to a different value after the real estate
+        // list loaded, the initial activeEstate was wrong (e.g. company-name fallback
+        // didn't match the actual estate name in the DB). Re-trigger data loading for
+        // the correct estate so the page doesn't stay blank.
+        const _reSel = document.getElementById('sidebarEstate');
+        const _resolvedEstate = _reSel ? _reSel.value : '';
+        if (_resolvedEstate && _resolvedEstate !== activeEstate) {
+            activeEstate = _resolvedEstate;
+            session.estate = _resolvedEstate;
+            saveSession(session);
+            if (session.company_id) {
+                try { localStorage.setItem('port_location:' + session.company_id, _resolvedEstate); } catch(_e) {}
+            }
+            loadEstateData(_resolvedEstate);
+            refreshAll();
+            loadFromSupabase();
+        }
     });
 
     // Update sidebar user info
