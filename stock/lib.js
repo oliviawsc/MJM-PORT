@@ -8094,9 +8094,24 @@ document.addEventListener('DOMContentLoaded', async () => {
                 var _pnavSid = _pnav.section;
                 // Don't interfere with rainfall — handled by navigateToFirstRainfallSection
                 if (_pnavSid === 'rainfall') { try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} return; }
+                var _pnavApplied = false; // true once we've put the section in view at least once
+                var _pnavDone = false;   // true once we stop caring (user navigated away or section stable)
                 function _pnavApply() {
+                    if (_pnavDone) return;
+                    // After the first apply, check if the user has manually navigated elsewhere.
+                    // navToSection() / nav-item click handlers both update sessionStorage so this
+                    // detects user interaction reliably without hooking every click handler.
+                    if (_pnavApplied) {
+                        var _ss = '';
+                        try { _ss = sessionStorage.getItem('opp_active_section') || ''; } catch(e) {}
+                        if (_ss && _ss !== _pnavSid) {
+                            _pnavDone = true; // user navigated away — respect their choice
+                            try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
+                            return;
+                        }
+                    }
                     var _cur = document.querySelector('.page-section.active');
-                    if (_cur && _cur.id === _pnavSid) return; // already correct
+                    if (_cur && _cur.id === _pnavSid) { _pnavApplied = true; return; } // already correct
                     // Cross-module routing: if section is on a different page, redirect
                     if (!document.getElementById(_pnavSid) && SECTION_MODULE_MAP[_pnavSid]) {
                         sessionStorage.setItem('opp_active_section', _pnavSid);
@@ -8114,6 +8129,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         var _nb = document.querySelector('.nav-item[data-target="' + _pnavSid + '"]');
                         if (_nb) _nb.classList.add('active');
                         try { sessionStorage.setItem('opp_active_section', _pnavSid); } catch(e) {}
+                        _pnavApplied = true;
                     }
                 }
                 _pnavApply();                        // synchronous: right after bootApp
