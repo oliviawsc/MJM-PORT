@@ -6435,14 +6435,15 @@ function updateTxnRowTotal() {
     var pkgUnit   = item && item.packageUnit;
     var qtyPerPkg = item && parseFloat(item.qtyPerUnit);
     var dispQty, dispUnit;
-    if (pkgUnit && qtyPerPkg > 0) {
+    // Follows the item's Default Input Unit (Package → MT / bags, else the base unit)
+    if (pkgUnit && qtyPerPkg > 0 && item.defaultQtyUnit === 'package') {
         dispQty  = parseFloat((baseTotal / qtyPerPkg).toFixed(2));
         dispUnit = pkgUnit;
     } else {
         dispQty  = parseFloat(baseTotal.toFixed(2));
         dispUnit = (item && (item.baseUnit || item.unit)) || '—';
     }
-    valEl.textContent = dispQty + ' ' + dispUnit;
+    valEl.textContent = dispQty.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + dispUnit;
     totalEl.style.display = 'flex';
 }
 
