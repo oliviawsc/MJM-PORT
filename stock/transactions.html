@@ -549,7 +549,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261207-123';
+var APP_BUILD = '20261207-124';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -957,7 +957,7 @@ var APP_BUILD = '20261207-123';
                             <span id="txnQtyUnitHint" class="text-gray-400 font-normal text-xs ml-1"></span>
                         </label>
                         <div class="flex gap-2 items-center">
-                            <input id="txnQty" min="0" step="0.001" value="1" type="number"
+                            <input id="txnQty" min="0" step="0.001" value="" placeholder="0" type="number"
                                 class="border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600"
                                 style="width:120px;font-size:16px;font-weight:600;color:#0F172A;font-family:Inter,sans-serif;"
                                 oninput="updateTxnQtyConversion()" />
@@ -1274,13 +1274,9 @@ var APP_BUILD = '20261207-123';
                 </label>
                 <div class="flex gap-2 items-center">
                     <div style="display:flex;align-items:center;border:1.5px solid #86EFAC;border-radius:10px;overflow:hidden;background:#fff;">
-                        <button type="button" onclick="stepEditTxnQty(-1)"
-                            style="width:44px;height:44px;border:none;background:#F0FDF4;color:#166534;font-size:22px;font-weight:700;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;">−</button>
-                        <input id="editTxnQty" min="0" step="0.001" value="1" type="number"
-                            style="width:80px;border:none;border-left:1.5px solid #86EFAC;border-right:1.5px solid #86EFAC;text-align:center;font-size:17px;font-weight:700;color:#0F172A;padding:10px 4px;outline:none;font-family:Inter,sans-serif;"
+                        <input id="editTxnQty" min="0" step="0.001" value="" placeholder="0" type="number"
+                            style="width:140px;border:none;border-left:1.5px solid #86EFAC;border-right:1.5px solid #86EFAC;text-align:center;font-size:17px;font-weight:700;color:#0F172A;padding:10px 4px;outline:none;font-family:Inter,sans-serif;"
                             oninput="updateEditTxnQtyConversion()" />
-                        <button type="button" onclick="stepEditTxnQty(1)"
-                            style="width:44px;height:44px;border:none;background:#F0FDF4;color:#166534;font-size:22px;font-weight:700;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;">+</button>
                     </div>
                     <span id="editTxnQtyUnitLabel"
                         class="inline-block bg-green-100 text-green-800 font-semibold text-sm px-3 py-2 rounded border border-green-300 whitespace-nowrap min-w-[52px] text-center">—</span>

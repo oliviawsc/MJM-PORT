@@ -1468,6 +1468,8 @@ function saveTransaction() {
     /* ============ EXISTING SINGLE-ROW PATH FOR IN / ADJ ============ */
     const location  = document.getElementById('txnLocation').value;
     const rawQty    = parseFloat(document.getElementById('txnQty').value) || 0;
+    if (txnType === 'In' && !(rawQty > 0)) { alert(_d.alert_qty_required || 'Please enter a Quantity greater than 0.'); return; }
+    if (txnType !== 'In' && !rawQty) { alert(_d.alert_qty_required_adj || 'Please enter the Quantity.'); return; }
     const qtyUnitSel= document.getElementById('txnQtyUnit').value;
     const baseQty   = convertToBase(rawQty, qtyUnitSel, item);
     const enteredUnit = qtyUnitSel === 'package' ? (item.packageUnit || item.unit) : (item.baseUnit || item.unit);
@@ -5191,6 +5193,8 @@ const I18N = {
         alert_txn_saved:          'Transaction recorded successfully.',
         alert_txn_updated:        'Transaction updated successfully.',
         alert_txn_saved_multi:    'transaction row(s) recorded successfully.',
+        alert_qty_required:       'Please enter a Quantity greater than 0.',
+        alert_qty_required_adj:   'Please enter the Quantity.',
         alert_no_data_export:     'No data to export.',
         alert_delete_txn:         'Delete this transaction?',
         alert_select_estate:      'Please select an Estate before saving data.',
@@ -5722,6 +5726,8 @@ const I18N = {
         alert_txn_saved:          'Transaksi berjaya direkodkan.',
         alert_txn_updated:        'Transaksi berjaya dikemaskini.',
         alert_txn_saved_multi:    'baris transaksi berjaya direkodkan.',
+        alert_qty_required:       'Sila masukkan Kuantiti lebih daripada 0.',
+        alert_qty_required_adj:   'Sila masukkan Kuantiti.',
         alert_no_data_export:     'Tiada data untuk dieksport.',
         alert_delete_txn:         'Padam transaksi ini?',
         alert_select_estate:      'Sila pilih Estet sebelum menyimpan data.',
