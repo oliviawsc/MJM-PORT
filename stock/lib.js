@@ -7018,11 +7018,22 @@ function bootApp(session) {
     // Belt-and-suspenders: if no gw_company_id was in the URL but the session has a
     // company with no estates (portal's applyCompany has no [company.name] fallback),
     // infer the estate list now so the app never lands on the blank "Select an Estate" state.
+    // On the very first SSO sign-in, company_id is not set in the session and
+    // port_estate_company may be empty (linkEstates runs after the SSO response).
+    // In that case, auto-select the company when there is exactly one and populate
+    // estates from company_estates (Intranet locations), which is always present.
     if (!Array.isArray(session.estates) || !session.estates.length) {
-        var _bsCo = session.company_id && (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
+        var _companies0 = Array.isArray(session.companies) ? session.companies : [];
+        var _bsCo = session.company_id
+            ? _companies0.find(function(c) { return c.id === session.company_id; })
+            : (_companies0.length === 1 ? _companies0[0] : null);
         if (_bsCo) {
             var _bsEst = session.company_estates && session.company_estates[_bsCo.id];
             session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
+            if (!session.company_id) {
+                session.company_id = _bsCo.id;
+                session.company_name = _bsCo.name;
+            }
             saveSession(session);
         }
     }
