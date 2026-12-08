@@ -7000,10 +7000,13 @@ function bootApp(session, _bootHints) {
         if (!_co) return;
         var _est = session.company_estates && session.company_estates[_co.id];
         var _newEstates = (Array.isArray(_est) && _est.length) ? _est : [_co.name];
-        // Skip full switch only when company is already active AND estates are populated.
-        // If estates are missing (portal's applyCompany has no [company.name] fallback),
-        // fall through so the [company.name] fallback below always fills them in.
-        if (_co.id === session.company_id && Array.isArray(session.estates) && session.estates.length > 0) return;
+        // Skip only when: same company AND it has Intranet-mapped estates AND session
+        // already has a non-empty estate list.  When company_estates is empty (e.g.
+        // Meridian Palma has no Intranet location mapping), do NOT skip — the [company.name]
+        // fallback below must run so the picker and query use the right estate name
+        // instead of falling to the first alphabetical name from the global 15-entry list.
+        if (_co.id === session.company_id && Array.isArray(_est) && _est.length
+                && Array.isArray(session.estates) && session.estates.length > 0) return;
         var _acc = session.company_access && session.company_access[_co.id];
         if (_acc && session.role !== 'superadmin') { session.role = _acc.role; session.permissions = _acc.permissions; }
         // Always ensure estates are non-empty: use configured locations or fall back
@@ -7141,6 +7144,27 @@ function bootApp(session, _bootHints) {
             // Prefer Intranet-mapped estates; keep SSO estates if available; last resort is company name.
             session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
             saveSession(session);
+        }
+    }
+    // Safety-net estate match for companies with no Intranet location mapping
+    // (e.g. Meridian Palma Sdn Bhd): when the session has a stale estate that is not
+    // from the current company (gw_company_id IIFE sets estates=[company.name] when it
+    // runs, but the existing-session path may never trigger the IIFE), use
+    // matchEstateForCompany to find the right estate in the current list.
+    // This runs after ALL company-selection steps so session.company_id is final.
+    if (session.company_id && session.company_estates) {
+        var _snEst = session.company_estates[session.company_id];
+        if (!Array.isArray(_snEst) || !_snEst.length) {
+            var _snCo = (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
+            if (_snCo && Array.isArray(session.estates) && session.estates.length) {
+                var _snHints = [_snCo.name, _snCo.short_name, _snCo.code].filter(Boolean);
+                var _snMatch = matchEstateForCompany(_snHints, session.estates);
+                if (_snMatch && _snMatch.estate && _snMatch.estate !== session.estate) {
+                    session.estate = _snMatch.estate;
+                    saveSession(session);
+                    console.log('[boot] safety-net estate by company name:', session.estate);
+                }
+            }
         }
     }
 
