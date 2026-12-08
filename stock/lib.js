@@ -8966,6 +8966,22 @@ function renderChemByBlock() {
    FERTILIZER APPLICATION RECORD
    ================================================================= */
 
+// The unit the Fertilizer Issuance Record shows (screen, print, Excel). An item whose Default
+// Input Unit is Base shows everything in its base unit (kg); else in its package unit (MT / bags).
+function _fertRecordUnit(round) {
+    const item      = items.find(i => String(i.id) === String(round.fertilizerItemId));
+    const kgPerUnit = getKgPerUnit(round);
+    const useBase   = !!item && (item.defaultQtyUnit || 'base') === 'base';
+    return {
+        useBase,
+        unit: useBase ? (item.baseUnit || item.unit || 'Kg') : getRoundPkgUnit(round),
+        toDisplay: (kg) => (useBase || !(kgPerUnit > 0)) ? kg : kg / kgPerUnit,
+        budget: (bName) => useBase ? calcBlockBudget(round, bName) * kgPerUnit : calcBlockBudget(round, bName),
+    };
+}
+// 86670 -> "86,670.00"
+function _frFmt(v) { return (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
 function renderFertRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9125,10 +9141,10 @@ function renderFertRecord() {
         `<th style="padding:6px 10px;text-align:right;background:#f0fdf4;color:#166534;border:1px solid #dcfce7;">${b.bName}</th>`
     ).join('');
     const appliedCells = blockSummary.map(b =>
-        `<td style="padding:5px 10px;text-align:right;border:1px solid #f0f0f0;">${b.appliedPkg.toFixed(2)}</td>`
+        `<td style="padding:5px 10px;text-align:right;border:1px solid #f0f0f0;">${_frFmt(b.appliedPkg)}</td>`
     ).join('');
     const budgetCells = blockSummary.map(b =>
-        `<td style="padding:5px 10px;text-align:right;background:#f9fafb;border:1px solid #f0f0f0;">${b.budgetPkg.toFixed(2)}</td>`
+        `<td style="padding:5px 10px;text-align:right;background:#f9fafb;border:1px solid #f0f0f0;">${_frFmt(b.budgetPkg)}</td>`
     ).join('');
     const pctCells = blockSummary.map(b => {
         const clr = b.pct >= 95 ? '#166534' : b.pct >= 50 ? '#b45309' : '#dc2626';
@@ -9150,12 +9166,12 @@ function renderFertRecord() {
                     <tr>
                         <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_applied || 'Total Applied'} (${displayUnit})</td>
                         ${appliedCells}
-                        <td style="padding:5px 10px;text-align:right;font-weight:700;border:1px solid #f0f0f0;">${totalApplied.toFixed(2)}</td>
+                        <td style="padding:5px 10px;text-align:right;font-weight:700;border:1px solid #f0f0f0;">${_frFmt(totalApplied)}</td>
                     </tr>
                     <tr>
                         <td style="padding:5px 10px;font-weight:600;background:#f9fafb;border:1px solid #f0f0f0;">${d.fr_row_budgeted || 'Budgeted Fertilizer Needed'} (${displayUnit})</td>
                         ${budgetCells}
-                        <td style="padding:5px 10px;text-align:right;font-weight:700;background:#f9fafb;border:1px solid #f0f0f0;">${totalBudget.toFixed(2)}</td>
+                        <td style="padding:5px 10px;text-align:right;font-weight:700;background:#f9fafb;border:1px solid #f0f0f0;">${_frFmt(totalBudget)}</td>
                     </tr>
                     <tr>
                         <td style="padding:5px 10px;font-weight:600;border:1px solid #f0f0f0;">${d.fr_row_pct || '% Applied'}</td>
@@ -9169,7 +9185,7 @@ function renderFertRecord() {
     // Status line with Bring Forward
     const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
         <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
-        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfPkg.toFixed(2)}</strong></p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_frFmt(bfPkg)} ${displayUnit}</strong></p>
     </div>`;
 
     // Detail pivot table
@@ -9189,7 +9205,7 @@ function renderFertRecord() {
             const blockCells = roundBlocks.map(b => {
                 const outKg  = row.blockOuts[b] || 0;
                 const outPkg = toDisplay(outKg);
-                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? outPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? _frFmt(outPkg) : '<span style="color:#d1d5db;">-</span>'}</td>`;
             }).join('');
             const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
             const totalOutPkg = toDisplay(totalOutKg);
@@ -9197,10 +9213,10 @@ function renderFertRecord() {
             const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
                 <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? qtyInPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? _frFmt(qtyInPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
-                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? totalOutPkg.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${balPkg.toFixed(2)}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? _frFmt(totalOutPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${_frFmt(balPkg)}</td>
             </tr>`;
         }).join('');
     }
@@ -9236,6 +9252,7 @@ function _getFertRecordPivotData() {
     if (!round) return null;
     const kgPerUnit   = getKgPerUnit(round);
     const pkgUnit     = getRoundPkgUnit(round);
+    const _fu         = _fertRecordUnit(round); // base unit (kg) or package unit, by the item's Default Input Unit
     const itemId      = round.fertilizerItemId;
     const roundBlocks = roundBlockNames(round); // else every Estate Info block
     const fromFilter = (document.getElementById('fertRecordFrom') || {}).value || '';
@@ -9243,8 +9260,8 @@ function _getFertRecordPivotData() {
 
     const blockSummary = roundBlocks.map(bName => {
         const appliedKg  = calcBlockApplied(round.id, bName);
-        const appliedPkg = kgPerUnit > 0 ? appliedKg / kgPerUnit : appliedKg;
-        const budgetPkg  = calcBlockBudget(round, bName);
+        const appliedPkg = _fu.toDisplay(appliedKg);
+        const budgetPkg  = _fu.budget(bName);
         const pct        = budgetPkg > 0 ? (appliedPkg / budgetPkg) * 100 : 0;
         return { bName, appliedPkg, budgetPkg, pct };
     });
@@ -9275,7 +9292,7 @@ function _getFertRecordPivotData() {
         const _bfRows = txnWithBal.filter(t => (t.date||'') < _bfCutoff);
         _bfQty = _bfRows.length > 0 ? _bfRows[_bfRows.length - 1]._bal : 0;
     }
-    const bfPkg = kgPerUnit > 0 ? _bfQty / kgPerUnit : _bfQty;
+    const bfPkg = _fu.toDisplay(_bfQty);
 
     // ── Filter display: In/Adj tagged to this round + Out for this round only ──
     let display = txnWithBal.filter(t => {
@@ -9303,7 +9320,7 @@ function _getFertRecordPivotData() {
     });
     const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
 
-    return { round, kgPerUnit, pkgUnit, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg };
+    return { round, kgPerUnit, pkgUnit: _fu.unit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg };
 }
 
 function clearFertRecord() {
@@ -9316,7 +9333,7 @@ function exportFertRecord() {
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const data = _getFertRecordPivotData();
     if (!data) { alert('Please select a Manuring Round first.'); return; }
-    const { round, kgPerUnit, pkgUnit, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg } = data;
+    const { round, kgPerUnit, pkgUnit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg } = data;
 
     if (dateRows.length === 0) { alert('No data to export.'); return; }
 
@@ -9349,15 +9366,15 @@ function exportFertRecord() {
 
     // Detail rows
     dateRows.forEach(row => {
-        const qtyInPkg   = kgPerUnit > 0 ? row.qtyInKg / kgPerUnit : row.qtyInKg;
+        const qtyInPkg   = _fu.toDisplay(row.qtyInKg);
         const blockVals  = roundBlocks.map(b => {
             const outKg  = row.blockOuts[b] || 0;
-            const outPkg = kgPerUnit > 0 ? outKg / kgPerUnit : outKg;
+            const outPkg = _fu.toDisplay(outKg);
             return outPkg > 0 ? parseFloat(outPkg.toFixed(2)) : '';
         });
         const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        const totalOutPkg = kgPerUnit > 0 ? totalOutKg / kgPerUnit : totalOutKg;
-        const balPkg      = kgPerUnit > 0 ? row.lastBal / kgPerUnit : row.lastBal;
+        const totalOutPkg = _fu.toDisplay(totalOutKg);
+        const balPkg      = _fu.toDisplay(row.lastBal);
         wsRows.push([row.dt, qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
     });
 
