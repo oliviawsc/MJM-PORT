@@ -7082,6 +7082,56 @@ function bootApp(session, _bootHints) {
             console.log('[boot] no company auto-selected — _ssoCo null, companies:', _ssoCompanies.length);
         }
     }
+    // Portal company override (existing-session path): when PORT (Plantation
+    // Operation portal) navigates to Stock without gw_token/gw_company_id, Stock
+    // boots from its saved session which may have a stale company_id whose
+    // company_estates mapping is empty (causing the wrong estate — e.g.
+    // "Batu Niah Nursery" alphabetically first from the 15-name global list —
+    // to be active with 0 results).
+    // PORT sets localStorage.port_company_id via its own SSO auto-select
+    // (same lib.js code path). If that ID differs from the session's current
+    // company AND the current company has no Intranet-mapped estates, switch to
+    // the portal's company and find the best estate from the full estate list.
+    if (session.company_id && session.company_estates) {
+        var _portCoIdFromLs = '';
+        try { _portCoIdFromLs = localStorage.getItem('port_company_id') || ''; } catch(_ep) {}
+        var _curCoEstArr = session.company_estates[session.company_id];
+        if (_portCoIdFromLs && _portCoIdFromLs !== session.company_id
+                && (!Array.isArray(_curCoEstArr) || !_curCoEstArr.length)) {
+            var _portCoFromLs = (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === _portCoIdFromLs; });
+            if (_portCoFromLs) {
+                var _portEstArrLs = session.company_estates[_portCoFromLs.id];
+                var _portEstatesLs, _portEstHintLs = '';
+                if (Array.isArray(_portEstArrLs) && _portEstArrLs.length) {
+                    _portEstatesLs = _portEstArrLs;
+                } else if (Array.isArray(session.estates) && session.estates.length) {
+                    // Company has no Intranet mapping; keep the full estate list
+                    // and find the estate that matches the company name (e.g.
+                    // "Meridian Palma Sdn Bhd" in the 15-name global list).
+                    _portEstatesLs = session.estates;
+                    var _portNameHintsLs = [_portCoFromLs.name, _portCoFromLs.short_name, _portCoFromLs.code].filter(Boolean);
+                    var _portMatchLs = matchEstateForCompany(_portNameHintsLs, _portEstatesLs);
+                    if (_portMatchLs && _portMatchLs.estate) _portEstHintLs = _portMatchLs.estate;
+                } else {
+                    _portEstatesLs = [_portCoFromLs.name];
+                    _portEstHintLs = _portCoFromLs.name;
+                }
+                var _portAccLs = session.company_access && session.company_access[_portCoFromLs.id];
+                if (_portAccLs && session.role !== 'superadmin') {
+                    session.role = _portAccLs.role;
+                    session.permissions = _portAccLs.permissions;
+                }
+                session.estates = _portEstatesLs;
+                if (_portEstHintLs) session.estate = _portEstHintLs;
+                else if (!_portEstatesLs.includes(session.estate)) session.estate = '';
+                session.company_id = _portCoFromLs.id;
+                session.company_name = _portCoFromLs.name;
+                saveSession(session);
+                try { localStorage.setItem('port_company_id', _portCoFromLs.id); localStorage.setItem('port_company', _portCoFromLs.name); } catch(_e4) {}
+                console.log('[boot] portal override applied:', _portCoFromLs.name, '| estates:', session.estates, '| estate hint:', _portEstHintLs);
+            }
+        }
+    }
     // Belt-and-suspenders: company_id is set but estates list is still empty —
     // populate from Intranet locations so the picker is never blank.
     if (session.company_id && (!Array.isArray(session.estates) || !session.estates.length)) {
