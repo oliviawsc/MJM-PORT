@@ -1,7 +1,7 @@
 // Bump CACHE name whenever a deploy needs to clear all cached assets.
 // The activate handler deletes every older-named cache so stale files
 // are never served after an update.
-const CACHE = 'opp-v3';
+const CACHE = 'opp-v4';
 
 self.addEventListener('install', () => self.skipWaiting());
 
