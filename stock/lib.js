@@ -7015,25 +7015,37 @@ function bootApp(session) {
         try { localStorage.setItem('port_company_id', _co.id); localStorage.setItem('port_company', _co.name); } catch(e2) {}
     })();
 
-    // Belt-and-suspenders: if no gw_company_id was in the URL but the session has a
-    // company with no estates (portal's applyCompany has no [company.name] fallback),
-    // infer the estate list now so the app never lands on the blank "Select an Estate" state.
-    // On the very first SSO sign-in, company_id is not set in the session and
-    // port_estate_company may be empty (linkEstates runs after the SSO response).
-    // In that case, auto-select the company when there is exactly one and populate
-    // estates from company_estates (Intranet locations), which is always present.
-    if (!Array.isArray(session.estates) || !session.estates.length) {
-        var _companies0 = Array.isArray(session.companies) ? session.companies : [];
-        var _bsCo = session.company_id
-            ? _companies0.find(function(c) { return c.id === session.company_id; })
-            : (_companies0.length === 1 ? _companies0[0] : null);
+    // First-SSO: stock-sso never includes company_id in the session, and
+    // port_estate_company may be empty OR have stale estate names that don't
+    // match the actual data tables. Apply the full single-company setup NOW —
+    // identical to the gw_company_id block above — so estates always come from
+    // Intranet locations (company_estates), which is what gw_company_id uses
+    // and what the data tables actually contain.
+    // This runs unconditionally when company_id is absent (not just when estates
+    // is empty), so stale names in port_estate_company can't cause a mismatch.
+    if (!session.company_id && Array.isArray(session.companies) && session.companies.length === 1) {
+        var _firstCo = session.companies[0];
+        var _firstEst = session.company_estates && session.company_estates[_firstCo.id];
+        var _firstEstates = (Array.isArray(_firstEst) && _firstEst.length) ? _firstEst : [_firstCo.name];
+        var _firstAcc = session.company_access && session.company_access[_firstCo.id];
+        if (_firstAcc && session.role !== 'superadmin') {
+            session.role = _firstAcc.role;
+            session.permissions = _firstAcc.permissions;
+        }
+        session.estates = _firstEstates;
+        if (!_firstEstates.includes(session.estate)) session.estate = '';
+        session.company_id = _firstCo.id;
+        session.company_name = _firstCo.name;
+        saveSession(session);
+        try { localStorage.setItem('port_company_id', _firstCo.id); localStorage.setItem('port_company', _firstCo.name); } catch(_e3) {}
+    }
+    // Belt-and-suspenders: company_id is set but estates list is still empty —
+    // populate from Intranet locations so the picker is never blank.
+    if (session.company_id && (!Array.isArray(session.estates) || !session.estates.length)) {
+        var _bsCo = (Array.isArray(session.companies) ? session.companies : []).find(function(c) { return c.id === session.company_id; });
         if (_bsCo) {
             var _bsEst = session.company_estates && session.company_estates[_bsCo.id];
             session.estates = (Array.isArray(_bsEst) && _bsEst.length) ? _bsEst : [_bsCo.name];
-            if (!session.company_id) {
-                session.company_id = _bsCo.id;
-                session.company_name = _bsCo.name;
-            }
             saveSession(session);
         }
     }
