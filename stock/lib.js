@@ -2248,11 +2248,9 @@ function renderLiveStock() {
         const onHandBase = calcOnHand(it.id);
         const factor     = parseFloat(it.qtyPerUnit) || 0;
         const pkgUnit    = it.packageUnit || '';
-        // Round to 2dp and eliminate -0 / floating-point noise
-        const cleanBase  = (() => { const v = Math.round(onHandBase * 100) / 100; return v === 0 ? 0 : v; })();
-        // Display in package unit if defined, otherwise base unit
+        const cleanBase  = onHandBase === 0 ? 0 : Math.round(onHandBase * 100) / 100;
         const displayQty  = (pkgUnit && factor > 0)
-            ? parseFloat((cleanBase / factor).toFixed(2))
+            ? Math.round(onHandBase * 100 / factor) / 100
             : cleanBase;
         const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
         const secondaryHtml = (pkgUnit && factor > 0)
@@ -2382,10 +2380,11 @@ function renderSummary() {
         const balanceDisplay = (() => {
             // Eliminate -0 and floating-point noise before formatting
             const raw = parseFloat(balance);
-            const clean = (() => { const v = Math.round(raw * 100) / 100; return v === 0 ? 0 : v; })();
             if (defUnit === 'package' && pkgUnit && factor > 0) {
-                return `${(clean / factor).toFixed(2)} ${pkgUnit}`;
+                const pkg = Math.round(raw * 100 / factor) / 100;
+                return `${pkg.toFixed(2)} ${pkgUnit}`;
             }
+            const clean = raw === 0 ? 0 : Math.round(raw * 100) / 100;
             return `${clean.toFixed(2)} ${baseUnit}`;
         })();
 
@@ -4164,11 +4163,9 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         const factor      = parseFloat(it.qtyPerUnit) || 0;
         const pkgUnit     = it.packageUnit || '';
         const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
-        // Round base to 2dp first (same as stock summary) so both always show the same number
-        const cleanBase   = (() => { const v = Math.round(onHandBase * 100) / 100; return v === 0 ? 0 : v; })();
         const onHand      = (pkgUnit && factor > 0)
-            ? parseFloat((cleanBase / factor).toFixed(2))
-            : cleanBase;
+            ? Math.round(onHandBase * 100 / factor) / 100
+            : (onHandBase === 0 ? 0 : Math.round(onHandBase * 100) / 100);
         // Threshold is stored in base unit — convert for display
         const threshBase  = category === 'Chemical' ? (it.threshold || 0) : 0;
         const threshDisp  = (pkgUnit && factor > 0 && threshBase > 0)
