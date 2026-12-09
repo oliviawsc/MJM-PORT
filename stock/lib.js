@@ -9629,6 +9629,27 @@ function blockArea(name) {
     return l ? (parseFloat(l.area) || 0) : null;
 }
 
+// The unit the Chemical Issuance Record shows (screen, print, Excel). An item whose Default
+// Input Unit is Package shows everything in its package unit (jar, ...); else its base unit (litre).
+function _chemRecordUnit(item) {
+    const pkg    = item && item.packageUnit;
+    const factor = item ? parseFloat(item.qtyPerUnit) : 0;
+    const usePkg = !!(pkg && factor > 0 && item.defaultQtyUnit === 'package');
+    const conv   = (x) => usePkg ? (Number(x) || 0) / factor : x;
+    return {
+        usePkg,
+        unit: usePkg ? pkg : ((item && (item.unit || item.baseUnit)) || ''),
+        conv,
+        convertRows: (rows) => rows.forEach(r => {
+            r.qtyIn = conv(r.qtyIn); r.lastBal = conv(r.lastBal);
+            Object.keys(r.blockOuts).forEach(b => { r.blockOuts[b] = conv(r.blockOuts[b]); });
+        }),
+        fmt: (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        // 2 decimals, rounding the decimal value (11.975 -> 11.98, like the screen)
+        r2: (v) => { const n = Number(v) || 0; const a = Number(Math.round(Number(Math.abs(n) + 'e2')) + 'e-2'); return isFinite(a) ? (n < 0 ? -a : a) : n; },
+    };
+}
+
 function renderChemRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9662,7 +9683,8 @@ function renderChemRecord() {
     const item = items.find(i => String(i.id) === String(itemId));
     if (!item) { container.innerHTML = ''; return; }
 
-    const unit = item.unit || '';
+    const _cu  = _chemRecordUnit(item); // base unit (litre) or package unit (jar), by the item's Default Input Unit
+    const unit = _cu.unit;
 
     // All txns for this item with running balance
     const allItemTxns = transactions
@@ -9711,6 +9733,7 @@ function renderChemRecord() {
         dateMap[dt].lastBal = t._bal;
     });
     const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+    _cu.convertRows(dateRows); bfQty = _cu.conv(bfQty);
 
     // Header
     const headerHtml = `
@@ -9721,7 +9744,7 @@ function renderChemRecord() {
 
     // Status / BF line
     const statusHtml = `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
-        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfQty.toFixed(2)}</strong></p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_cu.fmt(bfQty)} ${unit}</strong></p>
     </div>`;
 
     // Detail pivot table
@@ -9740,17 +9763,17 @@ function renderChemRecord() {
         detailRows = dateRows.map(row => {
             const blockCells = dynamicBlocks.map(b => {
                 const outQty = row.blockOuts[b] || 0;
-                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #eff6ff;font-size:13px;">${outQty > 0 ? outQty.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #eff6ff;font-size:13px;">${outQty > 0 ? _cu.fmt(outQty) : '<span style="color:#d1d5db;">-</span>'}</td>`;
             }).join('');
             const totalOut = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
             const bal = row.lastBal;
             const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #eff6ff;" onmouseover="this.style.background='#eff6ff';this.cells[0].style.background='#eff6ff'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
                 <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? _cu.fmt(row.qtyIn) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
-                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${bal.toFixed(2)}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? _cu.fmt(totalOut) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${_cu.fmt(bal)}</td>
             </tr>`;
         }).join('');
     }
@@ -9794,7 +9817,8 @@ function exportChemRecord() {
     const item       = items.find(i => String(i.id) === String(itemId));
     const fromFilter = (document.getElementById('chemRecordFrom') || {}).value || '';
     const toFilter   = (document.getElementById('chemRecordTo')   || {}).value || '';
-    const unit       = item ? item.unit || '' : '';
+    const _cu        = _chemRecordUnit(item); // base unit (litre) or package unit (jar), by the item's Default Input Unit
+    const unit       = _cu.unit;
 
     const allItemTxns = transactions
         .filter(t => String(t.itemId) === String(itemId))
@@ -9832,6 +9856,7 @@ function exportChemRecord() {
         dateMap[dt].lastBal = t._bal;
     });
     const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : 1);
+    _cu.convertRows(dateRows); bfQty = _cu.conv(bfQty);
 
     if (dateRows.length === 0) { alert('No data to export.'); return; }
 
@@ -9840,7 +9865,7 @@ function exportChemRecord() {
     wsRows.push([]);
     wsRows.push(['Item:', item ? item.name : '']);
     wsRows.push([]);
-    wsRows.push(['', '', 'Bring Forward :', parseFloat(bfQty.toFixed(2))]);
+    wsRows.push(['', '', 'Bring Forward :', _cu.r2(bfQty)]);
     wsRows.push([]);
 
     const blockAreaLabels = dynamicBlocks.map(b => {
@@ -9851,9 +9876,9 @@ function exportChemRecord() {
     wsRows.push([`Date`, `Quantity In (${unit})`, ...blockAreaLabels, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
 
     dateRows.forEach(row => {
-        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
+        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? _cu.r2(row.blockOuts[b]) : '');
         const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+        wsRows.push([row.dt, row.qtyIn > 0 ? _cu.r2(row.qtyIn) : '', ...blockVals, _cu.r2(totalOut), _cu.r2(row.lastBal)]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
