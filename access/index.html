@@ -95,6 +95,10 @@
         .hint { font-size: 12.5px; color: var(--mute); margin: 6px 0 0; }
         .cohead { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #ECFDF5; color: #14532D; font-weight: 700; font-size: 12.5px; border: 1px solid #A7F3D0; }
         .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #0F172A; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; display: none; z-index: 30; }
+        .tabs.full { display: flex; width: 100%; }
+        .tabs.full button { flex: 1; }
+        .perm.main { font-weight: 600; }
+        .perm.sub { padding-left: 34px; font-size: 13.5px; color: #334155; background: #FCFDFE; }
         .tabs { display: inline-flex; gap: 4px; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; }
         .tabs button { height: 34px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--mute); cursor: pointer; }
         .tabs button.on { background: var(--brand); color: #fff; }
@@ -121,7 +125,7 @@
     </div></header>
 
     <main>
-        <div class="tabs" id="tabs" role="tablist">
+        <div class="tabs full" id="tabs" role="tablist">
             <button type="button" class="on" data-tab="users" role="tab">OPIS PRO Users</button>
             <button type="button" data-tab="workers" role="tab">OPP Workers</button>
         </div>
@@ -154,15 +158,16 @@
     <div class="modal" id="editModal"><div class="dlg">
         <h2 id="eName"></h2>
         <div class="muted" id="eEmail" style="font-size:13px"></div>
-        <div style="margin-top:8px"><span class="cohead" id="eCo"></span></div>
-        <div class="row2">
-            <label>Role in this company <select id="eRole"></select></label>
-            <label>Status in this company <select id="eStatus"><option value="active">Active</option><option value="inactive">Inactive (cannot open this company)</option></select></label>
+        <div class="ticks" id="eTicks" style="margin:12px 0 14px"></div>
+        <div class="tabs full" id="eTabs" role="tablist">
+            <button type="button" class="on" data-etab="web" role="tab">Web access</button>
+            <button type="button" data-etab="mobile" role="tab">Mobile access</button>
         </div>
-        <p class="hint" id="eRoleNote" style="margin:-6px 0 12px"></p>
-        <div id="ePerms"></div>
-        <p class="hint" id="eUnconf"></p>
-        <div id="eMantap"></div>
+        <div id="pWebAcc">
+            <div id="ePerms"></div>
+            <p class="hint" id="eUnconf"></p>
+        </div>
+        <div id="pMobAcc" style="display:none"><div id="mMore"></div></div>
         <p class="ferr" id="eErr"></p>
         <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="eSave">Save</button></div>
     </div></div>
@@ -323,43 +328,64 @@
     };
     const seg = (sid, val) => '<span class="seg">' + [['none', 'None', ''], ['view', 'View', 'v'], ['edit', 'Edit', 'e']].map(([v, l, c]) =>
         '<label class="' + c + '"><input type="radio" name="p_' + esc(sid) + '" value="' + v + '"' + (val === v ? ' checked' : '') + '><span>' + l + '</span></label>').join('') + '</span>';
+    // One box per group: a group with one page is a single row; a group with more pages has a main row
+    // (sets all its pages) and its pages indented below it.
+    const OPTS3 = [['none', 'None', ''], ['view', 'View', 'v'], ['edit', 'Edit', 'e']];
+    const segOf = (name, val, opts) => '<span class="seg">' + opts.map(([v, l, c]) =>
+        '<label class="' + c + '"><input type="radio" name="' + esc(name) + '" value="' + v + '"' + (val === v ? ' checked' : '') + '><span>' + l + '</span></label>').join('') + '</span>';
+    let gSeq = 0;
+    function groupHtml(title, items, val, opts) { // items: [[name, label]]
+        if (items.length === 1) return '<div class="grp"><div class="perm main"><span>' + esc(title) + '</span>' + segOf(items[0][0], val(items[0][0]), opts) + '</div></div>';
+        const vals = items.map(([n]) => val(n));
+        const same = vals.every((v) => v === vals[0]) ? vals[0] : null;
+        return '<div class="grp"><div class="perm main"><span>' + esc(title) + '</span>' + segOf('g_' + (gSeq++), same, opts) + '</div>' +
+            items.map(([n, l]) => '<div class="perm sub"><span>' + esc(l) + '</span>' + segOf(n, val(n), opts) + '</div>').join('') + '</div>';
+    }
+    // Main row ↔ its pages
+    document.addEventListener('change', (e) => {
+        const r = e.target;
+        if (!r.matches || !r.matches('.grp input[type=radio]')) return;
+        const box = r.closest('.grp');
+        const subs = [...box.querySelectorAll('.perm.sub')];
+        if (!subs.length) return;
+        if (r.name.startsWith('g_')) subs.forEach((row) => { const x = row.querySelector('input[value="' + r.value + '"]'); if (x) x.checked = true; });
+        else {
+            const vals = subs.map((row) => (row.querySelector('input:checked') || {}).value);
+            box.querySelectorAll('.perm.main input').forEach((x) => { x.checked = vals.every((v) => v === vals[0]) && x.value === vals[0]; });
+        }
+    });
     function drawPerms(perms) {
-        const mobile = $('eRole').value === 'estate_user';
+        const mobile = editing && editing.role === 'estate_user';
         $('ePerms').innerHTML = groups()
             .filter(([g]) => (g === 'Estate User (mobile)') === mobile)
-            .map(([g, secs]) =>
-                '<div class="grp"><div class="grp-h"><span>' + esc(g) + '</span><span class="all">' +
-                ['none', 'view', 'edit'].map((v) => '<button type="button" class="btn sm" data-all="' + esc(g) + '" data-v="' + v + '">All ' + v + '</button>').join('') +
-                '</span></div>' + secs.map((s) => '<div class="perm"><span>' + esc(s.label) + '</span>' + seg(s.id, perms[s.id] || 'none') + '</div>').join('') + '</div>').join('');
+            .map(([g, secs]) => groupHtml(g, secs.map((x) => ['p_' + x.id, x.label]), (n) => perms[n.slice(2)] || 'none', OPTS3)).join('');
     }
     function readPerms() {
         const out = {};
-        $('ePerms').querySelectorAll('input[type=radio]:checked').forEach((r) => { if (r.value !== 'none') out[r.name.slice(2)] = r.value; });
+        $('ePerms').querySelectorAll('input[type=radio]:checked').forEach((r) => { if (r.name.startsWith('p_') && r.value !== 'none') out[r.name.slice(2)] = r.value; });
         return out;
     }
+    function showETab(t) {
+        document.querySelectorAll('#eTabs [data-etab]').forEach((b) => b.classList.toggle('on', b.dataset.etab === t));
+        $('pWebAcc').style.display = t === 'web' ? '' : 'none';
+        $('pMobAcc').style.display = t === 'mobile' ? '' : 'none';
+    }
+    $('eTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-etab]'); if (b) showETab(b.dataset.etab); });
     function openEdit(id) {
         const u = data.users.find((x) => x.id === id);
         if (!u) return;
         editing = u;
-        $('eName').textContent = u.name || u.email;
+        $('eName').textContent = 'Edit access for OPIS PRO user: ' + (u.name || u.email);
         $('eEmail').textContent = u.email;
-        $('eCo').textContent = '🏢 ' + data.company.name;
-        const roles = data.roles.slice();
-        if (!roles.some((r) => r.value === u.role)) roles.unshift({ value: u.role, label: ROLE_LABEL[u.role] || u.role, note: '' });
-        $('eRole').innerHTML = roles.map((r) => '<option value="' + esc(r.value) + '"' + (r.value === u.role ? ' selected' : '') + '>' + esc(r.label) + '</option>').join('');
-        $('eStatus').value = u.status === 'inactive' ? 'inactive' : 'active';
-        const roleNote = () => { const r = data.roles.find((x) => x.value === $('eRole').value); $('eRoleNote').textContent = r ? r.note : ''; };
-        roleNote();
-        $('eRole').onchange = () => { roleNote(); drawPerms(readPerms()); };
         drawPerms(u.permissions || {});
-        // Plantation Operation part: only when this person is in PORT and you may change it
+        // Web access (Plantation Operation pages): only when this person is in PORT and you may change it
         const portEdit = !!u.can_edit;
-        $('eRole').disabled = $('eStatus').disabled = !portEdit;
-        $('ePerms').querySelectorAll('input, button').forEach((x) => { x.disabled = !portEdit; });
-        [$('eRole').parentNode.parentNode, $('eRoleNote'), $('ePerms')].forEach((x) => { x.style.display = u.mantap_only ? 'none' : ''; });
+        $('ePerms').querySelectorAll('input').forEach((x) => { x.disabled = !portEdit; });
+        $('ePerms').style.display = u.mantap_only ? 'none' : '';
         drawMantap(u);
+        showETab('web');
         $('eErr').textContent = '';
-        $('eUnconf').textContent = u.mantap_only ? '' : !portEdit ? 'Plantation Operation access: you cannot change it for this person.' : u.set_here
+        $('eUnconf').textContent = u.mantap_only ? 'Not in Plantation Operation yet: give them Plantation Operation in MJM Intranet first.' : !portEdit ? 'Plantation Operation access: you cannot change it for this person.' : u.set_here
             ? 'Applies to ' + data.company.name + ' only. Other companies keep their own access.'
             : 'Not set for ' + data.company.name + ' yet: this person uses their general access here' + (!u.configured && u.role === 'hq_user' ? ' (views every page)' : '') + '. Saving sets it for ' + data.company.name + ' only.';
         $('editModal').classList.add('open');
@@ -374,7 +400,7 @@
         btn.disabled = true; btn.textContent = 'Saving…';
         try {
             if (editing.can_edit) {
-                const r = await call({ action: 'save', id: editing.id, role: $('eRole').value, status: $('eStatus').value, permissions: readPerms() });
+                const r = await call({ action: 'save', id: editing.id, role: editing.role, status: editing.status === 'inactive' ? 'inactive' : 'active', permissions: readPerms() });
                 Object.assign(editing, { role: r.user.role, status: r.user.status, permissions: r.user.permissions, configured: true, set_here: true });
             }
             if (m) {
@@ -394,47 +420,43 @@
 
     // ---- MANTAP part of the edit dialog: Web, Mobile, locations (no Plantation Operation account only), mobile modules
     const modsHtml = (perms, prefix) =>
-        '<div class="grp"><div class="grp-h"><span>📦 Stock</span></div>' + M_STOCK.map(([id, l]) =>
-            '<div class="perm"><span>' + esc(l) + '</span>' + seg(prefix + id, mAccess(perms, id)) + '</div>').join('') + '</div>' +
-        '<div class="grp"><div class="grp-h"><span>🚜 Machinery</span></div>' + M_MACH.map(([id, l]) =>
-            '<div class="perm"><span>' + esc(l) + '</span><span class="seg">' + [['none', 'None', ''], ['edit', 'Can use', 'e']].map(([v, t, c]) =>
-                '<label class="' + c + '"><input type="radio" name="p_' + esc(prefix + id) + '" value="' + v + '"' + ((mAccess(perms, id) !== 'none') === (v === 'edit') ? ' checked' : '') + '><span>' + t + '</span></label>').join('') + '</span></div>').join('') + '</div>';
+        groupHtml('📦 Stock', M_STOCK.map(([id, l]) => ['p_' + prefix + id, l]), (n) => mAccess(perms, n.slice(2 + prefix.length)), OPTS3) +
+        groupHtml('🚜 Machinery', M_MACH.map(([id, l]) => ['p_' + prefix + id, l]), (n) => (mAccess(perms, n.slice(2 + prefix.length)) !== 'none' ? 'edit' : 'none'), [['none', 'None', ''], ['edit', 'Can use', 'e']]);
     const readMods = (box, prefix) => {
         const out = {};
         [...M_STOCK, ...M_MACH].forEach(([id]) => { const r = box.querySelector('input[name="p_' + prefix + id + '"]:checked'); out[id] = r ? r.value : 'none'; });
         return out;
     };
     function drawMantap(u) {
-        const box = $('eMantap');
-        if (!mdata) { box.innerHTML = ''; return; }
+        $('mMore').innerHTML = '';
+        if (!mdata) { $('eTicks').innerHTML = ''; $('mMore').innerHTML = '<p class="hint">MANTAP access could not be loaded.</p>'; return; }
         const m = mOf(u) || { web_access: true, mobile_access: false, estates: [], permissions: {}, port_account: !u.mantap_only };
         editing.port = m.port_account !== false;
-        box.innerHTML = '<div class="sec">MANTAP</div>' +
-            '<div class="ticks"><label><input type="checkbox" id="mWeb"' + (m.web_access ? ' checked' : '') + '> Web</label>' +
-            '<label><input type="checkbox" id="mMobile"' + (m.mobile_access ? ' checked' : '') + '> Mobile</label></div>' +
-            '<div id="mMore"></div>';
+        $('eTicks').innerHTML = '<label><input type="checkbox" id="mWeb"' + (m.web_access ? ' checked' : '') + '> Web</label>' +
+            '<label><input type="checkbox" id="mMobile"' + (m.mobile_access ? ' checked' : '') + '> Mobile</label>';
         const more = () => {
             const on = $('mMobile').checked;
             const keep = $('mMore').querySelector('.grp') ? readMods($('mMore'), 'm_') : (m.permissions || {});
             const picked = $('mMore').querySelector('[data-est]') ? [...$('mMore').querySelectorAll('[data-est]:checked')].map((x) => x.value) : (m.estates || []);
-            $('mMore').innerHTML = !on ? '' :
+            $('mMore').innerHTML = !on ? '<p class="hint">Tick <b>Mobile</b> above to let this person use the MANTAP phone app.</p>' :
                 (m.port_account === false
                     ? '<p class="hint" style="margin:0 0 6px">Locations on the phone</p><div class="ticks">' + (mdata.estates || []).map((n) =>
                         '<label><input type="checkbox" data-est value="' + esc(n) + '"' + (picked.includes(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>'
                     : '<p class="hint" style="margin:0 0 8px">On the phone this person works on the locations of their Plantation Operation access. Choose what they can open:</p>') +
                 modsHtml(keep, 'm_');
         };
-        $('mMobile').onchange = more;
+        $('mMobile').onchange = () => { more(); if ($('mMobile').checked) showETab('mobile'); };
         more();
     }
     function readMantap() {
         if (!$('mWeb')) return null;
+        const hadMods = !!$('mMore').querySelector('.grp');
         const mobile = $('mMobile').checked;
         const needEstates = mobile && !editing.port;
         return {
             web: $('mWeb').checked, mobile, needEstates,
             estates: needEstates ? [...$('mMore').querySelectorAll('[data-est]:checked')].map((x) => x.value) : [],
-            access: mobile ? readMods($('mMore'), 'm_') : {},
+            access: mobile && hadMods ? readMods($('mMore'), 'm_') : {},
         };
     }
 
@@ -519,12 +541,6 @@
         if (we) return openWorker(Number(we.dataset.wedit));
         const ed = e.target.closest('[data-edit]');
         if (ed) return openEdit(Number(ed.dataset.edit));
-        const all = e.target.closest('[data-all]');
-        if (all) {
-            const g = groups().find(([name]) => name === all.dataset.all);
-            if (g) g[1].forEach((s) => { const r = document.querySelector('input[name="p_' + s.id + '"][value="' + all.dataset.v + '"]'); if (r) r.checked = true; });
-            return;
-        }
         if (e.target.closest('[data-close]') || e.target.id === 'editModal' || e.target.id === 'wModal') { $('editModal').classList.remove('open'); $('wModal').classList.remove('open'); }
     });
     $('eSave').addEventListener('click', save);
