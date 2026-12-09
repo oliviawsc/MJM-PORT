@@ -9368,7 +9368,7 @@ function renderFertRecord() {
             const balPkg      = toDisplay(row.lastBal);
             const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? _frFmt(qtyInPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? _frFmt(totalOutPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -9531,7 +9531,7 @@ function exportFertRecord() {
         const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
         const totalOutPkg = _fu.toDisplay(totalOutKg);
         const balPkg      = _fu.toDisplay(row.lastBal);
-        wsRows.push([row.dt, qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
+        wsRows.push([fmtDate(row.dt), qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -9554,7 +9554,7 @@ function printFertRecord() {
     const toVal      = (document.getElementById('fertRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');
@@ -9769,7 +9769,7 @@ function renderChemRecord() {
             const bal = row.lastBal;
             const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #eff6ff;" onmouseover="this.style.background='#eff6ff';this.cells[0].style.background='#eff6ff'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? _cu.fmt(row.qtyIn) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? _cu.fmt(totalOut) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -9878,7 +9878,7 @@ function exportChemRecord() {
     dateRows.forEach(row => {
         const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? _cu.r2(row.blockOuts[b]) : '');
         const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        wsRows.push([row.dt, row.qtyIn > 0 ? _cu.r2(row.qtyIn) : '', ...blockVals, _cu.r2(totalOut), _cu.r2(row.lastBal)]);
+        wsRows.push([fmtDate(row.dt), row.qtyIn > 0 ? _cu.r2(row.qtyIn) : '', ...blockVals, _cu.r2(totalOut), _cu.r2(row.lastBal)]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -9897,7 +9897,7 @@ function printChemRecord() {
     const toVal      = (document.getElementById('chemRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');
@@ -10057,7 +10057,7 @@ function renderPlantRecord() {
             const bal = row.lastBal;
             const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #fef9c3;" onmouseover="this.style.background='#fefce8';this.cells[0].style.background='#fefce8'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#b45309;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -10158,7 +10158,7 @@ function exportPlantRecord() {
     dateRows.forEach(row => {
         const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
         const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+        wsRows.push([fmtDate(row.dt), row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -10177,7 +10177,7 @@ function printPlantRecord() {
     const toVal      = (document.getElementById('plantRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');
