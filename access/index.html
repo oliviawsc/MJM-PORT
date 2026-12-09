@@ -174,6 +174,7 @@
         <div id="wMods"></div>
         <div class="sec">Web</div>
         <div class="ticks"><label><input type="checkbox" id="wWeb"> Can also use the web (e.g. a worker admin)</label></div>
+        <p class="hint" id="wWebNote" style="margin:0"></p>
         <p class="ferr" id="wErr"></p>
         <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="wSave">Save</button></div>
     </div></div>
@@ -205,6 +206,7 @@
         err_forbidden: 'You can see MANTAP access here but not change it.',
         err_port_account_web: 'Tick Web as well: on the phone this person opens MANTAP with their Plantation Operation access.',
         err_invalid: 'Something in the form is not valid (choose at least one location for Mobile).',
+        err_web_needs_intranet: 'Web access is given in MJM Intranet. Add this worker in MJM Intranet and give them Plantation Operation first.',
     };
     const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', hq_user: 'HQ User', estate_user: 'Estate User' };
     const ERR = {
@@ -462,7 +464,14 @@
         $('wName').textContent = w.name || userIdOf(w);
         $('wId').textContent = 'User ID: ' + userIdOf(w) + ' · 🏢 ' + company.name;
         $('wMods').innerHTML = modsHtml(w.permissions || {}, 'w_');
-        $('wWeb').checked = !!(w.permissions && w.permissions.__web === true);
+        const webOn = !!(w.permissions && w.permissions.__web === true);
+        $('wWeb').checked = webOn;
+        // Web only for a worker MJM Intranet gave Plantation Operation (in this company); else ask to add them there first
+        const em = String(w.email || '').toLowerCase();
+        const intranet = data.users.some((u) => u.email.toLowerCase() === em) || !!(mdata && mdata.byEmail.has(em));
+        $('wWeb').disabled = !intranet && !webOn; // a Web already on can still be turned off
+        $('wWebNote').innerHTML = intranet ? '' : '⚠️ Not in MJM Intranet yet. To give web access, add this worker in <a href="https://mjm.opispro.com/" target="_blank" rel="noopener">MJM Intranet</a> and give them Plantation Operation first.';
+        $('wWeb').dataset.intranet = intranet ? '1' : '';
         $('wErr').textContent = '';
         $('wModal').classList.add('open');
     }
@@ -472,6 +481,7 @@
         btn.disabled = true; btn.textContent = 'Saving…';
         try {
             const access = readMods($('wMods'), 'w_'), web = $('wWeb').checked;
+            if (web && !$('wWeb').dataset.intranet) throw new Error('err_web_needs_intranet');
             await call({ action: 'worker_access', id: wEditing.id, access, web }, MFN);
             const p = Object.assign({}, wEditing.permissions || {}, access);
             if (web) p.__web = true; else delete p.__web;
