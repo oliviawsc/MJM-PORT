@@ -2248,17 +2248,15 @@ function renderLiveStock() {
         const onHandBase = calcOnHand(it.id);
         const factor     = parseFloat(it.qtyPerUnit) || 0;
         const pkgUnit    = it.packageUnit || '';
-        // Eliminate -0 without pre-rounding the base value.
-        // Divide by factor FIRST, then round to 2dp — same order as the dashboard
-        // chart so both places always show the same number.
-        const safeBase   = onHandBase === 0 ? 0 : onHandBase;
+        // Round to 2dp and eliminate -0 / floating-point noise
+        const cleanBase  = (() => { const v = Math.round(onHandBase * 100) / 100; return v === 0 ? 0 : v; })();
         // Display in package unit if defined, otherwise base unit
         const displayQty  = (pkgUnit && factor > 0)
-            ? parseFloat((safeBase / factor).toFixed(2))
-            : parseFloat(safeBase.toFixed(2));
+            ? parseFloat((cleanBase / factor).toFixed(2))
+            : cleanBase;
         const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
         const secondaryHtml = (pkgUnit && factor > 0)
-            ? ` <span class="text-gray-400 text-xs font-normal">(${parseFloat(safeBase.toFixed(2))} ${it.baseUnit || it.unit})</span>`
+            ? ` <span class="text-gray-400 text-xs font-normal">(${cleanBase.toFixed(2)} ${it.baseUnit || it.unit})</span>`
             : '';
 
         // Status logic: Low Stock alert ONLY for Chemicals at/below threshold
@@ -4166,10 +4164,11 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         const factor      = parseFloat(it.qtyPerUnit) || 0;
         const pkgUnit     = it.packageUnit || '';
         const displayUnit = (pkgUnit && factor > 0) ? pkgUnit : (it.baseUnit || it.unit);
-        // Convert to package unit for display; keep base for threshold comparison
+        // Round base to 2dp first (same as stock summary) so both always show the same number
+        const cleanBase   = (() => { const v = Math.round(onHandBase * 100) / 100; return v === 0 ? 0 : v; })();
         const onHand      = (pkgUnit && factor > 0)
-            ? parseFloat((onHandBase / factor).toFixed(2))
-            : parseFloat(onHandBase.toFixed(2));
+            ? parseFloat((cleanBase / factor).toFixed(2))
+            : cleanBase;
         // Threshold is stored in base unit — convert for display
         const threshBase  = category === 'Chemical' ? (it.threshold || 0) : 0;
         const threshDisp  = (pkgUnit && factor > 0 && threshBase > 0)
