@@ -403,7 +403,8 @@
                 const r = await call({ action: 'save', id: editing.id, role: editing.role, status: editing.status === 'inactive' ? 'inactive' : 'active', permissions: readPerms() });
                 Object.assign(editing, { role: r.user.role, status: r.user.status, permissions: r.user.permissions, configured: true, set_here: true });
             }
-            if (m) {
+            // MANTAP Web / Mobile: saved only when changed here (saving the page access alone leaves it as it is)
+            if (m && JSON.stringify(m) !== editing.m0) {
                 try {
                     await call({ action: 'portal_save', email: editing.email, name: editing.name || '', web: m.web, mobile: m.mobile, estates: m.estates, access: m.access }, MFN);
                 } catch (e) { throw new Error('MANTAP: ' + (MERR[e.message] || ERR[e.message] || e.message)); }
@@ -447,6 +448,7 @@
         };
         $('mMobile').onchange = () => { more(); if ($('mMobile').checked) showETab('mobile'); };
         more();
+        editing.m0 = JSON.stringify(readMantap()); // MANTAP part as opened: saved only if changed
     }
     function readMantap() {
         if (!$('mWeb')) return null;
