@@ -164,8 +164,8 @@
             <button type="button" data-etab="mobile" role="tab">Mobile access</button>
         </div>
         <div id="pWebAcc">
+            <p class="hint" id="eUnconf" style="margin:8px 0 10px"></p>
             <div id="ePerms"></div>
-            <p class="hint" id="eUnconf"></p>
         </div>
         <div id="pMobAcc" style="display:none"><div id="mMore"></div></div>
         <p class="ferr" id="eErr"></p>
@@ -377,7 +377,8 @@
         editing = u;
         $('eName').textContent = 'Edit access for OPIS PRO user: ' + (u.name || u.email);
         $('eEmail').textContent = u.email;
-        drawPerms(u.permissions || {});
+        // A Super Admin has every page (Edit) in every company: show it so
+        drawPerms(u.role === 'superadmin' ? Object.fromEntries(data.sections.map((s) => [s.id, 'edit'])) : (u.permissions || {}));
         // Web access (Plantation Operation pages): only when this person is in PORT and you may change it
         const portEdit = !!u.can_edit;
         $('ePerms').querySelectorAll('input').forEach((x) => { x.disabled = !portEdit; });
@@ -385,7 +386,11 @@
         drawMantap(u);
         showETab('web');
         $('eErr').textContent = '';
-        $('eUnconf').textContent = u.mantap_only ? 'Not in Plantation Operation yet: give them Plantation Operation in MJM Intranet first.' : !portEdit ? 'Plantation Operation access: you cannot change it for this person.' : u.set_here
+        $('eUnconf').textContent = u.mantap_only ? 'Not in Plantation Operation yet: give them Plantation Operation in MJM Intranet first.'
+            : u.role === 'superadmin' || u.locked === 'super' ? 'Super Admin: can Edit every page in every company. This is set in MJM Intranet (Super Admin), not here.'
+            : u.locked === 'self' ? 'This is you: your own Plantation Operation access is changed by the Super Admin.'
+            : u.locked === 'admin' ? 'Admin: only the Super Admin can change an Admin\'s Plantation Operation access.'
+            : !portEdit ? 'Plantation Operation access: you cannot change it for this person.' : u.set_here
             ? 'Applies to ' + data.company.name + ' only. Other companies keep their own access.'
             : 'Not set for ' + data.company.name + ' yet: this person uses their general access here' + (!u.configured && u.role === 'hq_user' ? ' (views every page)' : '') + '. Saving sets it for ' + data.company.name + ' only.';
         $('editModal').classList.add('open');
