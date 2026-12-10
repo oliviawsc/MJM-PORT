@@ -176,6 +176,7 @@
     <div class="modal" id="wModal"><div class="dlg">
         <h2 id="wName"></h2>
         <div class="muted" id="wId" style="font-size:13px"></div>
+        <div id="wLocs"></div>
         <div class="sec" style="border-top:0;padding-top:0">MANTAP mobile modules</div>
         <div id="wMods"></div>
         <div class="sec">Web</div>
@@ -402,6 +403,7 @@
         const btn = $('eSave');
         const m = mdata ? readMantap() : null;
         if (m && m.mobile && m.needEstates && !m.estates.length) { $('eErr').textContent = MERR.err_invalid; return; }
+        if (m && m.locs && !m.locs.length) { $('eErr').textContent = 'Tick at least one location for the phone.'; return; }
         $('eErr').textContent = '';
         btn.disabled = true; btn.textContent = 'Saving…';
         try {
@@ -412,9 +414,9 @@
             // MANTAP Web / Mobile: saved only when changed here (saving the page access alone leaves it as it is)
             if (m && JSON.stringify(m) !== editing.m0) {
                 try {
-                    await call({ action: 'portal_save', email: editing.email, name: editing.name || '', web: m.web, mobile: m.mobile, estates: m.estates, access: m.access }, MFN);
+                    await call({ action: 'portal_save', email: editing.email, name: editing.name || '', web: m.web, mobile: m.mobile, estates: m.estates, access: m.access, ...(m.locs ? { mobile_locations: m.locs } : {}) }, MFN);
                 } catch (e) { throw new Error('MANTAP: ' + (MERR[e.message] || ERR[e.message] || e.message)); }
-                mdata.byEmail.set(editing.email.toLowerCase(), Object.assign({}, mOf(editing) || {}, { email: editing.email, web_access: m.web, mobile_access: m.mobile, estates: m.estates, permissions: m.access, added: true }));
+                mdata.byEmail.set(editing.email.toLowerCase(), Object.assign({}, mOf(editing) || {}, { email: editing.email, web_access: m.web, mobile_access: m.mobile, estates: m.estates, permissions: Object.assign({}, m.access, (function () { const was = (mOf(editing) || {}).permissions || {}; const lm = Object.assign({}, was.__loc); if (m.locs) { if (m.locs.length >= locationsOf(company).length) delete lm[company.id]; else lm[company.id] = m.locs; } return Object.keys(lm).length ? { __loc: lm } : {}; })()), added: true }));
             }
             $('editModal').classList.remove('open');
             drawRows();
@@ -434,10 +436,19 @@
         [...M_STOCK, ...M_MACH].forEach(([id]) => { const r = box.querySelector('input[name="p_' + prefix + id + '"]:checked'); out[id] = r ? r.value : 'none'; });
         return out;
     };
+    // Locations on the phone in this company (a company with several): all ticked = every location
+    function locsHtml(m) {
+        const all = locationsOf(company);
+        if (all.length < 2) return '<p class="hint" style="margin:0 0 8px">On the phone this person works on the locations of their Plantation Operation access.</p>';
+        const lm = m.permissions && m.permissions.__loc && Array.isArray(m.permissions.__loc[company.id]) ? m.permissions.__loc[company.id] : null;
+        const on = (n) => !lm || !lm.some((x) => all.includes(x)) || lm.includes(n);
+        return '<p class="hint" style="margin:0 0 6px">Locations on the phone in ' + esc(company.name) + ' (e.g. Stock out, Diesel record):</p><div class="ticks" style="margin-bottom:10px">' +
+            all.map((n) => '<label><input type="checkbox" data-mloc value="' + esc(n) + '"' + (on(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>';
+    }
     function drawMantap(u) {
         $('mMore').innerHTML = '';
         if (!mdata) { $('eTicks').innerHTML = ''; $('mMore').innerHTML = '<p class="hint">MANTAP access could not be loaded.</p>'; return; }
-        const m = mOf(u) || { web_access: true, mobile_access: false, estates: [], permissions: {}, port_account: !u.mantap_only };
+        let m = mOf(u) || { web_access: true, mobile_access: false, estates: [], permissions: {}, port_account: !u.mantap_only };
         editing.port = m.port_account !== false;
         // Web comes from MJM Intranet: someone not in Plantation Operation (e.g. a new OPIS PRO sign-in) gets Mobile only
         const webLocked = u.mantap_only && !m.web_access;
@@ -451,11 +462,12 @@
             const on = $('mMobile').checked;
             const keep = $('mMore').querySelector('.grp') ? readMods($('mMore'), 'm_') : (m.permissions || {});
             const picked = $('mMore').querySelector('[data-est]') ? [...$('mMore').querySelectorAll('[data-est]:checked')].map((x) => x.value) : (m.estates || []);
+            if ($('mMore').querySelector('[data-mloc]')) m = Object.assign({}, m, { permissions: Object.assign({}, m.permissions, { __loc: Object.assign({}, (m.permissions || {}).__loc, { [company.id]: [...$('mMore').querySelectorAll('[data-mloc]:checked')].map((x) => x.value) }) }) });
             $('mMore').innerHTML = !on ? '<p class="hint">Tick <b>Mobile</b> above to let this person use the MANTAP phone app.</p>' :
                 (m.port_account === false
                     ? '<p class="hint" style="margin:0 0 6px">Locations on the phone</p><div class="ticks">' + (mdata.estates || []).map((n) =>
                         '<label><input type="checkbox" data-est value="' + esc(n) + '"' + (picked.includes(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>'
-                    : '<p class="hint" style="margin:0 0 8px">On the phone this person works on the locations of their Plantation Operation access. Choose what they can open:</p>') +
+                    : (locsHtml(m) + '<p class="hint" style="margin:0 0 8px">Choose what they can open:</p>')) +
                 modsHtml(keep, 'm_');
         };
         $('mMobile').onchange = () => { more(); if ($('mMobile').checked) showETab('mobile'); };
@@ -471,6 +483,7 @@
             web: $('mWeb').checked, mobile, needEstates,
             estates: needEstates ? [...$('mMore').querySelectorAll('[data-est]:checked')].map((x) => x.value) : [],
             access: mobile && hadMods ? readMods($('mMore'), 'm_') : {},
+            locs: mobile && $('mMore').querySelector('[data-mloc]') ? [...$('mMore').querySelectorAll('[data-mloc]:checked')].map((x) => x.value) : null,
         };
     }
 
@@ -500,6 +513,11 @@
         $('wName').textContent = w.name || userIdOf(w);
         $('wId').textContent = 'User ID: ' + userIdOf(w) + ' · 🏢 ' + company.name;
         $('wMods').innerHTML = modsHtml(w.permissions || {}, 'w_');
+        // Locations in this company: the company's locations, plus older location names the worker has here
+        const intra = locationsOf(company), old = (mdata && mdata.estates) || [];
+        const opts = [...new Set([...intra, ...(w.estates || []).filter((e) => old.includes(e) || intra.includes(e))])];
+        $('wLocs').innerHTML = opts.length < 2 ? '' : '<div class="sec" style="border-top:0;padding-top:0">Locations in ' + esc(company.name) + '</div><div class="ticks" style="margin-bottom:10px">' +
+            opts.map((n) => '<label><input type="checkbox" data-wloc value="' + esc(n) + '"' + ((w.estates || []).includes(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>';
         const webOn = !!(w.permissions && w.permissions.__web === true);
         $('wWeb').checked = webOn;
         // Web only for a worker MJM Intranet gave Plantation Operation (in this company); else ask to add them there first
@@ -518,7 +536,11 @@
         try {
             const access = readMods($('wMods'), 'w_'), web = $('wWeb').checked;
             if (web && !$('wWeb').dataset.intranet) throw new Error('err_web_needs_intranet');
-            await call({ action: 'worker_access', id: wEditing.id, access, web }, MFN);
+            const locBox = $('wLocs').querySelector('[data-wloc]');
+            const estates = locBox ? [...$('wLocs').querySelectorAll('[data-wloc]:checked')].map((x) => x.value) : null;
+            if (estates && !estates.length) throw new Error('Tick at least one location.');
+            await call(Object.assign({ action: 'worker_access', id: wEditing.id, access, web }, estates ? { estates } : {}), MFN);
+            if (estates) wEditing.estates = [...(wEditing.estates || []).filter((e) => !$('wLocs').querySelector('[data-wloc][value="' + CSS.escape(e) + '"]')), ...estates];
             const p = Object.assign({}, wEditing.permissions || {}, access);
             if (web) p.__web = true; else delete p.__web;
             wEditing.permissions = p;
