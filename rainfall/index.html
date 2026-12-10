@@ -138,7 +138,11 @@
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Photo (optional)</label>
-                        <input type="file" id="rfPictureInput" accept="image/*" class="text-sm text-gray-600" onchange="previewRfPicture(this)">
+                        <!-- Photo: the same source sheet as the Stock pages (Photo Library / Take Photo / Choose File) -->
+                        <button type="button" onclick="showRfPhotoMenu()" id="rfPhotoBtn" class="text-sm font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 px-4 py-2 rounded-lg border border-blue-200">📷 <span id="rfPhotoBtnText">Add Photo</span></button>
+                        <input type="file" id="rfPictureInput" accept="image/*" style="display:none;" onchange="previewRfPicture(this)">
+                        <input type="file" id="rfPictureCamera" accept="image/*" capture="environment" style="display:none;" onchange="previewRfPicture(this)">
+                        <input type="file" id="rfPictureFile" style="display:none;" onchange="previewRfPicture(this)">
                         <div id="rfPicturePreviewWrap" style="display:none;margin-top:8px;">
                             <img id="rfPicturePreview" src="" alt="Preview" style="max-width:160px;max-height:120px;border-radius:8px;border:1px solid #BFDBFE;object-fit:cover;">
                             <button onclick="clearRfPicture()" id="rfClearPhotoBtn" class="ml-2 text-xs text-red-500 hover:text-red-700 font-semibold">Remove</button>
@@ -506,8 +510,27 @@ function _compressImageDataUrl(dataUrl, maxPx, quality, callback) {
     img.src = dataUrl;
 }
 
+var RF_PHOTO_TEXT = {
+    en: { title: 'Choose Photo Source', library: 'Photo Library', camera: 'Take Photo', file: 'Choose File', cancel: 'Cancel', btn: 'Add Photo', notImage: 'Please choose a photo (image file).' },
+    ms: { title: 'Pilih Sumber Gambar', library: 'Galeri Foto', camera: 'Ambil Gambar', file: 'Pilih Fail', cancel: 'Batal', btn: 'Tambah Gambar', notImage: 'Sila pilih gambar (fail imej).' }
+};
+function _rfPhotoText() {
+    var lang = 'en'; try { lang = localStorage.getItem('opp_lang') === 'ms' ? 'ms' : 'en'; } catch (e) {}
+    return RF_PHOTO_TEXT[lang];
+}
+function _applyRfPhotoText() {
+    var t = _rfPhotoText();
+    document.querySelectorAll('#rfPhotoMenu [data-rfp]').forEach(function(el) { el.textContent = t[el.getAttribute('data-rfp')]; });
+    var b = document.getElementById('rfPhotoBtnText'); if (b) b.textContent = t.btn;
+}
+function showRfPhotoMenu() { _applyRfPhotoText(); document.getElementById('rfPhotoMenu').style.display = 'flex'; }
+function hideRfPhotoMenu() { document.getElementById('rfPhotoMenu').style.display = 'none'; }
+function pickRfPhoto(id) { hideRfPhotoMenu(); var inp = document.getElementById(id); if (inp) inp.click(); }
+document.addEventListener('DOMContentLoaded', _applyRfPhotoText);
+
 function previewRfPicture(input) {
     if (!input.files || !input.files[0]) return;
+    if (input.files[0].type && !/^image\//.test(input.files[0].type)) { alert(_rfPhotoText().notImage); input.value = ''; return; }
     var reader = new FileReader();
     reader.onload = function(e) {
         _compressImageDataUrl(e.target.result, 800, 0.6, function(compressed) {
@@ -521,7 +544,7 @@ function previewRfPicture(input) {
 function clearRfPicture() {
     document.getElementById('rfPicturePreview').src = '';
     document.getElementById('rfPicturePreviewWrap').style.display = 'none';
-    var inp = document.getElementById('rfPictureInput'); if (inp) inp.value = '';
+    ['rfPictureInput', 'rfPictureCamera', 'rfPictureFile'].forEach(function(id) { var inp = document.getElementById(id); if (inp) inp.value = ''; });
 }
 
 function getRfPicture() {
@@ -777,5 +800,20 @@ function renderRfSummaryTable(rows) {
     tbl.innerHTML = html;
 }
 </script>
+<!-- Photo source sheet (same as the Stock pages); its words follow the language setting -->
+<div id="rfPhotoMenu" onclick="if (event.target === this) hideRfPhotoMenu()"
+    style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:700;align-items:flex-end;justify-content:center;">
+    <div style="background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;box-sizing:border-box;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));overflow:hidden;">
+        <div data-rfp="title" style="text-align:center;color:#94A3B8;font-size:12px;font-family:Inter,sans-serif;padding:14px 16px 12px;border-bottom:1px solid #F1F5F9;">Choose Photo Source</div>
+        <button type="button" onclick="pickRfPhoto('rfPictureInput')" style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F8FAFC;">
+            <span style="font-size:22px;">🖼️</span> <span data-rfp="library">Photo Library</span></button>
+        <button type="button" onclick="pickRfPhoto('rfPictureCamera')" style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F8FAFC;">
+            <span style="font-size:22px;">📷</span> <span data-rfp="camera">Take Photo</span></button>
+        <button type="button" onclick="pickRfPhoto('rfPictureFile')" style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F1F5F9;">
+            <span style="font-size:22px;">📁</span> <span data-rfp="file">Choose File</span></button>
+        <button type="button" onclick="hideRfPhotoMenu()" style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:700;color:#DC2626;cursor:pointer;font-family:Inter,sans-serif;">
+            <span data-rfp="cancel">Cancel</span></button>
+    </div>
+</div>
 </body>
 </html>
