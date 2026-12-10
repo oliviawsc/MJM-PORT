@@ -206,7 +206,7 @@
     // MANTAP mobile modules (same ids as the Mantap app). Stock: None / View / Edit (unset = Edit); Machinery: None / Can use (unset = None)
     const M_STOCK = [['estate_baja', '🌿 Baja (Fertilizer)'], ['estate_racun', '⚗️ Racun (Chemical)'], ['estate_anak', '🌱 Anak Sawit (Oil Palm Seedling)'],
                      ['mobile_rainfall', '🌧️ Hujan (Rainfall)'], ['tools_mobile_cat', '🔧 Peralatan (Tools)']];
-    const M_MACH = [['mach_daily', '📋 Daily Status Update'], ['mach_diesel', '⛽ Diesel Record'], ['mach_repair', '🛠️ Maintenance Request']];
+    const M_MACH = [['mach_daily', '📋 Daily Status Update (Machinery Status · breakdown)'], ['mach_diesel', '⛽ Diesel Record'], ['mach_repair', '🛠️ Maintenance Request']];
     const M_LABEL = Object.fromEntries([...M_STOCK, ...M_MACH]);
     const mAccess = (p, id) => { const v = p && p[id]; return v === 'none' || v === 'view' || v === 'edit' ? v : (M_STOCK.some(([x]) => x === id) ? 'edit' : 'none'); };
     const MERR = {
