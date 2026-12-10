@@ -214,6 +214,7 @@
         err_port_account_web: 'Tick Web as well: on the phone this person opens MANTAP with their Plantation Operation access.',
         err_invalid: 'Something in the form is not valid (choose at least one location for Mobile).',
         err_web_needs_intranet: 'Web access is given in MJM Intranet. Add this person in MJM Intranet and give them Plantation Operation first.',
+        err_pick_location: 'Choose at least one location for Mobile: the person then belongs to this company.',
     };
     const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', hq_user: 'HQ User', estate_user: 'Estate User' };
     const ERR = {
@@ -315,7 +316,7 @@
             '<td>' + (u.waiting ? '<span class="tag new">New · waiting for access</span>' : u.mantap_only ? '<span class="muted">—</span>' : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>') +
                 (u.role !== 'superadmin' && !u.mantap_only ? ' <span class="tag ' + (u.set_here ? 'set">Set for this company' : 'gen">General access') + '</span>' : '') +
                 (u.status === 'inactive' ? '<div class="off">Inactive in this company</div>' : '') + '</td>' +
-            '<td class="opt" style="font-size:13px">' + (u.waiting ? '<span class="muted">Signed in to MANTAP with OPIS PRO: give Mobile access</span>' : u.mantap_only ? '<span class="muted">MANTAP only (not in Plantation Operation)</span>' : summary(u)) + '</td>' +
+            '<td class="opt" style="font-size:13px">' + (u.waiting ? '<span class="muted">Signed in to MANTAP with OPIS PRO: give Mobile access with this company&rsquo;s locations (only Super Admins see this)</span>' : u.mantap_only ? '<span class="muted">MANTAP only (not in Plantation Operation)</span>' : summary(u)) + '</td>' +
             '<td>' + (mdata ? yes(mOf(u) ? mOf(u).web_access : true) : '') + '</td>' +
             '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + '</td>' +
             '<td style="text-align:right">' + (u.can_edit || mdata ? '<button class="btn sm" data-edit="' + u.id + '">Edit access</button>' : '') + '</td></tr>').join('')
@@ -402,7 +403,7 @@
         if (!editing) return;
         const btn = $('eSave');
         const m = mdata ? readMantap() : null;
-        if (m && m.mobile && m.needEstates && !m.estates.length) { $('eErr').textContent = MERR.err_invalid; return; }
+        if (m && m.mobile && m.needEstates && !m.estates.length) { $('eErr').textContent = MERR.err_pick_location; return; }
         if (m && m.locs && !m.locs.length) { $('eErr').textContent = 'Tick at least one location for the phone.'; return; }
         $('eErr').textContent = '';
         btn.disabled = true; btn.textContent = 'Saving…';
