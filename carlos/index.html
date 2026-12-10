@@ -10,12 +10,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: { extend: { colors: { brand: '#2E7D32' } } }
-        };
-    </script>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #F8FAFC; }
@@ -56,8 +50,9 @@
         /* Auth redirect overlay */
         #authRedirect { display:none; position:fixed; inset:0; z-index:9999; background:#F8FAFC; align-items:center; justify-content:center; font-family:Inter,sans-serif; font-size:15px; color:#64748B; }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="../port-auth.js?v=1"></script>
+    <link rel="stylesheet" href="tw.css?v=20261210">
 </head>
 <body>
 

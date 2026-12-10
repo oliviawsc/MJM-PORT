@@ -1,3 +1,18 @@
+// SheetJS (Excel import / export) is ~900 KB: loaded only when an export or import is used.
+var XLSX_SRC = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+var _xlsxLoading = null;
+function needXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    if (!_xlsxLoading) _xlsxLoading = new Promise(function (ok, fail) {
+        var sc = document.createElement('script');
+        sc.src = XLSX_SRC; sc.async = true;
+        sc.onload = function () { ok(); };
+        sc.onerror = function () { _xlsxLoading = null; alert('Could not load the Excel tools. Check the internet connection and try again.'); fail(new Error('xlsx')); };
+        document.head.appendChild(sc);
+    });
+    return _xlsxLoading;
+}
+
 /* -----------------------------------------------------------------
    SUPABASE CLIENT - connection to the cloud database
    ----------------------------------------------------------------- */
@@ -613,13 +628,21 @@ async function loadCurrentEstateBlocks(client, estate, columns) {
 
 // Supabase returns at most 1,000 rows per request. Read every page, so an estate
 // with more than 1,000 records (e.g. a year of stock transactions) loads in full.
-async function _selectAll(makeQuery, pageSize = 1000) {
-    const all = [];
-    for (let from = 0; ; from += pageSize) {
-        const { data, error } = await makeQuery().order('id').range(from, from + pageSize - 1);
-        if (error) return { data: null, error };
-        if (data) all.push(...data);
-        if (!data || data.length < pageSize) return { data: all, error: null };
+// The first page alone; when it is full, the next pages are read 4 at a time
+// (at the same time) instead of one after another.
+async function _selectAll(makeQuery, pageSize = 1000, batch = 4) {
+    const page = (from) => makeQuery().order('id').range(from, from + pageSize - 1);
+    const first = await page(0);
+    if (first.error) return { data: null, error: first.error };
+    const all = first.data ? first.data.slice() : [];
+    if (!first.data || first.data.length < pageSize) return { data: all, error: null };
+    for (let from = pageSize; ; from += pageSize * batch) {
+        const res = await Promise.all(Array.from({ length: batch }, (_, i) => page(from + i * pageSize)));
+        for (const r of res) {
+            if (r.error) return { data: null, error: r.error };
+            if (r.data) all.push(...r.data);
+            if (!r.data || r.data.length < pageSize) return { data: all, error: null };
+        }
     }
 }
 
@@ -2499,6 +2522,7 @@ function filterSummaryItemsByCategory() {
 
 // Export currently filtered rows to Excel via SheetJS
 document.getElementById('exportExcelBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('exportExcelBtn').click()).catch(() => {}); return; }
     if (currentFilteredTxns.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
         return;
@@ -2797,6 +2821,7 @@ function renderLedger() {
 // Export the currently filtered ledger pivot to Excel via SheetJS, mirroring
 // the on-screen Item / Detail / Month layout.
 document.getElementById('exportLedgerBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('exportLedgerBtn').click()).catch(() => {}); return; }
     const { itemList, months } = currentFilteredLedgerPivot;
     if (itemList.length === 0 || months.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
@@ -4936,6 +4961,7 @@ document.getElementById('locImportInput')?.addEventListener('change', e => {
     const reader = new FileReader();
 
     reader.onload = ev => {
+        if (!window.XLSX) { needXLSX().then(() => reader.onload(ev)).catch(() => {}); return; }
         let rows = [];
         try {
             const data = ext === 'csv' ? ev.target.result : new Uint8Array(ev.target.result);
@@ -4986,6 +5012,7 @@ document.getElementById('locImportInput')?.addEventListener('change', e => {
 
 // Download a blank CSV template for location import
 document.getElementById('locDownloadTemplateBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('locDownloadTemplateBtn').click()).catch(() => {}); return; }
     const ws = XLSX.utils.aoa_to_sheet([
         ['Block Name', 'Area (Ha)', 'No. of Palm'],
         ['Block A1', 25.5, 3500],
@@ -9486,6 +9513,7 @@ function clearFertRecord() {
 }
 
 function exportFertRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportFertRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const data = _getFertRecordPivotData();
     if (!data) { alert('Please select a Manuring Round first.'); return; }
@@ -9809,6 +9837,7 @@ function clearChemRecord() {
 }
 
 function exportChemRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportChemRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const itemSel = document.getElementById('chemRecordItem');
     const itemId  = itemSel ? itemSel.value : '';
@@ -10097,6 +10126,7 @@ function clearPlantRecord() {
 }
 
 function exportPlantRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportPlantRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const itemSel = document.getElementById('plantRecordItem');
     const itemId  = itemSel ? itemSel.value : '';
