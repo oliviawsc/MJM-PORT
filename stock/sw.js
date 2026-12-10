@@ -25,14 +25,14 @@ self.addEventListener('fetch', e => {
     // Only intercept GET requests.
     if (request.method !== 'GET') return;
 
-    // HTML page navigations: bypass the browser HTTP cache (cache: 'no-store')
-    // so the latest HTML is always fetched from the network.  The app is a large
+    // HTML page navigations: always revalidated with the server (cache: 'no-cache'),
+    // so the latest HTML is used; an unchanged page answers 304 and is not downloaded again.  The app is a large
     // single-file page that changes with every deploy; serving a stale cached
     // version causes blank-page bugs because old JavaScript runs against new
     // session data.  Fall back to the cache only when the network is unavailable.
     if (request.mode === 'navigate') {
         e.respondWith(
-            fetch(new Request(request, { cache: 'no-store' }))
+            fetch(new Request(request, { cache: 'no-cache' }))
                 .then(res => {
                     if (res && res.ok) {
                         caches.open(CACHE).then(c => c.put(request, res.clone()));

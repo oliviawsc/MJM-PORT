@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <style>
         /* Plantation Operation portal: the front door of this system. Each tile
            is one module; Stock is the classic app in stock/index.html. */
@@ -264,8 +264,7 @@
     }
     function appLinkFresh(module) {
         const link = appLink(module);
-        if (!link.includes('stock/index.html')) return link;
-        try { const u = new URL(link, location.href); u.searchParams.set('_t', Date.now()); return u.pathname + u.search; } catch (e) { return link; }
+        return link; // the Stock service worker always revalidates its pages: no time stamp needed
     }
     function cleanUrl() {
         try {
@@ -524,22 +523,10 @@
             var href = tile.getAttribute('href') || '';
             if (href.indexOf('stock/index.html') === -1) return;
             e.preventDefault();
-            var clearP = Promise.resolve();
-            if (typeof caches !== 'undefined') {
-                clearP = caches.keys().then(function (names) {
-                    return Promise.all(names.map(function (n) {
-                        return caches.open(n).then(function (c) {
-                            return c.keys().then(function (ks) {
-                                return Promise.all(ks.filter(function (k) {
-                                    try { return new URL(k.url).pathname.endsWith('/stock/index.html'); } catch (_e) { return false; }
-                                }).map(function (k) { return c.delete(k); }));
-                            });
-                        });
-                    }));
-                }).catch(function () {});
-            }
+            // The Stock pages always get their latest HTML (their service worker
+            // revalidates every page with the server), so no cache clearing or
+            // time-stamped address is needed here.
             var u = new URL(href, location.href);
-            u.searchParams.set('_t', Date.now());
             var dest = u.pathname + u.search;
             // Seed sessionStorage AND localStorage so the stock app restores to the right section.
             // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
@@ -549,7 +536,7 @@
                 try { sessionStorage.setItem('opp_active_section', _ps); } catch(_e) {}
                 try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _ps, ts: Date.now()})); } catch(_e) {}
             }
-            clearP.then(function () { window.location.href = dest; }).catch(function () { window.location.href = dest; });
+            window.location.href = dest;
         }, true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
         document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) document.getElementById('coMenu').classList.remove('open'); });
