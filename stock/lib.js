@@ -9175,6 +9175,63 @@ function _fertRecordUnit(round) {
 // 86670 -> "86,670.00"
 function _frFmt(v) { return (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
+// Every fertilizer of a manuring round (a round can have two or more), each with its own
+// stock balance (they are separate items in the store). Rows: one per date per fertilizer,
+// of the records tagged to the round. Figures in kg; toDisp converts with that item's kg per unit.
+function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
+    const ids = [];
+    const add = (id) => { if (id != null && id !== '' && !ids.some(x => String(x) === String(id))) ids.push(id); };
+    add(round.fertilizerItemId);
+    (Array.isArray(round.fertilizers) ? round.fertilizers : []).forEach(f => add(f && f.itemId));
+    const info = ids.map((id, order) => {
+        const it  = items.find(i => String(i.id) === String(id));
+        const f   = (Array.isArray(round.fertilizers) ? round.fertilizers : []).find(x => x && String(x.itemId) === String(id));
+        const kpu = parseFloat(f && f.kgPerUnit) || (it ? parseFloat(it.qtyPerUnit) : 0) || getKgPerUnit(round);
+        const name = (it && it.name) || (f && f.name) || (String(id) === String(round.fertilizerItemId) ? round.fertilizerName : '') || '-';
+        return { id, order, name, kpu, bfKg: 0 };
+    });
+    const isRound = (t) => t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
+    const ofRound = (t) => ids.some(id => String(id) === String(t.itemId));
+    const clean   = (v) => { const r = Math.round(v * 1e6) / 1e6; return r === 0 ? 0 : r; };
+    let first = '';
+    transactions.forEach(t => { if (isRound(t) && ofRound(t) && t.date && (!first || t.date < first)) first = t.date; });
+    const cutoff = fromFilter || first;
+    const rows = [];
+    info.forEach(f => {
+        let bal = 0; const byDate = {};
+        transactions.filter(t => String(t.itemId) === String(f.id)).slice()
+            .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0))
+            .forEach(t => {
+                const q = parseFloat(t.qty) || 0;
+                if (t.type === 'Out') bal -= q; else if (t.type === 'In' || t.type === 'Adj') bal += q;
+                bal = clean(bal);
+                const dt = t.date || '';
+                if (cutoff && dt < cutoff) f.bfKg = bal;
+                if (!isRound(t)) return;
+                if (fromFilter && dt < fromFilter) return;
+                if (toFilter && dt > toFilter) return;
+                let row = byDate[dt];
+                if (!row) {
+                    row = byDate[dt] = { dt, itemId: f.id, itemName: f.name, order: f.order, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
+                    roundBlocks.forEach(b => { row.blockOuts[b] = 0; });
+                    rows.push(row);
+                }
+                if (t.type === 'In' || t.type === 'Adj') row.qtyInKg += q;
+                if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(row.blockOuts, t.location || '')) row.blockOuts[t.location] += q;
+                row.lastBal = bal;
+            });
+    });
+    rows.sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : a.order - b.order);
+    const kpuOf = (id) => { const f = info.find(x => String(x.id) === String(id)); return f ? f.kpu : getKgPerUnit(round); };
+    return {
+        multi: info.length > 1, info, rows,
+        names: info.map(f => f.name).join(' + '),
+        bfKg: info.length ? info[0].bfKg : 0,
+        firstId: info.length ? info[0].id : null,
+        toDisp: (kg, id) => { const k = kpuOf(id); return (useBase || !(k > 0)) ? kg : kg / k; },
+    };
+}
+
 function renderFertRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9253,60 +9310,10 @@ function renderFertRecord() {
     const totalPct     = totalBudget > 0 ? (totalApplied / totalBudget) * 100 : 0;
     const totalPalms   = blockSummary.reduce((s, b) => s + b.palms, 0);
 
-    // ── All item txns with cumulative running balance (all rounds, all time) ──
-    const allItemTxns = transactions
-        .filter(t => String(t.itemId) === String(itemId))
-        .slice()
-        .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
-
-    let runBal = 0;
-    const txnWithBal = allItemTxns.map(t => {
-        const q = parseFloat(t.qty) || 0;
-        if (t.type === 'In')  runBal += q;
-        if (t.type === 'Out') runBal -= q;
-        if (t.type === 'Adj') runBal += q;
-        return Object.assign({}, t, { _bal: runBal });
-    });
-
-    // ── Bring Forward = balance just before this round's earliest tagged transaction ──
-    const roundFirstDate = txnWithBal
-        .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
-        .reduce((min, t) => !min || t.date < min ? t.date : min, '');
-    const bfCutoff = fromFilter || roundFirstDate;
-    let bfQty = 0;
-    if (bfCutoff) {
-        const bfRows = txnWithBal.filter(t => (t.date || '') < bfCutoff);
-        bfQty = bfRows.length > 0 ? bfRows[bfRows.length - 1]._bal : 0;
-    }
-    const bfPkg = toDisplay(bfQty);
-
-    // ── Filter display: In/Adj tagged to this round + Out for this round only ──
-    let display = txnWithBal.filter(t => {
-        if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
-        // In / Adj: only show if explicitly tagged to this round
-        return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
-    });
-    if (fromFilter) display = display.filter(t => (t.date || '') >= fromFilter);
-    if (toFilter)   display = display.filter(t => (t.date || '') <= toFilter);
-
-    // Group by date
-    const dateMap = {};
-    display.forEach(t => {
-        const dt = t.date || '';
-        if (!dateMap[dt]) {
-            dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
-            roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
-        }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
-        if (t.type === 'Out') {
-            const b = t.location || '';
-            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b)) {
-                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
-            }
-        }
-        dateMap[dt].lastBal = t._bal;
-    });
-    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+    // Every fertilizer of the round (one or more), each with its own balance
+    const _lg = _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase);
+    const dateRows = _lg.rows;
+    const bfPkg = _lg.toDisp(_lg.bfKg, _lg.firstId);
 
     // ── Build HTML ─────────────────────────────────────────────────
 
@@ -9325,7 +9332,7 @@ function renderFertRecord() {
             </div>
             <div>
                 <span style="font-size:12px;font-weight:600;color:#555;">Item: </span>
-                <span style="font-size:13px;font-weight:700;word-break:break-word;">${round.fertilizerName || (fertItem && fertItem.name) || '-'}</span>
+                <span style="font-size:13px;font-weight:700;word-break:break-word;">${_lg.multi ? _lg.names : (round.fertilizerName || (fertItem && fertItem.name) || '-')}</span>
             </div>
         </div>`;
 
@@ -9378,11 +9385,11 @@ function renderFertRecord() {
     // Status line with Bring Forward
     const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
         <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
-        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_frFmt(bfPkg)} ${displayUnit}</strong></p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_lg.multi ? _lg.info.map(f => f.name + ': ' + _frFmt(_lg.toDisp(f.bfKg, f.id)) + ' ' + displayUnit).join(' · ') : _frFmt(bfPkg) + ' ' + displayUnit}</strong></p>
     </div>`;
 
     // Detail pivot table
-    const nCols   = 2 + roundBlocks.length + 2; // Date + QtyIn + blocks + TotalOut + Balance
+    const nCols   = 2 + roundBlocks.length + 2 + (_lg.multi ? 1 : 0); // Date + QtyIn + blocks + TotalOut + Balance
     const blockHdrs = roundBlocks.map(b => {
         const palms = blockPalms(round, b); // from Estate Info
         return `<th style="padding:5px 8px;text-align:right;border:1px solid #dcfce7;min-width:80px;background:#dcfce7;">${b}<br/><span style="font-weight:400;font-size:11px;">${palms.toLocaleString()} palms</span></th>`;
@@ -9394,18 +9401,19 @@ function renderFertRecord() {
         detailRows = `<tr><td colspan="${nCols}" style="padding:14px;text-align:center;color:#9ca3af;">${d.fr_no_data || 'No records found.'}</td></tr>`;
     } else {
         detailRows = dateRows.map(row => {
-            const qtyInPkg   = toDisplay(row.qtyInKg);
+            const qtyInPkg   = _lg.toDisp(row.qtyInKg, row.itemId);
             const blockCells = roundBlocks.map(b => {
                 const outKg  = row.blockOuts[b] || 0;
-                const outPkg = toDisplay(outKg);
+                const outPkg = _lg.toDisp(outKg, row.itemId);
                 return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #f0fdf4;font-size:13px;">${outPkg > 0 ? _frFmt(outPkg) : '<span style="color:#d1d5db;">-</span>'}</td>`;
             }).join('');
             const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-            const totalOutPkg = toDisplay(totalOutKg);
-            const balPkg      = toDisplay(row.lastBal);
+            const totalOutPkg = _lg.toDisp(totalOutKg, row.itemId);
+            const balPkg      = _lg.toDisp(row.lastBal, row.itemId);
             const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
                 <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
+                ${_lg.multi ? '<td style="padding:5px 8px;font-size:13px;white-space:nowrap;">' + row.itemName + '</td>' : ''}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? _frFmt(qtyInPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? _frFmt(totalOutPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -9420,6 +9428,7 @@ function renderFertRecord() {
                 <thead style="position:sticky;top:0;z-index:3;background:#dcfce7;color:#166534;">
                     <tr>
                         <th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;position:sticky;left:0;z-index:4;background:#dcfce7;">${d.col_date || 'Date'}</th>
+                        ${_lg.multi ? '<th rowspan="2" style="padding:6px 8px;text-align:left;border:1px solid #bbf7d0;background:#dcfce7;">' + (d.col_item || 'Item') + '</th>' : ''}
                         <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'} (${displayUnit})</th>
                         <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'} (${displayUnit})</th>
                         <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'} (${displayUnit})</th>
@@ -9462,58 +9471,11 @@ function _getFertRecordPivotData() {
     const totalBudget  = blockSummary.reduce((s, b) => s + b.budgetPkg, 0);
     const totalPct     = totalBudget > 0 ? (totalApplied / totalBudget) * 100 : 0;
 
-    let runBal = 0;
-    const txnWithBal = transactions
-        .filter(t => String(t.itemId) === String(itemId))
-        .slice()
-        .sort((a, b) => ((a.date||'') < (b.date||'') ? -1 : (a.date||'') > (b.date||'') ? 1 : 0))
-        .map(t => {
-            const q = parseFloat(t.qty) || 0;
-            if (t.type === 'In')  runBal += q;
-            if (t.type === 'Out') runBal -= q;
-            if (t.type === 'Adj') runBal += q;
-            return Object.assign({}, t, { _bal: runBal });
-        });
+    const _lg = _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, _fu.useBase);
+    const dateRows = _lg.rows;
+    const bfPkg = _lg.toDisp(_lg.bfKg, _lg.firstId);
 
-    // ── Bring Forward = balance just before this round's earliest tagged transaction ──
-    const _roundFirstDate = txnWithBal
-        .filter(t => t.manuringRoundId && String(t.manuringRoundId) === String(round.id) && t.date)
-        .reduce((min, t) => !min || t.date < min ? t.date : min, '');
-    const _bfCutoff = fromFilter || _roundFirstDate;
-    let _bfQty = 0;
-    if (_bfCutoff) {
-        const _bfRows = txnWithBal.filter(t => (t.date||'') < _bfCutoff);
-        _bfQty = _bfRows.length > 0 ? _bfRows[_bfRows.length - 1]._bal : 0;
-    }
-    const bfPkg = _fu.toDisplay(_bfQty);
-
-    // ── Filter display: In/Adj tagged to this round + Out for this round only ──
-    let display = txnWithBal.filter(t => {
-        if (t.type === 'Out') return String(t.manuringRoundId) === String(round.id);
-        return t.manuringRoundId && String(t.manuringRoundId) === String(round.id);
-    });
-    if (fromFilter) display = display.filter(t => (t.date||'') >= fromFilter);
-    if (toFilter)   display = display.filter(t => (t.date||'') <= toFilter);
-
-    const dateMap = {};
-    display.forEach(t => {
-        const dt = t.date || '';
-        if (!dateMap[dt]) {
-            dateMap[dt] = { dt, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
-            roundBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
-        }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyInKg += parseFloat(t.qty) || 0;
-        if (t.type === 'Out') {
-            const b = t.location || '';
-            if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b)) {
-                dateMap[dt].blockOuts[b] += parseFloat(t.qty) || 0;
-            }
-        }
-        dateMap[dt].lastBal = t._bal;
-    });
-    const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
-
-    return { round, kgPerUnit, pkgUnit: _fu.unit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg };
+    return { round, kgPerUnit, pkgUnit: _fu.unit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg, _lg };
 }
 
 function clearFertRecord() {
@@ -9527,7 +9489,7 @@ function exportFertRecord() {
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const data = _getFertRecordPivotData();
     if (!data) { alert('Please select a Manuring Round first.'); return; }
-    const { round, kgPerUnit, pkgUnit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg } = data;
+    const { round, kgPerUnit, pkgUnit, _fu, roundBlocks, blockSummary, totalApplied, totalBudget, totalPct, dateRows, bfPkg, _lg } = data;
 
     if (dateRows.length === 0) { alert('No data to export.'); return; }
 
@@ -9537,7 +9499,7 @@ function exportFertRecord() {
     wsRows.push([]);
     // Header info
     wsRows.push(['Manuring Round:', round.name, '', '', '', 'kg Per Palm:', round.kgPerPalm + ' Kg']);
-    wsRows.push(['Item:', round.fertilizerName || '']);
+    wsRows.push(['Item:', _lg.multi ? _lg.names : (round.fertilizerName || '')]);
     wsRows.push([]);
 
     // Summary headers
@@ -9548,28 +9510,29 @@ function exportFertRecord() {
     wsRows.push([]);
 
     // Bring Forward
-    wsRows.push(['', '', 'Bring Forward :', parseFloat((bfPkg || 0).toFixed(2))]);
+    if (_lg.multi) _lg.info.forEach(f => wsRows.push(['', '', 'Bring Forward (' + f.name + ') :', parseFloat(_lg.toDisp(f.bfKg, f.id).toFixed(2))]));
+    else wsRows.push(['', '', 'Bring Forward :', parseFloat((bfPkg || 0).toFixed(2))]);
     wsRows.push([]);
 
     // Detail headers
     const blockCols = roundBlocks.length;
-    wsRows.push(['Date', 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
+    wsRows.push(['Date', ...(_lg.multi ? ['Item'] : []), 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
         const palms = blockPalms(round, b); // from Estate Info
         return b + '\n(' + palms.toLocaleString() + ' palms)';
     }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + pkgUnit + ')']);
 
     // Detail rows
     dateRows.forEach(row => {
-        const qtyInPkg   = _fu.toDisplay(row.qtyInKg);
+        const qtyInPkg   = _lg.toDisp(row.qtyInKg, row.itemId);
         const blockVals  = roundBlocks.map(b => {
             const outKg  = row.blockOuts[b] || 0;
-            const outPkg = _fu.toDisplay(outKg);
+            const outPkg = _lg.toDisp(outKg, row.itemId);
             return outPkg > 0 ? parseFloat(outPkg.toFixed(2)) : '';
         });
         const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        const totalOutPkg = _fu.toDisplay(totalOutKg);
-        const balPkg      = _fu.toDisplay(row.lastBal);
-        wsRows.push([fmtDate(row.dt), qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
+        const totalOutPkg = _lg.toDisp(totalOutKg, row.itemId);
+        const balPkg      = _lg.toDisp(row.lastBal, row.itemId);
+        wsRows.push([fmtDate(row.dt), ...(_lg.multi ? [row.itemName] : []), qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
