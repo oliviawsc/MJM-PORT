@@ -6396,7 +6396,9 @@ function selectEditTxnType(type) {
 
 /* ── Photo source picker ───────────────────────────────────────── */
 var _photoMenuTarget = null;
+var _photoMenuPicking = false;
 function showPhotoSelectMenu(target) {
+    if (_photoMenuPicking) return; // the sheet's own press on the hidden photo input (it sits inside the photo box): don't reopen
     if (_photoPhotoSets[target] && _photoPhotoSets[target].length >= MAX_PHOTOS) { alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.')); return; }
     _photoMenuTarget = target;
     var menu = document.getElementById('photoSelectMenu');
@@ -6415,7 +6417,7 @@ function triggerPhotoOption(option) {
                                         (prefix + 'Picture');
     var inp = document.getElementById(inputId);
     _photoMenuTarget = null;
-    if (inp) inp.click();
+    if (inp) { _photoMenuPicking = true; try { inp.click(); } finally { _photoMenuPicking = false; } }
 }
 
 /* ── Item balance display ──────────────────────────────────────── */
