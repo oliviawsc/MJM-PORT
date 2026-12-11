@@ -9198,7 +9198,7 @@ function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
     const cutoff = fromFilter || first;
     const rows = [];
     info.forEach(f => {
-        let bal = 0; const byDate = {};
+        let bal = 0; const byDate = {}; f.tl = []; f.days = {};
         transactions.filter(t => String(t.itemId) === String(f.id)).slice()
             .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0))
             .forEach(t => {
@@ -9206,6 +9206,7 @@ function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
                 if (t.type === 'Out') bal -= q; else if (t.type === 'In' || t.type === 'Adj') bal += q;
                 bal = clean(bal);
                 const dt = t.date || '';
+                f.tl.push([dt, bal]);
                 if (cutoff && dt < cutoff) f.bfKg = bal;
                 if (!isRound(t)) return;
                 if (fromFilter && dt < fromFilter) return;
@@ -9214,7 +9215,7 @@ function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
                 if (!row) {
                     row = byDate[dt] = { dt, itemId: f.id, itemName: f.name, order: f.order, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
                     roundBlocks.forEach(b => { row.blockOuts[b] = 0; });
-                    rows.push(row);
+                    rows.push(row); f.days[dt] = 1;
                 }
                 if (t.type === 'In' || t.type === 'Adj') row.qtyInKg += q;
                 if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(row.blockOuts, t.location || '')) row.blockOuts[t.location] += q;
@@ -9223,7 +9224,19 @@ function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
     });
     rows.sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : a.order - b.order);
     const kpuOf = (id) => { const f = info.find(x => String(x.id) === String(id)); return f ? f.kpu : getKgPerUnit(round); };
+    // Combined balance: every fertilizer's balance added together at each row
+    const balEnd = (f, dt, strict) => { let b = 0; for (const [d, v] of f.tl) { if (strict ? d < dt : d <= dt) b = v; else break; } return b; };
+    rows.forEach(row => {
+        row.combBal = clean(info.reduce((sum, g) => sum + (String(g.id) === String(row.itemId) ? row.lastBal
+            : balEnd(g, row.dt, !!(g.days[row.dt] && g.order > row.order))), 0));
+    });
+    const sameKpu = info.every(f => f.kpu > 0 && Math.abs(f.kpu - info[0].kpu) < 1e-9);
+    const balInKg = info.length > 1 && !useBase && !sameKpu;
+    const firstIt = info.length ? items.find(i => String(i.id) === String(info[0].id)) : null;
     return {
+        balInKg, baseUnit: (firstIt && (firstIt.baseUnit || firstIt.unit)) || 'kg',
+        combBfKg: clean(info.reduce((sum, f) => sum + f.bfKg, 0)),
+        balDisp: (kg) => balInKg ? kg : ((useBase || !(info.length && info[0].kpu > 0)) ? kg : kg / info[0].kpu),
         multi: info.length > 1, info, rows,
         names: info.map(f => f.name).join(' + '),
         bfKg: info.length ? info[0].bfKg : 0,
@@ -9385,7 +9398,7 @@ function renderFertRecord() {
     // Status line with Bring Forward
     const statusHtml = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
         <p style="font-size:13px;font-weight:600;color:${totalPctClr};margin:0;">${totalPct >= 95 ? '&gt; 95% ' : totalPct.toFixed(1) + '% '}${d.fr_status_completed || 'Completed'}</p>
-        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_lg.multi ? _lg.info.map(f => f.name + ': ' + _frFmt(_lg.toDisp(f.bfKg, f.id)) + ' ' + displayUnit).join(' · ') : _frFmt(bfPkg) + ' ' + displayUnit}</strong></p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_lg.multi ? _frFmt(_lg.balDisp(_lg.combBfKg)) + ' ' + (_lg.balInKg ? _lg.baseUnit : displayUnit) : _frFmt(bfPkg) + ' ' + displayUnit}</strong></p>
     </div>`;
 
     // Detail pivot table
@@ -9409,7 +9422,7 @@ function renderFertRecord() {
             }).join('');
             const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
             const totalOutPkg = _lg.toDisp(totalOutKg, row.itemId);
-            const balPkg      = _lg.toDisp(row.lastBal, row.itemId);
+            const balPkg      = _lg.balDisp(row.combBal);
             const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
                 <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
@@ -9432,7 +9445,7 @@ function renderFertRecord() {
                         <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_qty_in || 'Quantity In'} (${displayUnit})</th>
                         <th colspan="${roundBlocks.length}" style="padding:6px 8px;text-align:center;background:#fef9c3;color:#92400e;border:1px solid #fde68a;">${d.fr_col_qty_out || 'Quantity Out'} (${displayUnit})</th>
                         <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.fr_col_total_out || 'Total Quantity Out'} (${displayUnit})</th>
-                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'} (${displayUnit})</th>
+                        <th rowspan="2" style="padding:6px 8px;text-align:right;border:1px solid #bbf7d0;background:#dcfce7;">${d.col_balance || 'Balance'} (${_lg.balInKg ? _lg.baseUnit : displayUnit})</th>
                     </tr>
                     <tr>
                         ${blockHdrs}
@@ -9510,7 +9523,7 @@ function exportFertRecord() {
     wsRows.push([]);
 
     // Bring Forward
-    if (_lg.multi) _lg.info.forEach(f => wsRows.push(['', '', 'Bring Forward (' + f.name + ') :', parseFloat(_lg.toDisp(f.bfKg, f.id).toFixed(2))]));
+    if (_lg.multi) wsRows.push(['', '', 'Bring Forward :', parseFloat(_lg.balDisp(_lg.combBfKg).toFixed(2))]);
     else wsRows.push(['', '', 'Bring Forward :', parseFloat((bfPkg || 0).toFixed(2))]);
     wsRows.push([]);
 
@@ -9519,7 +9532,7 @@ function exportFertRecord() {
     wsRows.push(['Date', ...(_lg.multi ? ['Item'] : []), 'Quantity In (' + pkgUnit + ')', ...roundBlocks.map(b => {
         const palms = blockPalms(round, b); // from Estate Info
         return b + '\n(' + palms.toLocaleString() + ' palms)';
-    }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + pkgUnit + ')']);
+    }), 'Total Quantity Out (' + pkgUnit + ')', 'Balance (' + (_lg.balInKg ? _lg.baseUnit : pkgUnit) + ')']);
 
     // Detail rows
     dateRows.forEach(row => {
@@ -9531,7 +9544,7 @@ function exportFertRecord() {
         });
         const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
         const totalOutPkg = _lg.toDisp(totalOutKg, row.itemId);
-        const balPkg      = _lg.toDisp(row.lastBal, row.itemId);
+        const balPkg      = _lg.balDisp(row.combBal);
         wsRows.push([fmtDate(row.dt), ...(_lg.multi ? [row.itemName] : []), qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
     });
 
