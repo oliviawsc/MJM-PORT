@@ -114,11 +114,12 @@
                                 <th class="px-3 py-2 text-center border border-blue-900" style="white-space:nowrap;">Date</th>
                                 <th class="px-3 py-2 text-center border border-blue-900">Rainfall (mm)</th>
                                 <th class="px-3 py-2 text-center border border-blue-900">Photo</th>
+                                <th class="px-3 py-2 text-center border border-blue-900">User</th>
                                 <th class="px-3 py-2 text-center border border-blue-900">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="rfTableBody">
-                            <tr><td colspan="4" class="text-center text-gray-400 py-8">Select an estate to load data.</td></tr>
+                            <tr><td colspan="5" class="text-center text-gray-400 py-8">Select an estate to load data.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -404,10 +405,10 @@ function renderRfTxnsTab() {
     var estate = activeEstate;
     var tbody = document.getElementById('rfTableBody');
     if (!estate) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="text-center text-gray-400 py-8">Please select an estate.</td></tr>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center text-gray-400 py-8">Please select an estate.</td></tr>';
         return;
     }
-    if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="text-center text-gray-400 py-6">Loading…</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center text-gray-400 py-6">Loading…</td></tr>';
     loadRfTxns(estate).then(function(rows) {
         renderRfTxns();
     });
@@ -424,7 +425,7 @@ function renderRfTxns() {
         return true;
     });
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-gray-400 py-8">No rainfall records yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-gray-400 py-8">No rainfall records yet.</td></tr>';
         return;
     }
     var cellCls = 'px-3 py-2 text-center border border-blue-100';
@@ -437,6 +438,7 @@ function renderRfTxns() {
             '<td class="' + cellCls + '">' + dispDate + '</td>' +
             '<td class="' + cellCls + ' font-semibold">' + parseFloat(r.mm).toFixed(1) + '</td>' +
             '<td class="' + cellCls + '">' + photoCell + '</td>' +
+            '<td class="' + cellCls + ' text-xs text-gray-600">' + (r.user || '<span class="text-gray-300">—</span>') + '</td>' +
             '<td class="' + cellCls + '" style="white-space:nowrap;">' +
                 '<div class="flex gap-2 flex-wrap justify-center">' +
                 '<button onclick="editRfTxn(' + r.id + ')" class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded">✎ Edit</button>' +
