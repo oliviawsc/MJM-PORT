@@ -582,7 +582,8 @@ function saveRfTxn() {
         var _coId = company ? company.id : null;
         var btn = document.getElementById('rfSaveBtn');
         if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-        var record = { id: id, estate: activeEstate, company_id: _coId, date: date, mm: mm, picture: pic !== undefined ? pic : null };
+        var _user = session ? (session.name || session.email || '') : '';
+        var record = { id: id, estate: activeEstate, company_id: _coId, date: date, mm: mm, picture: pic !== undefined ? pic : null, user: _user || null };
         api('port_rainfall_txns?on_conflict=id', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }), body: JSON.stringify([record]) })
             .then(function() {
                 _rfTxns = { estate: '', rows: [], loaded: false };
