@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="workers.css?v=20261126-8">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 </head>
 <body>
     <div class="bg"></div>
@@ -59,6 +59,7 @@
     const ERR = {
         err_forbidden: 'You do not have access to the Worker List in this company. Ask your Admin to set it in User Access.',
         err_invalid: 'Something in the form is not valid.',
+        err_pick_location: 'Choose at least one location.',
         err_network: 'Could not connect. Please try again.',
     };
     const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, KEY) : null;

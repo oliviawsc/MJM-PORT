@@ -8,24 +8,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script>
-    tailwind.config = {
-        theme: { extend: {
-            fontFamily: { sans: ['Inter','ui-sans-serif','system-ui'] },
-            colors: {
-                primary:{ DEFAULT:'#2E7D32', light:'#E8F5E9', dark:'#1B5E20' },
-                canvas: { DEFAULT:'#F8FAFC', dark:'#0D0D14' },
-                surface:{ DEFAULT:'#FFFFFF', dark:'#16162A' },
-            }
-        }}
-    };
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <style>
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html{scroll-behavior:smooth}
@@ -530,6 +516,7 @@
     .top-co-menu button.on::before { content: '\2713\00a0'; color: #16A34A; }
     .top-co-menu button:not(.on)::before { content: ''; display: inline-block; width: 16px; }
     </style>
+    <link rel="stylesheet" href="tw.css?v=20261210">
 </head>
 <body>
 <div id="appBg"></div>
@@ -540,7 +527,7 @@
 <script>
 // APP_BUILD is checked by the auto-refresh guard below.
 // Bump this string whenever code is deployed to force stale cached pages to reload.
-var APP_BUILD = '20261208-126';
+var APP_BUILD = '20261211-132';
 (function () {
     var _vr = window.location.search.indexOf('_vr') !== -1;
     // Legacy guard: very old cached pages have no APP_BUILD at all.
@@ -1109,26 +1096,26 @@ var APP_BUILD = '20261208-126';
     style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:700;align-items:flex-end;justify-content:center;">
     <div onclick="event.stopPropagation()"
         style="background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;box-sizing:border-box;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));overflow:hidden;">
-        <div style="text-align:center;color:#94A3B8;font-size:12px;font-family:Inter,sans-serif;padding:14px 16px 12px;border-bottom:1px solid #F1F5F9;">Pilih Sumber Gambar</div>
+        <div style="text-align:center;color:#94A3B8;font-size:12px;font-family:Inter,sans-serif;padding:14px 16px 12px;border-bottom:1px solid #F1F5F9;" data-i18n="photo_src_title">Pilih Sumber Gambar</div>
         <button onclick="triggerPhotoOption('library')"
             style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F8FAFC;-webkit-tap-highlight-color:transparent;">
-            <span style="font-size:22px;">🖼️</span> Photo Library
+            <span style="font-size:22px;">🖼️</span> <span data-i18n="photo_src_library">Photo Library</span>
         </button>
         <button onclick="triggerPhotoOption('camera')"
             style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F8FAFC;-webkit-tap-highlight-color:transparent;">
-            <span style="font-size:22px;">📷</span> Take Photo
+            <span style="font-size:22px;">📷</span> <span data-i18n="photo_src_camera">Take Photo</span>
         </button>
         <button onclick="triggerPhotoOption('file')"
             style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:600;color:#0F172A;cursor:pointer;font-family:Inter,sans-serif;display:flex;align-items:center;gap:14px;border-bottom:1px solid #F1F5F9;-webkit-tap-highlight-color:transparent;">
-            <span style="font-size:22px;">📁</span> Choose File
+            <span style="font-size:22px;">📁</span> <span data-i18n="photo_src_file">Choose File</span>
         </button>
         <button onclick="document.getElementById('photoSelectMenu').style.display='none'"
             style="width:100%;padding:15px 20px;border:none;background:none;font-size:15px;font-weight:700;color:#DC2626;cursor:pointer;font-family:Inter,sans-serif;-webkit-tap-highlight-color:transparent;">
-            Batal
+            <span data-i18n="btn_cancel">Batal</span>
         </button>
     </div>
 </div>
 
-<script src="./lib.js?v=20261209a"></script>
+<script src="./lib.js?v=20261210a"></script>
 </body>
 </html>

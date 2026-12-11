@@ -1,3 +1,18 @@
+// SheetJS (Excel import / export) is ~900 KB: loaded only when an export or import is used.
+var XLSX_SRC = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+var _xlsxLoading = null;
+function needXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    if (!_xlsxLoading) _xlsxLoading = new Promise(function (ok, fail) {
+        var sc = document.createElement('script');
+        sc.src = XLSX_SRC; sc.async = true;
+        sc.onload = function () { ok(); };
+        sc.onerror = function () { _xlsxLoading = null; alert('Could not load the Excel tools. Check the internet connection and try again.'); fail(new Error('xlsx')); };
+        document.head.appendChild(sc);
+    });
+    return _xlsxLoading;
+}
+
 /* -----------------------------------------------------------------
    SUPABASE CLIENT - connection to the cloud database
    ----------------------------------------------------------------- */
@@ -613,13 +628,21 @@ async function loadCurrentEstateBlocks(client, estate, columns) {
 
 // Supabase returns at most 1,000 rows per request. Read every page, so an estate
 // with more than 1,000 records (e.g. a year of stock transactions) loads in full.
-async function _selectAll(makeQuery, pageSize = 1000) {
-    const all = [];
-    for (let from = 0; ; from += pageSize) {
-        const { data, error } = await makeQuery().order('id').range(from, from + pageSize - 1);
-        if (error) return { data: null, error };
-        if (data) all.push(...data);
-        if (!data || data.length < pageSize) return { data: all, error: null };
+// The first page alone; when it is full, the next pages are read 4 at a time
+// (at the same time) instead of one after another.
+async function _selectAll(makeQuery, pageSize = 1000, batch = 4) {
+    const page = (from) => makeQuery().order('id').range(from, from + pageSize - 1);
+    const first = await page(0);
+    if (first.error) return { data: null, error: first.error };
+    const all = first.data ? first.data.slice() : [];
+    if (!first.data || first.data.length < pageSize) return { data: all, error: null };
+    for (let from = pageSize; ; from += pageSize * batch) {
+        const res = await Promise.all(Array.from({ length: batch }, (_, i) => page(from + i * pageSize)));
+        for (const r of res) {
+            if (r.error) return { data: null, error: r.error };
+            if (r.data) all.push(...r.data);
+            if (!r.data || r.data.length < pageSize) return { data: all, error: null };
+        }
     }
 }
 
@@ -2499,6 +2522,7 @@ function filterSummaryItemsByCategory() {
 
 // Export currently filtered rows to Excel via SheetJS
 document.getElementById('exportExcelBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('exportExcelBtn').click()).catch(() => {}); return; }
     if (currentFilteredTxns.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
         return;
@@ -2797,6 +2821,7 @@ function renderLedger() {
 // Export the currently filtered ledger pivot to Excel via SheetJS, mirroring
 // the on-screen Item / Detail / Month layout.
 document.getElementById('exportLedgerBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('exportLedgerBtn').click()).catch(() => {}); return; }
     const { itemList, months } = currentFilteredLedgerPivot;
     if (itemList.length === 0 || months.length === 0) {
         alert((I18N[currentLang] || I18N['en']).alert_no_data_export || 'No data to export.');
@@ -4936,6 +4961,7 @@ document.getElementById('locImportInput')?.addEventListener('change', e => {
     const reader = new FileReader();
 
     reader.onload = ev => {
+        if (!window.XLSX) { needXLSX().then(() => reader.onload(ev)).catch(() => {}); return; }
         let rows = [];
         try {
             const data = ext === 'csv' ? ev.target.result : new Uint8Array(ev.target.result);
@@ -4986,6 +5012,7 @@ document.getElementById('locImportInput')?.addEventListener('change', e => {
 
 // Download a blank CSV template for location import
 document.getElementById('locDownloadTemplateBtn')?.addEventListener('click', () => {
+    if (!window.XLSX) { needXLSX().then(() => document.getElementById('locDownloadTemplateBtn').click()).catch(() => {}); return; }
     const ws = XLSX.utils.aoa_to_sheet([
         ['Block Name', 'Area (Ha)', 'No. of Palm'],
         ['Block A1', 25.5, 3500],
@@ -5144,6 +5171,10 @@ const I18N = {
         txn_lbl_picture:     'Supporting Picture',
         txn_picture_hint:    '(Optional — photo of delivery note, DO, or site)',
         photo_tap_hint:      'Tap to select a photo',
+        photo_src_title:     'Choose Photo Source',
+        photo_src_library:   'Photo Library',
+        photo_src_camera:    'Take Photo',
+        photo_src_file:      'Choose File',
         photo_tap_hint_multi:'Tap to add photos (up to 5)',
         photo_max:           'You can attach up to 5 photos.',
         photo_count:         'photos',
@@ -5677,6 +5708,10 @@ const I18N = {
         txn_lbl_picture:     'Gambar Sokongan',
         txn_picture_hint:    '(Pilihan — gambar nota penghantaran, DO, atau tapak)',
         photo_tap_hint:      'Ketik untuk pilih gambar',
+        photo_src_title:     'Pilih Sumber Gambar',
+        photo_src_library:   'Galeri Foto',
+        photo_src_camera:    'Ambil Gambar',
+        photo_src_file:      'Pilih Fail',
         photo_tap_hint_multi:'Ketik untuk tambah gambar (maksimum 5)',
         photo_max:           'Maksimum 5 gambar sahaja.',
         photo_count:         'gambar',
@@ -6361,7 +6396,9 @@ function selectEditTxnType(type) {
 
 /* ── Photo source picker ───────────────────────────────────────── */
 var _photoMenuTarget = null;
+var _photoMenuPicking = false;
 function showPhotoSelectMenu(target) {
+    if (_photoMenuPicking) return; // the sheet's own press on the hidden photo input (it sits inside the photo box): don't reopen
     if (_photoPhotoSets[target] && _photoPhotoSets[target].length >= MAX_PHOTOS) { alert(_photoPhotoText('photo_max', 'You can attach up to 5 photos.')); return; }
     _photoMenuTarget = target;
     var menu = document.getElementById('photoSelectMenu');
@@ -6380,7 +6417,7 @@ function triggerPhotoOption(option) {
                                         (prefix + 'Picture');
     var inp = document.getElementById(inputId);
     _photoMenuTarget = null;
-    if (inp) inp.click();
+    if (inp) { _photoMenuPicking = true; try { inp.click(); } finally { _photoMenuPicking = false; } }
 }
 
 /* ── Item balance display ──────────────────────────────────────── */
@@ -9368,7 +9405,7 @@ function renderFertRecord() {
             const balPkg      = toDisplay(row.lastBal);
             const balStyle    = balPkg < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #f0fdf4;" onmouseover="this.style.background='#f0fdf4';this.cells[0].style.background='#f0fdf4'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#15803d;">${qtyInPkg > 0 ? _frFmt(qtyInPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOutPkg > 0 ? _frFmt(totalOutPkg) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -9486,6 +9523,7 @@ function clearFertRecord() {
 }
 
 function exportFertRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportFertRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const data = _getFertRecordPivotData();
     if (!data) { alert('Please select a Manuring Round first.'); return; }
@@ -9531,7 +9569,7 @@ function exportFertRecord() {
         const totalOutKg  = roundBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
         const totalOutPkg = _fu.toDisplay(totalOutKg);
         const balPkg      = _fu.toDisplay(row.lastBal);
-        wsRows.push([row.dt, qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
+        wsRows.push([fmtDate(row.dt), qtyInPkg > 0 ? parseFloat(qtyInPkg.toFixed(2)) : '', ...blockVals, parseFloat(totalOutPkg.toFixed(2)), parseFloat(balPkg.toFixed(2))]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -9554,7 +9592,7 @@ function printFertRecord() {
     const toVal      = (document.getElementById('fertRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');
@@ -9629,6 +9667,27 @@ function blockArea(name) {
     return l ? (parseFloat(l.area) || 0) : null;
 }
 
+// The unit the Chemical Issuance Record shows (screen, print, Excel). An item whose Default
+// Input Unit is Package shows everything in its package unit (jar, ...); else its base unit (litre).
+function _chemRecordUnit(item) {
+    const pkg    = item && item.packageUnit;
+    const factor = item ? parseFloat(item.qtyPerUnit) : 0;
+    const usePkg = !!(pkg && factor > 0 && item.defaultQtyUnit === 'package');
+    const conv   = (x) => usePkg ? (Number(x) || 0) / factor : x;
+    return {
+        usePkg,
+        unit: usePkg ? pkg : ((item && (item.unit || item.baseUnit)) || ''),
+        conv,
+        convertRows: (rows) => rows.forEach(r => {
+            r.qtyIn = conv(r.qtyIn); r.lastBal = conv(r.lastBal);
+            Object.keys(r.blockOuts).forEach(b => { r.blockOuts[b] = conv(r.blockOuts[b]); });
+        }),
+        fmt: (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        // 2 decimals, rounding the decimal value (11.975 -> 11.98, like the screen)
+        r2: (v) => { const n = Number(v) || 0; const a = Number(Math.round(Number(Math.abs(n) + 'e2')) + 'e-2'); return isFinite(a) ? (n < 0 ? -a : a) : n; },
+    };
+}
+
 function renderChemRecord() {
     const d = I18N[currentLang] || I18N['en'];
 
@@ -9662,7 +9721,8 @@ function renderChemRecord() {
     const item = items.find(i => String(i.id) === String(itemId));
     if (!item) { container.innerHTML = ''; return; }
 
-    const unit = item.unit || '';
+    const _cu  = _chemRecordUnit(item); // base unit (litre) or package unit (jar), by the item's Default Input Unit
+    const unit = _cu.unit;
 
     // All txns for this item with running balance
     const allItemTxns = transactions
@@ -9711,6 +9771,7 @@ function renderChemRecord() {
         dateMap[dt].lastBal = t._bal;
     });
     const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0);
+    _cu.convertRows(dateRows); bfQty = _cu.conv(bfQty);
 
     // Header
     const headerHtml = `
@@ -9721,7 +9782,7 @@ function renderChemRecord() {
 
     // Status / BF line
     const statusHtml = `<div style="display:flex;justify-content:flex-end;margin-bottom:14px;padding:6px 2px;border-bottom:1px solid #f0f0f0;">
-        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${bfQty.toFixed(2)}</strong></p>
+        <p style="font-size:13px;color:#555;margin:0;">${d.fr_bring_forward || 'Bring Forward'} : <strong>${_cu.fmt(bfQty)} ${unit}</strong></p>
     </div>`;
 
     // Detail pivot table
@@ -9740,17 +9801,17 @@ function renderChemRecord() {
         detailRows = dateRows.map(row => {
             const blockCells = dynamicBlocks.map(b => {
                 const outQty = row.blockOuts[b] || 0;
-                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #eff6ff;font-size:13px;">${outQty > 0 ? outQty.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>`;
+                return `<td style="padding:5px 8px;text-align:right;border-bottom:1px solid #eff6ff;font-size:13px;">${outQty > 0 ? _cu.fmt(outQty) : '<span style="color:#d1d5db;">-</span>'}</td>`;
             }).join('');
             const totalOut = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
             const bal = row.lastBal;
             const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #eff6ff;" onmouseover="this.style.background='#eff6ff';this.cells[0].style.background='#eff6ff'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;color:#1d4ed8;">${row.qtyIn > 0 ? _cu.fmt(row.qtyIn) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
-                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
-                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${bal.toFixed(2)}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? _cu.fmt(totalOut) : '<span style="color:#d1d5db;">-</span>'}</td>
+                <td style="padding:5px 8px;text-align:right;font-size:13px;${balStyle}">${_cu.fmt(bal)}</td>
             </tr>`;
         }).join('');
     }
@@ -9786,6 +9847,7 @@ function clearChemRecord() {
 }
 
 function exportChemRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportChemRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const itemSel = document.getElementById('chemRecordItem');
     const itemId  = itemSel ? itemSel.value : '';
@@ -9794,7 +9856,8 @@ function exportChemRecord() {
     const item       = items.find(i => String(i.id) === String(itemId));
     const fromFilter = (document.getElementById('chemRecordFrom') || {}).value || '';
     const toFilter   = (document.getElementById('chemRecordTo')   || {}).value || '';
-    const unit       = item ? item.unit || '' : '';
+    const _cu        = _chemRecordUnit(item); // base unit (litre) or package unit (jar), by the item's Default Input Unit
+    const unit       = _cu.unit;
 
     const allItemTxns = transactions
         .filter(t => String(t.itemId) === String(itemId))
@@ -9832,6 +9895,7 @@ function exportChemRecord() {
         dateMap[dt].lastBal = t._bal;
     });
     const dateRows = Object.values(dateMap).sort((a, b) => a.dt < b.dt ? -1 : 1);
+    _cu.convertRows(dateRows); bfQty = _cu.conv(bfQty);
 
     if (dateRows.length === 0) { alert('No data to export.'); return; }
 
@@ -9840,7 +9904,7 @@ function exportChemRecord() {
     wsRows.push([]);
     wsRows.push(['Item:', item ? item.name : '']);
     wsRows.push([]);
-    wsRows.push(['', '', 'Bring Forward :', parseFloat(bfQty.toFixed(2))]);
+    wsRows.push(['', '', 'Bring Forward :', _cu.r2(bfQty)]);
     wsRows.push([]);
 
     const blockAreaLabels = dynamicBlocks.map(b => {
@@ -9851,9 +9915,9 @@ function exportChemRecord() {
     wsRows.push([`Date`, `Quantity In (${unit})`, ...blockAreaLabels, `Total Quantity Out (${unit})`, `Balance (${unit})`]);
 
     dateRows.forEach(row => {
-        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
+        const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? _cu.r2(row.blockOuts[b]) : '');
         const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+        wsRows.push([fmtDate(row.dt), row.qtyIn > 0 ? _cu.r2(row.qtyIn) : '', ...blockVals, _cu.r2(totalOut), _cu.r2(row.lastBal)]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -9872,7 +9936,7 @@ function printChemRecord() {
     const toVal      = (document.getElementById('chemRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');
@@ -10032,7 +10096,7 @@ function renderPlantRecord() {
             const bal = row.lastBal;
             const balStyle = bal < 0 ? 'color:#dc2626;font-weight:700;' : 'font-weight:600;';
             return `<tr style="border-bottom:1px solid #fef9c3;" onmouseover="this.style.background='#fefce8';this.cells[0].style.background='#fefce8'" onmouseout="this.style.background='';this.cells[0].style.background='#fff'">
-                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${row.dt}</td>
+                <td style="padding:5px 8px;font-size:13px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#fff;">${fmtDate(row.dt)}</td>
                 <td style="padding:5px 8px;text-align:right;font-size:13px;color:#b45309;">${row.qtyIn > 0 ? row.qtyIn.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
                 ${blockCells}
                 <td style="padding:5px 8px;text-align:right;font-size:13px;font-weight:600;">${totalOut > 0 ? totalOut.toFixed(2) : '<span style="color:#d1d5db;">-</span>'}</td>
@@ -10072,6 +10136,7 @@ function clearPlantRecord() {
 }
 
 function exportPlantRecord() {
+    if (!window.XLSX) { needXLSX().then(() => exportPlantRecord()).catch(() => {}); return; }
     if (typeof XLSX === 'undefined') { alert('Excel library not loaded.'); return; }
     const itemSel = document.getElementById('plantRecordItem');
     const itemId  = itemSel ? itemSel.value : '';
@@ -10133,7 +10198,7 @@ function exportPlantRecord() {
     dateRows.forEach(row => {
         const blockVals = dynamicBlocks.map(b => row.blockOuts[b] > 0 ? parseFloat(row.blockOuts[b].toFixed(2)) : '');
         const totalOut  = dynamicBlocks.reduce((s, b) => s + (row.blockOuts[b] || 0), 0);
-        wsRows.push([row.dt, row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
+        wsRows.push([fmtDate(row.dt), row.qtyIn > 0 ? parseFloat(row.qtyIn.toFixed(2)) : '', ...blockVals, parseFloat(totalOut.toFixed(2)), parseFloat(row.lastBal.toFixed(2))]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(wsRows);
@@ -10152,7 +10217,7 @@ function printPlantRecord() {
     const toVal      = (document.getElementById('plantRecordTo')   || {}).value || '';
     const estateEl   = document.querySelector('.estate-name-display, #estateNameDisplay, [data-estate-name]');
     const estateName = estateEl ? (estateEl.textContent || estateEl.getAttribute('data-estate-name') || '').trim() : '';
-    const dateRange  = (fromVal || toVal) ? `${fromVal || '—'} to ${toVal || '—'}` : 'All dates';
+    const dateRange  = (fromVal || toVal) ? `${(fromVal && fmtDate(fromVal)) || '—'} to ${(toVal && fmtDate(toVal)) || '—'}` : 'All dates';
     const printDate  = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
     const win = window.open('', '_blank');

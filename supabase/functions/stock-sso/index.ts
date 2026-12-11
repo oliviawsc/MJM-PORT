@@ -200,6 +200,13 @@ Deno.serve(handler(async (_req, body) => {
   // The Intranet Super Admin is Super Admin in PORT: marked on the row so User
   // Access knows it too (and unmarked when the Intranet takes it away)
   const intranetSuper = check.user.is_super_admin === true;
+  // User Access: Web unticked, Mobile ticked → only the MANTAP mobile view, no web pages
+  // (the Intranet Super Admin is never shut out)
+  if (!intranetSuper) {
+    const { data: mp } = await serviceClient().from('mantap_portal_users').select('web_access, mobile_access').eq('email', email).maybeSingle();
+    const m = mp as { web_access?: boolean; mobile_access?: boolean } | null;
+    if (m && m.web_access === false && m.mobile_access === true) throw new ApiError('err_mobile_only', 403);
+  }
   const p0 = row.permissions && typeof row.permissions === 'object' && !Array.isArray(row.permissions) ? row.permissions as Record<string, unknown> : {};
   if (intranetSuper && (p0.__role !== 'superadmin' || !p0.__intranet_super)) {
     fix.permissions = { ...p0, __role: 'superadmin', __intranet_super: true, __role_before: p0.__role_before ?? p0.__role ?? 'hq_user' };

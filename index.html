@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <style>
         /* Plantation Operation portal: the front door of this system. Each tile
            is one module; Stock is the classic app in stock/index.html. */
@@ -114,6 +114,7 @@
         err_no_company:     'MJM Intranet has not given you any company for this module. Ask HR / your admin to give you access in the Intranet',
         err_intranet_unavailable: 'MJM Intranet could not be reached to check your company access. Please try again',
         err_network:        'network error',
+        err_mobile_only:    'your access is Mobile only. Open MANTAP on your phone (mjmelon.github.io/Mantap) to use it',
     };
 
     // The modules of this system. `module` is the deep link the classic app
@@ -135,15 +136,13 @@
         // The MANTAP phone app (repo MJMElon/Mantap), opened as this person: no second login
         { module: 'mantap',    title: 'MANTAP', sub: 'Mobile View', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/m',
           icon: svg('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>') },
-        // MANTAP User Setting: who may use the app, worker User IDs, passwords and module access (same people as Mobile View)
-        { module: 'mantapusers', title: 'MANTAP', sub: 'User Setting', bg: '#0F766E', href: 'https://mjmelon.github.io/Mantap/#/portal/users',
-          icon: svg('<rect x="3" y="2" width="11" height="20" rx="2.5"/><path d="M8 18h1"/><circle cx="18" cy="11" r="2.5"/><path d="M14.5 20a3.5 3.5 0 0 1 7 0"/>') },
         { module: 'carlos',    title: 'Carlos',            bg: '#4338CA', href: 'carlos/index.html',
           icon: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/>') },
         { module: 'weighbridge', title: 'Weighbridge',      bg: '#6B21A8', href: 'weighbridge/index.html',
           icon: svg('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>') },
         { module: 'budget',    title: 'Budgeted Program',  bg: '#065F46', href: 'budget/index.html',
           icon: svg('<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/>') },
+        // User Access: OPIS PRO users (Plantation Operation pages + MANTAP web / mobile) and OPP workers (MANTAP mobile modules)
         { module: 'access',    title: 'User Access',       bg: '#7C2D12', href: 'access/index.html', admin: true,
           icon: svg('<circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.65-8.65"/><path d="m18 5 3 3"/><path d="m15 8 3 3"/>') },
     ];
@@ -266,8 +265,7 @@
     }
     function appLinkFresh(module) {
         const link = appLink(module);
-        if (!link.includes('stock/index.html')) return link;
-        try { const u = new URL(link, location.href); u.searchParams.set('_t', Date.now()); return u.pathname + u.search; } catch (e) { return link; }
+        return link; // the Stock service worker always revalidates its pages: no time stamp needed
     }
     function cleanUrl() {
         try {
@@ -526,22 +524,10 @@
             var href = tile.getAttribute('href') || '';
             if (href.indexOf('stock/index.html') === -1) return;
             e.preventDefault();
-            var clearP = Promise.resolve();
-            if (typeof caches !== 'undefined') {
-                clearP = caches.keys().then(function (names) {
-                    return Promise.all(names.map(function (n) {
-                        return caches.open(n).then(function (c) {
-                            return c.keys().then(function (ks) {
-                                return Promise.all(ks.filter(function (k) {
-                                    try { return new URL(k.url).pathname.endsWith('/stock/index.html'); } catch (_e) { return false; }
-                                }).map(function (k) { return c.delete(k); }));
-                            });
-                        });
-                    }));
-                }).catch(function () {});
-            }
+            // The Stock pages always get their latest HTML (their service worker
+            // revalidates every page with the server), so no cache clearing or
+            // time-stamped address is needed here.
             var u = new URL(href, location.href);
-            u.searchParams.set('_t', Date.now());
             var dest = u.pathname + u.search;
             // Seed sessionStorage AND localStorage so the stock app restores to the right section.
             // localStorage survives the APP_BUILD cache-bust redirect that can clear sessionStorage.
@@ -551,7 +537,7 @@
                 try { sessionStorage.setItem('opp_active_section', _ps); } catch(_e) {}
                 try { localStorage.setItem('opp_pending_nav', JSON.stringify({section: _ps, ts: Date.now()})); } catch(_e) {}
             }
-            clearP.then(function () { window.location.href = dest; }).catch(function () { window.location.href = dest; });
+            window.location.href = dest;
         }, true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
         document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) document.getElementById('coMenu').classList.remove('open'); });

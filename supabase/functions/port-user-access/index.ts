@@ -183,6 +183,9 @@ Deno.serve(handler(async (req, body) => {
         permissions: sup ? {} : sectionValues(a.permissions),
         status: a.status,
         can_edit: mayEdit(actor, r, a.role),
+        // Why it cannot be changed here (the window says so): a Super Admin (every page,
+        // set in MJM Intranet), yourself, or an Admin (only the Super Admin changes Admins)
+        locked: sup ? 'super' : actor.super ? null : em === actor.email ? 'self' : a.role === 'admin' ? 'admin' : null,
       };
     });
     return {
