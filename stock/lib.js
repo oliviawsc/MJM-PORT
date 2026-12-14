@@ -8894,11 +8894,8 @@ function renderMpByRound() {
 
     rows.forEach(g => {
         const round       = fieldMaintRounds.find(r => String(r.id) === String(g.roundId));
-        const roundBlocks = round && round.blocks && round.blocks.length > 0 ? round.blocks : locations.map(l => l.name);
-        const totalArea   = roundBlocks.reduce((s, b) => {
-            const loc = locations.find(l => l.name === b);
-            return s + (loc ? parseFloat(loc.area) || 0 : 0);
-        }, 0);
+        const roundBlocks = roundBlockNames(round);
+        const totalArea   = roundBlocks.reduce((s, b) => s + (blockAreaForRound(round, b) || 0), 0);
         const pct    = totalArea > 0 ? (g.totalClaimed / totalArea) * 100 : 0;
         const colour = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
         const barCol = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
