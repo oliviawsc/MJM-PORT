@@ -6950,7 +6950,7 @@ function toggleLoginPw() {
 // Estate workers (estate_user) now use the standalone Worker Portal
 // (MJMElon/Mantap). When one signs in here they are sent there instead.
 // Set to '' to fall back to the old built-in mobile view.
-const WORKER_PORTAL_URL = 'https://mjmelon.github.io/Mantap/#/m';
+const WORKER_PORTAL_URL = 'https://mjmelon.github.io/Mantap/index.html#/m';
 
 // ── Boot the app after successful login ────────────────────────────
 function bootApp(session, _bootHints) {
