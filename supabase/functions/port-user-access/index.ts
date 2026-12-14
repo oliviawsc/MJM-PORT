@@ -16,7 +16,7 @@
 // Users themselves are never created, deleted or given passwords here: the
 // Intranet does that. A person appears after their first Intranet sign-in.
 import { ApiError, callerEmail, handler, roleOf, serviceClient, SUPER_ADMIN_EMAIL, USERS_TABLE, type UserRow } from '../_shared/common.ts';
-import { companiesForUser, intranetEstatesOf, intranetLocationGroups, intranetLocationIds, intranetLocationShortNames, intranetMasterData, saveCompanies, saveUserCompanies } from '../_shared/masterSync.ts';
+import { companiesForUser, intranetEstatesOf, intranetLocationGroups, intranetLocationIds, intranetLocationShortNames, intranetMasterData, saveCompanies } from '../_shared/masterSync.ts';
 import { companyAccessRows, newUserPermissions, resolveAccess, shownRole, SITE_ROLE } from '../_shared/companyAccess.ts';
 
 // Pages of PORT (ids = the classic app's section ids, plus estateinfo).
@@ -116,6 +116,45 @@ function mayEdit(actor: Actor, target: UserRow, targetRole: string): boolean {
   return targetRole !== 'admin';                         // an Admin manages HQ / Estate Users only
 }
 
+let lastIntranetSync = 0;
+const SYNC_EVERY_MS = 60 * 1000;
+
+/** Everyone the Intranet lets into Plantation Operation gets a PORT row and their companies. */
+async function syncFromIntranet(): Promise<void> {
+  const db = serviceClient();
+  const md = await intranetMasterData('stock');
+  await saveCompanies(md);
+  const { data: have, error } = await db.from(USERS_TABLE).select('email');
+  if (error) throw error;
+  const known = new Set(((have ?? []) as { email: string }[]).map((r) => (r.email || '').toLowerCase()));
+  const people = [...new Map((md.module_users ?? [])
+    .map((u) => [(u.email || '').toLowerCase(), u] as const).filter(([e]) => !!e)).values()];
+  let n = 0;
+  const fresh = await Promise.all(people.filter((u) => !known.has(u.email.toLowerCase())).map(async (u) => {
+    const email = u.email.toLowerCase();
+    return {
+      id: Date.now() + n++, name: (u.full_name ?? '').trim() || email.split('@')[0], email, password_hash: '', estates: [],
+      permissions: await newUserPermissions(email, { __role: 'hq_user' }), status: 'active',
+    };
+  }));
+  for (const row of fresh) { // one by one: a clash on one row must not stop the others
+    const { error: e1 } = await db.from(USERS_TABLE).insert(row);
+    if (e1) console.warn('[port-user-access] add from Intranet skipped:', row.email, e1.message);
+  }
+  // Their companies in this module: one delete + one insert for everyone
+  const emails = people.map((u) => u.email.toLowerCase());
+  if (!emails.length) return;
+  const now = new Date().toISOString();
+  const rows = people.flatMap((u) => companiesForUser(u.email.toLowerCase(), md)
+    .map((c) => ({ email: u.email.toLowerCase(), module: 'stock', company_id: c.id, synced_at: now })));
+  const { error: e2 } = await db.from('port_user_companies').delete().eq('module', 'stock').in('email', emails);
+  if (e2) throw e2;
+  if (rows.length) {
+    const { error: e3 } = await db.from('port_user_companies').insert(rows);
+    if (e3) throw e3;
+  }
+}
+
 Deno.serve(handler(async (req, body) => {
   const actor = await actorOf(req);
   const db = serviceClient();
@@ -139,27 +178,15 @@ Deno.serve(handler(async (req, body) => {
     const company = await companyOf(actor, body.company_id);
     // Everyone the Intranet lets into Plantation Operation is listed, signed in
     // before or not: people new to PORT get a row (HQ user) and their companies now.
-    try {
-      const md = await intranetMasterData('stock');
-      await saveCompanies(md);
-      const { data: have } = await db.from(USERS_TABLE).select('email');
-      const known = new Set(((have ?? []) as { email: string }[]).map((r) => (r.email || '').toLowerCase()));
-      let n = 0;
-      for (const u of md.module_users ?? []) {
-        const email = (u.email || '').toLowerCase();
-        if (!email) continue;
-        if (!known.has(email)) {
-          const name = (u.full_name ?? '').trim() || email.split('@')[0];
-          const { error: e1 } = await db.from(USERS_TABLE).insert({
-            id: Date.now() + n++, name, email, password_hash: '', estates: [], permissions: await newUserPermissions(email, { __role: 'hq_user' }), status: 'active',
-          });
-          if (e1) { console.warn('[port-user-access] add from Intranet skipped:', e1.message); continue; }
-          known.add(email);
-        }
-        await saveUserCompanies(email, 'stock', companiesForUser(email, md));
+    // (Done at most every few minutes per server instance, in a few bulk writes: it was one
+    // delete + insert per person, which made the page slow.)
+    if (Date.now() - lastIntranetSync > SYNC_EVERY_MS) {
+      try {
+        await syncFromIntranet();
+        lastIntranetSync = Date.now();
+      } catch (e) {
+        console.warn('[port-user-access] Intranet list skipped:', e instanceof Error ? e.message : e);
       }
-    } catch (e) {
-      console.warn('[port-user-access] Intranet list skipped:', e instanceof Error ? e.message : e);
     }
     // The people the Intranet gave THIS company
     const { data: given, error: gErr } = await db.from('port_user_companies').select('email').eq('company_id', company.id);
