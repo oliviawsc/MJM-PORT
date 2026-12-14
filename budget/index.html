@@ -745,13 +745,16 @@
         return (sel&&setById(sel.value))||estateSets[0]||null;
     }
     // Every division / phase / block of the chosen estate info with its palms; tick the ones involved.
+    function areaOf(list) { return list.reduce((s,b)=>s+(parseFloat(b.area_ha)||0),0); }
     function drawBlockPicker(kind, checked) {
         const grid=document.getElementById(kind+'BlocksGrid'); if(!grid)return;
         const set=selectedSet(kind), list=set?set.blocks:[];
         if(!list.length){grid.innerHTML='<p style="color:#94A3B8;font-size:12px;font-style:italic;grid-column:1/-1;">No blocks in this estate info. Add blocks in Estate Info first.</p>';return;}
         const on=new Set(checked||[]);
-        grid.innerHTML='<table><thead><tr><th style="width:28px;"></th><th>Division</th><th>Phase</th><th>Block</th><th class="num">Palms</th></tr></thead><tbody>'+
-            list.map(b=>{const lbl=blockLabel(b);return`<tr class="pick"><td><input type="checkbox" class="${kind}-block-cb" value="${esc(lbl)}" ${on.has(lbl)?'checked':''}></td><td>${esc(b.division||'—')}</td><td>${esc(b.phase||'—')}</td><td>${esc(b.block)}</td><td class="num">${(parseInt(b.palm_count,10)||0).toLocaleString()}</td></tr>`;}).join('')+
+        const isFm=kind==='fm';
+        const colHdr=isFm?'Area (ha)':'Palms';
+        grid.innerHTML='<table><thead><tr><th style="width:28px;"></th><th>Division</th><th>Phase</th><th>Block</th><th class="num">'+colHdr+'</th></tr></thead><tbody>'+
+            list.map(b=>{const lbl=blockLabel(b);const val=isFm?(parseFloat(b.area_ha)||0).toFixed(2):(parseInt(b.palm_count,10)||0).toLocaleString();return`<tr class="pick"><td><input type="checkbox" class="${kind}-block-cb" value="${esc(lbl)}" ${on.has(lbl)?'checked':''}></td><td>${esc(b.division||'—')}</td><td>${esc(b.phase||'—')}</td><td>${esc(b.block)}</td><td class="num">${val}</td></tr>`;}).join('')+
             `</tbody><tfoot><tr><td></td><td colspan="3" style="font-weight:700;">Ticked: <span id="${kind}PickCount">0</span> of ${list.length} blocks</td><td class="num" style="font-weight:700;" id="${kind}PickPalms">0</td></tr></tfoot></table>`;
         grid.onclick=function(ev){
             const tr=ev.target.closest('tr.pick'); if(!tr)return;
@@ -765,7 +768,8 @@
         const on=new Set([...document.querySelectorAll('.'+kind+'-block-cb:checked')].map(cb=>cb.value));
         const c=document.getElementById(kind+'PickCount'), p=document.getElementById(kind+'PickPalms');
         if(c)c.textContent=on.size;
-        if(p)p.textContent=palmsOf(set.blocks.filter(b=>on.has(blockLabel(b)))).toLocaleString();
+        const picked=set.blocks.filter(b=>on.has(blockLabel(b)));
+        if(p)p.textContent=kind==='fm'?areaOf(picked).toFixed(2):palmsOf(picked).toLocaleString();
     }
     // Another estate info chosen: show its blocks, keep the ticks of blocks it also has
     window.estateInfoChanged=function(kind){
