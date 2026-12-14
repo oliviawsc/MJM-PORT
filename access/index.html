@@ -500,7 +500,7 @@
         $('wCount').textContent = list.length + ' of ' + wdata.length + ' workers in ' + company.name;
         $('wRows').innerHTML = list.length ? list.map((w) =>
             '<tr><td><b>' + esc(w.name || '—') + '</b></td><td>' + esc(userIdOf(w)) + '</td>' +
-            '<td class="opt" style="font-size:13px">' + esc((w.estates || []).join(', ') || '—') + '</td>' +
+            '<td class="opt" style="font-size:13px">' + ((w.estates || []).length ? esc(w.estates.join(', ')) : '<span class="off">Not placed — set a location</span>') + '</td>' +
             '<td class="opt" style="font-size:13px">' + modsSummary(w.permissions) + '</td>' +
             '<td>' + yes(w.permissions && w.permissions.__web === true) + '</td>' +
             '<td>' + (w.status === 'inactive' ? '<span class="off">Inactive</span>' : 'Active') + '</td>' +
@@ -516,8 +516,13 @@
         $('wMods').innerHTML = modsHtml(w.permissions || {}, 'w_');
         // Locations in this company: the company's locations, plus older location names the worker has here
         const intra = locationsOf(company), old = (mdata && mdata.estates) || [];
-        const opts = [...new Set([...intra, ...(w.estates || []).filter((e) => old.includes(e) || intra.includes(e))])];
-        $('wLocs').innerHTML = opts.length < 2 ? '' : '<div class="sec" style="border-top:0;padding-top:0">Locations in ' + esc(company.name) + '</div><div class="ticks" style="margin-bottom:10px">' +
+        let opts = [...new Set([...intra, ...(w.estates || []).filter((e) => old.includes(e) || intra.includes(e))])];
+        if (!opts.length) opts = [company.name]; // a company without locations is its own one location
+        // No location yet (e.g. added at their first OPP sign-in): shown in every company until placed
+        const unplaced = !(w.estates || []).length;
+        $('wLocs').innerHTML = '<div class="sec" style="border-top:0;padding-top:0">Locations in ' + esc(company.name) + '</div>' +
+            (unplaced ? '<p class="hint" style="margin:0 0 6px">⚠️ Not in any company yet, so this worker shows in every company. Tick a location below to put them in <b>' + esc(company.name) + '</b> only.</p>' : '') +
+            '<div class="ticks" style="margin-bottom:10px">' +
             opts.map((n) => '<label><input type="checkbox" data-wloc value="' + esc(n) + '"' + ((w.estates || []).includes(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>';
         const webOn = !!(w.permissions && w.permissions.__web === true);
         $('wWeb').checked = webOn;
