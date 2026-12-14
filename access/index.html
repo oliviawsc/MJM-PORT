@@ -66,6 +66,7 @@
         .role.admin { background: #FFEDD5; color: #9A3412; }
         .role.hq_user { background: #DBEAFE; color: #1E40AF; }
         .role.estate_user { background: #DCFCE7; color: #166534; }
+        .role.site_opp_user { background: #FEF3C7; color: #92400E; }
         .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
         .tag.set { background: #ECFDF5; color: #166534; border: 1px solid #A7F3D0; }
         .tag.new { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
@@ -216,7 +217,7 @@
         err_web_needs_intranet: 'Web access is given in MJM Intranet. Add this person in MJM Intranet and give them Plantation Operation first.',
         err_pick_location: 'Choose at least one location for Mobile: the person then belongs to this company.',
     };
-    const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', hq_user: 'HQ User', estate_user: 'Estate User' };
+    const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', hq_user: 'Intranet HQ User', site_opp_user: 'Site OPP User', estate_user: 'Estate User' };
     const ERR = {
         err_forbidden: 'Only the Super Admin and this company\'s Admins can manage user access here.',
         err_inactive: 'Your account is inactive.',
@@ -316,8 +317,7 @@
         $('count').textContent = list.length + ' of ' + data.users.length + ' people in ' + data.company.name;
         const row = (u) =>
             '<tr' + (isInactive(u) ? ' class="inact"' : '') + '><td><b>' + esc(u.name || '—') + '</b><span class="em">' + esc(u.email) + '</span></td>' +
-            '<td>' + (u.waiting ? '<span class="tag new">New · waiting for access</span>' : u.mantap_only ? '<span class="muted">—</span>' : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>') +
-                (u.role !== 'superadmin' && !u.mantap_only ? ' <span class="tag ' + (u.set_here ? 'set">Set for this company' : 'gen">General access') + '</span>' : '') +
+            '<td>' + (u.waiting ? '<span class="tag new">New · waiting for access</span>' : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>') +
                 (isInactive(u) ? '<div class="off">Inactive</div>' : '') + '</td>' +
             '<td class="opt" style="font-size:13px">' + (u.waiting ? '<span class="muted">Signed in to MANTAP with OPIS PRO: give Mobile access with this company&rsquo;s locations (only Super Admins see this)</span>' : u.mantap_only ? '<span class="muted">MANTAP only (not in Plantation Operation)</span>' : summary(u)) + '</td>' +
             '<td>' + (mdata ? yes(mOf(u) ? mOf(u).web_access : true) : '') + '</td>' +
@@ -364,7 +364,7 @@
         }
     });
     function drawPerms(perms) {
-        const mobile = editing && editing.role === 'estate_user';
+        const mobile = editing && editing.roleNow === 'estate_user';
         $('ePerms').innerHTML = groups()
             .filter(([g]) => (g === 'Estate User (mobile)') === mobile)
             .map(([g, secs]) => groupHtml(g, secs.map((x) => ['p_' + x.id, x.label]), (n) => perms[n.slice(2)] || 'none', OPTS3)).join('');
@@ -398,6 +398,7 @@
         const u = data.users.find((x) => x.id === id);
         if (!u) return;
         editing = u;
+        u.roleNow = u.role;
         $('eName').textContent = 'Edit access for OPIS PRO user: ' + (u.name || u.email);
         // A Super Admin has every page (Edit) in every company: show it so
         drawPerms(u.role === 'superadmin' ? Object.fromEntries(data.sections.map((s) => [s.id, 'edit'])) : (u.permissions || {}));
@@ -420,7 +421,7 @@
         btn.disabled = true; btn.textContent = 'Saving…';
         try {
             if (editing.can_edit) {
-                const r = await call({ action: 'save', id: editing.id, role: editing.role, status: status === 'inactive' ? 'inactive' : 'active', permissions: readPerms() });
+                const r = await call({ action: 'save', id: editing.id, role: editing.roleNow, status: status === 'inactive' ? 'inactive' : 'active', permissions: readPerms() });
                 Object.assign(editing, { role: r.user.role, status: r.user.status, permissions: r.user.permissions, configured: true, set_here: true });
             }
             // MANTAP only (not in Plantation Operation): Active / Inactive is kept in MANTAP
@@ -488,6 +489,11 @@
             '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
             '<span class="k">Location</span><span>' + (mdata ? locTicks(m) : esc(company.name)) + '</span>' +
             '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
+            '<span class="k">Role</span><span>' + (u.can_edit && !u.mantap_only && u.role !== 'superadmin' && data.roles
+                ? '<select id="eRole">' + data.roles.concat(data.roles.some((r) => r.value === u.role) ? [] : [{ value: u.role, label: ROLE_LABEL[u.role] || u.role }])
+                    .map((r) => '<option value="' + esc(r.value) + '"' + (r.value === u.role ? ' selected' : '') + '>' + esc(ROLE_LABEL[r.value] || r.label) + '</option>').join('') + '</select>'
+                : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role || '—') + '</span>') + '</span>' +
+            (u.origin ? '<span class="k">First sign-in</span><span>' + (u.origin === 'mantap' ? 'MANTAP (OPIS PRO)' : 'MJM Intranet') + '</span>' : '') +
             '<span class="k">Status</span><span><select id="eStatus"' + (canStatus ? '' : ' disabled title="' + (u.role === 'superadmin' ? 'Super Admin' : 'You cannot change this person\'s status') + '"') + '>' +
                 '<option value="active"' + (inactive ? '' : ' selected') + '>Active</option><option value="inactive"' + (inactive ? ' selected' : '') + '>Inactive</option></select></span>' +
             '<span class="k" id="eAccK">Access to</span><span id="eAccRow">' + (mdata
@@ -496,6 +502,11 @@
                 : '<span class="muted">MANTAP access could not be loaded.</span>') + '</span>';
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
         ['mWeb', 'mMobile', 'eStatus'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncETabs); });
+        if ($('eRole')) $('eRole').addEventListener('change', () => {
+            const keep = readPerms();
+            editing.roleNow = $('eRole').value;
+            drawPerms(keep);
+        });
         if (!$('mWeb')) { $('eTabs').style.display = ''; showETab('web'); }
         else { document.querySelectorAll('#eTabs [data-etab]').forEach((b) => b.classList.toggle('on', b.dataset.etab === (u.mantap_only ? 'mobile' : 'web'))); syncETabs(); }
         editing.m0 = mdata ? JSON.stringify(readMantap()) : ''; // MANTAP part as opened: saved only if changed
@@ -626,7 +637,7 @@
         $('bar').style.display = $('wrap').style.display = tab === 'users' && ready ? '' : 'none';
         $('wBar').style.display = $('wWrap').style.display = tab === 'workers' && wdata ? '' : 'none';
         if (tab === 'workers' && ready && !wdata) note('OPP workers could not be loaded for ' + esc(company.name) + '.', 'err');
-        else if (ready) note(tab === 'users' && data.me.role === 'admin' ? 'As Admin of ' + esc(data.company.name) + ' you manage its HQ Users and Estate Users.' : '', 'info');
+        else if (ready) note(tab === 'users' && data.me.role === 'admin' ? 'As Admin of ' + esc(data.company.name) + ' you manage its Intranet HQ Users, Site OPP Users and Estate Users.' : '', 'info');
     }
     $('tabs').addEventListener('click', (e) => {
         const b = e.target.closest('[data-tab]');
@@ -665,7 +676,7 @@
             let n = -1;
             // ...and new OPIS PRO sign-ins on MANTAP waiting for access (shown first)
             people.filter((x) => !inPort.has(String(x.email).toLowerCase())).forEach((x) =>
-                data.users.push({ id: n--, name: x.name, email: x.email, role: '', permissions: {}, status: 'active', can_edit: false, mantap_only: true, waiting: !!x.waiting }));
+                data.users.push({ id: n--, name: x.name, email: x.email, role: 'site_opp_user', origin: 'mantap', permissions: {}, status: 'active', can_edit: false, mantap_only: true, waiting: !!x.waiting }));
             data.users.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0));
         } else console.warn('[access] MANTAP list not loaded:', mr.reason && mr.reason.message);
         if (wr.status === 'fulfilled') wdata = (wr.value.workers || []).filter((w) => !w.intranet);

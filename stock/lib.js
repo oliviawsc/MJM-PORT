@@ -6411,7 +6411,7 @@ async function sha256Hex(str) {
 const ROLES = [
     { value: 'superadmin',  label: 'Super Admin',  icon: '⭐', badgeClass: 'bg-purple-100 text-purple-800', fullLabel: 'Super Admin — full access to everything' },
     { value: 'admin',       label: 'Admin',        icon: '🛡️', badgeClass: 'bg-orange-100 text-orange-800', fullLabel: 'Admin — website interface, custom permissions, manages users of their companies' },
-    { value: 'hq_user',     label: 'HQ User',      icon: '🏢', badgeClass: 'bg-blue-100 text-blue-800',    fullLabel: 'HQ User — website interface, custom permissions' },
+    { value: 'hq_user',     label: 'Intranet HQ User',icon: '🏢', badgeClass: 'bg-blue-100 text-blue-800',    fullLabel: 'Intranet HQ User — website interface, custom permissions' },
     { value: 'estate_user', label: 'Estate User',  icon: '🌿', badgeClass: 'bg-green-100 text-green-800',  fullLabel: 'Estate User — mobile interface only, custom permissions' },
 ];
 

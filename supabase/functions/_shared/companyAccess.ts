@@ -53,3 +53,26 @@ export function resolveAccess(user: UserRow, row: AccessRow | undefined): Compan
     set: false,
   };
 }
+
+// "Site OPP User": someone whose first sign-in was MANTAP with OPIS PRO (not the
+// Intranet). The database keeps them as 'hq_user' with permissions.__site = true
+// (no new role value needed); on the website they see only the pages ticked for them.
+export const SITE_ROLE = 'site_opp_user';
+export function shownRole(a: CompanyAccess): string {
+  return a.role === 'hq_user' && (a.permissions as { __site?: boolean }).__site ? SITE_ROLE : a.role;
+}
+
+/** Did this person sign in to MANTAP with OPIS PRO before they reached Plantation Operation? */
+export async function cameFromMantap(email: string): Promise<boolean> {
+  const { data, error } = await serviceClient().from('mantap_portal_users')
+    .select('opispro_user_id').eq('email', email.toLowerCase()).not('opispro_user_id', 'is', null).limit(1);
+  if (error) return false;
+  return !!data?.length;
+}
+
+/** First-time row for port_users: a Site OPP User (MANTAP first) or an Intranet HQ User. */
+export async function newUserPermissions(email: string, intranet: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return (await cameFromMantap(email))
+    ? { __role: 'hq_user', __configured: true, __site: true, __origin: 'mantap' }
+    : { ...intranet, __origin: 'intranet' };
+}

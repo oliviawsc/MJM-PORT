@@ -9,7 +9,7 @@
 import {
   ApiError, anonClient, handler, roleOf, serviceClient, SUPER_ADMIN_EMAIL, toAuthEmail, USERS_TABLE, type UserRow,
 } from '../_shared/common.ts';
-import { companyAccessRows, resolveAccess } from '../_shared/companyAccess.ts';
+import { companyAccessRows, newUserPermissions, resolveAccess } from '../_shared/companyAccess.ts';
 import {
   companiesForUser, intranetEstatesOf, matchLocations, moduleApiKey, intranetLocationIds, intranetLocationShortNames, intranetMasterData, linkEstates, saveCompanies, saveUserCompanies, type PortCompany,
 } from '../_shared/masterSync.ts';
@@ -84,7 +84,8 @@ async function createUser(email: string, name: string, module: Module): Promise<
       : { __role: 'hq_user' };
   const row = {
     id: Date.now(), // same id scheme as the app / mantap-worker-admin
-    name, email, password_hash: '', estates: [], permissions, status: 'active',
+    // First sign-in was MANTAP (OPIS PRO) → Site OPP User; else Intranet HQ User
+    name, email, password_hash: '', estates: [], permissions: await newUserPermissions(email, permissions), status: 'active',
   };
   const { data, error } = await serviceClient().from(USERS_TABLE).insert(row).select('*').single();
   if (error) throw error;

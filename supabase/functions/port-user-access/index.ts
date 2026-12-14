@@ -17,7 +17,7 @@
 // Intranet does that. A person appears after their first Intranet sign-in.
 import { ApiError, callerEmail, handler, roleOf, serviceClient, SUPER_ADMIN_EMAIL, USERS_TABLE, type UserRow } from '../_shared/common.ts';
 import { companiesForUser, intranetEstatesOf, intranetLocationGroups, intranetLocationIds, intranetLocationShortNames, intranetMasterData, saveCompanies, saveUserCompanies } from '../_shared/masterSync.ts';
-import { companyAccessRows, resolveAccess } from '../_shared/companyAccess.ts';
+import { companyAccessRows, newUserPermissions, resolveAccess, shownRole, SITE_ROLE } from '../_shared/companyAccess.ts';
 
 // Pages of PORT (ids = the classic app's section ids, plus estateinfo).
 export const SECTIONS = [
@@ -53,7 +53,8 @@ const SECTION_IDS = new Set(SECTIONS.map((s) => s.id));
 export const ROLES = [
   { value: 'superadmin',  label: 'Super Admin', note: 'Everything, every company' },
   { value: 'admin',       label: 'Admin',       note: 'Own page access + manages users of their companies' },
-  { value: 'hq_user',     label: 'HQ User',     note: 'Website, pages as ticked below' },
+  { value: 'hq_user',     label: 'Intranet HQ User', note: 'Website, pages as ticked below' },
+  { value: SITE_ROLE,     label: 'Site OPP User',    note: 'First signed in with MANTAP; website pages only as ticked' },
   { value: 'estate_user', label: 'Estate User', note: 'Mobile / Worker Portal, pages as ticked below' },
 ];
 const ROLE_VALUES = new Set(ROLES.map((r) => r.value));
@@ -150,7 +151,7 @@ Deno.serve(handler(async (req, body) => {
         if (!known.has(email)) {
           const name = (u.full_name ?? '').trim() || email.split('@')[0];
           const { error: e1 } = await db.from(USERS_TABLE).insert({
-            id: Date.now() + n++, name, email, password_hash: '', estates: [], permissions: { __role: 'hq_user' }, status: 'active',
+            id: Date.now() + n++, name, email, password_hash: '', estates: [], permissions: await newUserPermissions(email, { __role: 'hq_user' }), status: 'active',
           });
           if (e1) { console.warn('[port-user-access] add from Intranet skipped:', e1.message); continue; }
           known.add(email);
@@ -177,7 +178,8 @@ Deno.serve(handler(async (req, body) => {
       const a = resolveAccess(r, access.get(em)?.get(company.id));
       return {
         id: r.id, name: r.name, email: r.email,
-        role: sup ? 'superadmin' : a.role,
+        role: sup ? 'superadmin' : shownRole(a),
+        origin: (r.permissions as { __origin?: string } | null)?.__origin ?? null,
         configured: a.set || !!(a.permissions as { __configured?: boolean }).__configured,
         set_here: a.set,
         permissions: sup ? {} : sectionValues(a.permissions),
@@ -191,7 +193,7 @@ Deno.serve(handler(async (req, body) => {
     return {
       me: { email: actor.email, role: actor.super ? 'superadmin' : 'admin' },
       company,
-      roles: actor.super ? ROLES.filter((r) => r.value !== 'superadmin') : ROLES.filter((r) => r.value === 'hq_user' || r.value === 'estate_user'),
+      roles: actor.super ? ROLES.filter((r) => r.value !== 'superadmin') : ROLES.filter((r) => r.value === 'hq_user' || r.value === SITE_ROLE || r.value === 'estate_user'),
       sections: SECTIONS,
       users,
     };
@@ -203,7 +205,7 @@ Deno.serve(handler(async (req, body) => {
     if (!Number.isFinite(id)) throw new ApiError('err_invalid');
     const role = String(body.role ?? '');
     if (!ROLE_VALUES.has(role) || role === 'superadmin') throw new ApiError('err_invalid');
-    if (!actor.super && role !== 'hq_user' && role !== 'estate_user') throw new ApiError('err_forbidden', 403);
+    if (!actor.super && role !== 'hq_user' && role !== SITE_ROLE && role !== 'estate_user') throw new ApiError('err_forbidden', 403);
     const status = body.status === 'inactive' ? 'inactive' : 'active';
 
     const { data, error } = await db.from(USERS_TABLE).select('*').eq('id', id).maybeSingle();
@@ -216,13 +218,17 @@ Deno.serve(handler(async (req, body) => {
     const before = resolveAccess(target, (await companyAccessRows([email], [company.id])).get(email)?.get(company.id));
     if (!mayEdit(actor, target, before.role)) throw new ApiError('err_forbidden', 403);
 
-    const permissions = cleanPermissions(body.permissions);
+    const permissions: Record<string, unknown> = cleanPermissions(body.permissions);
+    // Site OPP User is kept as 'hq_user' + __site (the table allows admin / hq_user / estate_user)
+    const dbRole = role === SITE_ROLE ? 'hq_user' : role;
+    if (role === SITE_ROLE) permissions.__site = true;
     const { error: e2 } = await db.from('port_user_company_access').upsert({
-      email, company_id: company.id, role, permissions, status, updated_by: actor.email, updated_at: new Date().toISOString(),
+      email, company_id: company.id, role: dbRole, permissions, status, updated_by: actor.email, updated_at: new Date().toISOString(),
     }, { onConflict: 'email,company_id' });
     if (e2) throw /port_user_company_access/.test(e2.message ?? '') ? new ApiError('err_not_set_up', 500) : e2;
     console.log('[port-user-access]', actor.email, 'set', email, 'in', company.name, role, status, JSON.stringify(permissions));
-    return { ok: true, user: { id, role, status, permissions, set_here: true } };
+    const { __site: _s, ...pages } = permissions;
+    return { ok: true, user: { id, role, status, permissions: pages, set_here: true } };
   }
 
   throw new ApiError('err_invalid');
