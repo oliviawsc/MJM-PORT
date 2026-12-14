@@ -684,7 +684,7 @@ async function loadFromSupabase() {
             supabaseClient.from('port_chem_ingredients').select('*').eq('estate', activeEstate),
             _selectAll(() => supabaseClient.from('port_rainfall_txns').select('*').eq('estate', activeEstate)),
             loadCurrentEstateBlocks(supabaseClient, activeEstate, 'division,phase,block,palm_count,area_ha,sort_order'), // current Estate Info period only
-            _selectAll(() => supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count').eq('estate', activeEstate)) // palms for rounds planned on an older Estate Info
+            _selectAll(() => supabaseClient.from('port_estate_blocks').select('project_id,division,phase,block,palm_count,area_ha').eq('estate', activeEstate)) // palms/area for rounds planned on an older Estate Info
         ]);
 
         // Stale response: a newer load started or the estate changed meanwhile — drop it.
@@ -1780,6 +1780,12 @@ function blockPalms(round, blockName) {
     if (b) return parseInt(b.palm_count, 10) || 0;
     var l = locations.find(function(x) { return x.name === blockName; });
     return l ? (parseInt(l.numPalms, 10) || 0) : 0;
+}
+function blockAreaForRound(round, blockName) {
+    var b = roundEstateBlocks(round).find(function(r) { return _estateBlockLabel(r) === blockName; });
+    if (b && b.area_ha != null && b.area_ha !== '') return parseFloat(b.area_ha) || 0;
+    var l = locations.find(function(x) { return x.name === blockName; });
+    return l ? (parseFloat(l.area) || 0) : 0;
 }
 // Block names of a round: its own blocks, else every block of its Estate Info
 function roundBlockNames(round) {
@@ -3181,7 +3187,7 @@ function renderMaintPctTracker() {
         var tpLabel = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
 
         var roundBlocks = roundBlockNames(r); // else every Estate Info block
-        var totalArea   = roundBlocks.reduce(function(s,b){ return s + (blockArea(b)||0); }, 0);
+        var totalArea   = roundBlocks.reduce(function(s,b){ return s + (blockAreaForRound(r,b)||0); }, 0);
 
         var totalClaimed = maintClaims
             .filter(function(c){return String(c.roundId)===String(r.id);})
@@ -8950,7 +8956,8 @@ function renderMpByBlock() {
     });
 
     rows.forEach(g => {
-        const bArea     = blockArea(g.blockName) || 0;
+        const fmRound   = fieldMaintRounds.find(r => String(r.id) === String(g.roundId));
+        const bArea     = blockAreaForRound(fmRound, g.blockName) || 0;
         const pct       = bArea > 0 ? (g.totalClaimed / bArea) * 100 : 0;
         const colour    = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
         const barCol    = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
