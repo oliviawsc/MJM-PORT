@@ -8582,16 +8582,12 @@ function updateMpBlocksByRound() {
     const roundId   = mpRoundEl ? mpRoundEl.value : '';
     const round     = fieldMaintRounds.find(r => String(r.id) === String(roundId));
 
-    // Use the round's blocks array if it has entries; otherwise fall back to all locations
-    const blockList = (round && round.blocks && round.blocks.length > 0)
-        ? round.blocks.map(b => ({ name: b }))
-        : locations;
-
+    // Use the round's blocks if set; otherwise all blocks from its estate info
+    const blockNames = roundBlockNames(round);
     mpBlockSel.innerHTML = '<option value="">-- Select Block --</option>' +
-        blockList.map(b => `<option value="${b.name}">${b.name}</option>`).join('');
+        blockNames.map(b => `<option value="${b}">${b}</option>`).join('');
 
-    // Restore previous selection if it still exists in the new list
-    if (prevBlock && blockList.some(b => b.name === prevBlock)) {
+    if (prevBlock && blockNames.includes(prevBlock)) {
         mpBlockSel.value = prevBlock;
     }
 }
