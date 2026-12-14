@@ -1058,7 +1058,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_item_name">Item Name</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterItem" onchange="renderSummary()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterItem" onchange="txnCurrentPage=1;renderSummary()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="" data-i18n="opt_all">All</option>
                             </select>
                         </div>
@@ -1066,7 +1066,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="txn_lbl_type">Type</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterType" onchange="renderSummary()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterType" onchange="txnCurrentPage=1;renderSummary()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="" data-i18n="opt_all">All</option>
                                 <option value="In" data-i18n="txn_type_in">In</option>
                                 <option value="Out" data-i18n="txn_type_out">Out</option>
@@ -1080,7 +1080,7 @@ var APP_BUILD = '20261211-135';
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                             <span id="filterFromDisplay" class="text-xs truncate">Select date</span>
                         </div>
-                        <input id="filterFrom" type="date" onchange="updateDateDisplay('filterFrom');renderSummary();"
+                        <input id="filterFrom" type="date" onchange="updateDateDisplay('filterFrom');txnCurrentPage=1;renderSummary();"
                             style="position:absolute;opacity:0;width:0;height:0;pointer-events:none;" />
                     </div>
                     <div class="relative bg-gray-50 rounded-xl border border-gray-200 cursor-pointer" style="min-height:58px;" onclick="openDatePicker('filterTo')">
@@ -1089,7 +1089,7 @@ var APP_BUILD = '20261211-135';
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                             <span id="filterToDisplay" class="text-xs truncate">Select date</span>
                         </div>
-                        <input id="filterTo" type="date" onchange="updateDateDisplay('filterTo');renderSummary();"
+                        <input id="filterTo" type="date" onchange="updateDateDisplay('filterTo');txnCurrentPage=1;renderSummary();"
                             style="position:absolute;opacity:0;width:0;height:0;pointer-events:none;" />
                     </div>
                 </div>
@@ -1100,6 +1100,20 @@ var APP_BUILD = '20261211-135';
 
             <!-- Audit table -->
             <div class="bg-white p-6 rounded-xl shadow">
+                <!-- Top bar: page-size selector + count -->
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <span>Show</span>
+                        <select id="txnPageSizeSel" onchange="onTxnPageSizeChange()"
+                            class="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                        <span>entries</span>
+                    </div>
+                    <span id="txnPageInfo" class="text-xs text-gray-500"></span>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-sm" style="border-collapse:collapse;">
                         <thead class="bg-green-100 text-green-800">
@@ -1119,6 +1133,8 @@ var APP_BUILD = '20261211-135';
                         <tbody id="summaryBody"></tbody>
                     </table>
                 </div>
+                <!-- Pagination bar -->
+                <div id="txnPagination" class="flex flex-wrap items-center justify-center gap-1 mt-4"></div>
             </div>
         </section>
 
@@ -1339,6 +1355,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261214m"></script>
+<script src="./lib.js?v=20261214n"></script>
 </body>
 </html>

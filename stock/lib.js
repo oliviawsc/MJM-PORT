@@ -98,6 +98,10 @@ let rainfallTxns     = []; // { id, date, mm, picture, createdAt }
 let estateBlocks     = []; // { division, phase, block } from port_estate_blocks
 let estateBlocksAll  = []; // blocks of every Estate Info period { project_id, division, phase, block, palm_count }
 
+// Pagination state for Stock Transactions table
+let txnPageSize    = 25;
+let txnCurrentPage = 1;
+
 // Snapshot of last-known ids per estate+table for Supabase delete sync
 const lastKnownIds = {
     port_items:              new Set(),
@@ -2368,11 +2372,32 @@ function renderSummary() {
     const body = document.getElementById('summaryBody');
     if (!body) return;
     body.innerHTML = '';
-    if (currentFilteredTxns.length === 0) {
+
+    const total      = currentFilteredTxns.length;
+    const totalPages = Math.max(1, Math.ceil(total / txnPageSize));
+    txnCurrentPage   = Math.min(Math.max(1, txnCurrentPage), totalPages);
+    const start      = (txnCurrentPage - 1) * txnPageSize;
+    const end        = Math.min(start + txnPageSize, total);
+    const pageTxns   = currentFilteredTxns.slice(start, end);
+
+    // Update "Showing X–Y of Z" label
+    const infoEl = document.getElementById('txnPageInfo');
+    if (infoEl) {
+        infoEl.textContent = total === 0 ? '' : `Showing ${start + 1}–${end} of ${total} entries`;
+    }
+
+    // Keep page-size selector in sync
+    const sizeSel = document.getElementById('txnPageSizeSel');
+    if (sizeSel && sizeSel.value !== String(txnPageSize)) sizeSel.value = String(txnPageSize);
+
+    if (total === 0) {
         body.innerHTML = '<tr><td colspan="10" class="px-3 py-4 text-center text-gray-500">No transactions match the current filters.</td></tr>';
+        _renderTxnPagination(0, 1);
         return;
     }
-    currentFilteredTxns.forEach(t => {
+    _renderTxnPagination(total, totalPages);
+
+    pageTxns.forEach(t => {
         const tr = document.createElement('tr');
         tr.className = 'border-b border-green-100 hover:bg-green-50';
 
@@ -2444,6 +2469,56 @@ function renderSummary() {
             </td>`;
         body.appendChild(tr);
     });
+}
+
+function _renderTxnPagination(total, totalPages) {
+    const el = document.getElementById('txnPagination');
+    if (!el) return;
+    if (total === 0 || totalPages <= 1) { el.innerHTML = ''; return; }
+
+    const btnCls  = 'px-3 py-1 rounded border text-xs font-semibold transition-colors';
+    const actCls  = 'bg-green-700 text-white border-green-700';
+    const idleCls = 'bg-white text-gray-700 border-gray-300 hover:bg-green-50';
+    const disCls  = 'bg-white text-gray-300 border-gray-200 cursor-default';
+
+    function btn(label, page, disabled, active) {
+        const cls = disabled ? disCls : (active ? actCls : idleCls);
+        const click = (!disabled && !active) ? `onclick="txnGoToPage(${page})"` : '';
+        return `<button class="${btnCls} ${cls}" ${click} ${disabled ? 'disabled' : ''}>${label}</button>`;
+    }
+
+    const cur = txnCurrentPage;
+    let pages = [];
+
+    // Always show first, last, current ±2, with ellipsis
+    const show = new Set([1, totalPages]);
+    for (let p = Math.max(1, cur - 2); p <= Math.min(totalPages, cur + 2); p++) show.add(p);
+    const sorted = [...show].sort((a, b) => a - b);
+
+    let html = btn('First', 1, cur === 1, false) + btn('Previous', cur - 1, cur === 1, false);
+    let prev = 0;
+    for (const p of sorted) {
+        if (prev && p - prev > 1) html += `<span class="px-1 text-gray-400 text-xs self-center">…</span>`;
+        html += btn(p, p, false, p === cur);
+        prev = p;
+    }
+    html += btn('Next', cur + 1, cur === totalPages, false) + btn('Last', totalPages, cur === totalPages, false);
+    el.innerHTML = html;
+}
+
+function txnGoToPage(page) {
+    txnCurrentPage = page;
+    renderSummary();
+    // Scroll table into view
+    const tbl = document.getElementById('summaryBody');
+    if (tbl) tbl.closest('.bg-white')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function onTxnPageSizeChange() {
+    const sel = document.getElementById('txnPageSizeSel');
+    if (sel) txnPageSize = parseInt(sel.value) || 25;
+    txnCurrentPage = 1;
+    renderSummary();
 }
 
 // Delete a single transaction from the Stock Summary
@@ -2523,6 +2598,7 @@ function filterSummaryItemsByCategory() {
 
     // Restore selection if still valid (silently falls to '' if category changed or item removed)
     if (prevVal) filterSel.value = prevVal;
+    txnCurrentPage = 1;
     renderSummary();
 }
 
