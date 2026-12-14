@@ -2,8 +2,12 @@
 // the Worker Portal's functions in MJMElon/Mantap).
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
-const ALLOWED_ORIGINS = (Deno.env.get('STOCK_ALLOWED_ORIGINS') ??
-  'https://oliviawsc.github.io,https://mjmelon.github.io,https://mjm.opispro.com,http://localhost:5173,http://localhost:4173,http://localhost:8000').split(',');
+const ALLOWED_ORIGINS = [...new Set([
+  ...(Deno.env.get('STOCK_ALLOWED_ORIGINS') ??
+    'https://oliviawsc.github.io,https://mjmelon.github.io,https://mjm.opispro.com,http://localhost:5173,http://localhost:4173,http://localhost:8000').split(',').map((o) => o.trim()).filter(Boolean),
+  // Mantap (its Stock / Rainfall pages call stock-sso): at its own domain too
+  'https://mantap.opispro.com', 'https://mjmelon.github.io',
+])];
 
 export const SUPER_ADMIN_EMAIL = Deno.env.get('SUPER_ADMIN_EMAIL') ?? 'hqadmin.puigroups@gmail.com';
 export const USERS_TABLE = 'port_users';
