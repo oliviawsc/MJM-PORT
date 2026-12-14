@@ -3181,10 +3181,7 @@ function renderMaintPctTracker() {
         var tpLabel = tpMIdx>=0 ? MN[tpMIdx]+' '+tp.slice(0,4) : '--';
 
         var roundBlocks = roundBlockNames(r); // else every Estate Info block
-        var totalArea   = roundBlocks.reduce(function(s,b){
-            var loc = locations.find(function(l){return l.name===b;});
-            return s + (loc ? parseFloat(loc.area)||0 : 0);
-        }, 0);
+        var totalArea   = roundBlocks.reduce(function(s,b){ return s + (blockArea(b)||0); }, 0);
 
         var totalClaimed = maintClaims
             .filter(function(c){return String(c.roundId)===String(r.id);})
@@ -8953,9 +8950,8 @@ function renderMpByBlock() {
     });
 
     rows.forEach(g => {
-        const loc       = locations.find(l => l.name === g.blockName);
-        const blockArea = loc ? parseFloat(loc.area) || 0 : 0;
-        const pct       = blockArea > 0 ? (g.totalClaimed / blockArea) * 100 : 0;
+        const bArea     = blockArea(g.blockName) || 0;
+        const pct       = bArea > 0 ? (g.totalClaimed / bArea) * 100 : 0;
         const colour    = pct >= 100 ? 'text-green-700' : pct >= 50 ? 'text-yellow-700' : 'text-red-600';
         const barCol    = pct >= 100 ? '#166534' : pct >= 50 ? '#d97706' : '#dc2626';
         const barW      = Math.min(100, pct).toFixed(1);
@@ -8973,7 +8969,7 @@ function renderMpByBlock() {
             <td class="px-3 py-2">
                 <span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">${g.blockName}</span>
             </td>
-            <td class="px-3 py-2 text-right">${blockArea.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right">${bArea.toFixed(2)}</td>
             <td class="px-3 py-2 text-right font-bold text-green-700">${g.totalClaimed.toFixed(2)}</td>
             <td class="px-3 py-2">${pctCell}</td>
             <td class="px-3 py-2 whitespace-nowrap">
