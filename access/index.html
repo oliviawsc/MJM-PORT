@@ -52,6 +52,8 @@
         .btn:hover { background: #F1F5F9; }
         .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
         .btn.primary:hover { background: #14532D; }
+        .btn.danger { color: #B91C1C; border-color: #FCA5A5; background: #fff; margin-right: auto; }
+        .btn.danger:hover { background: #FEF2F2; }
         .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
         .btn:disabled { opacity: .55; cursor: default; }
         .wrap { background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: auto; }
@@ -181,7 +183,7 @@
         <div class="kv" id="wInfo"></div>
         <div id="wMobAcc"><div class="tabs full"><button type="button" class="on">Mobile access</button></div><div id="wMods"></div></div>
         <p class="ferr" id="wErr"></p>
-        <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="wSave">Save</button></div>
+        <div class="acts"><button class="btn danger" type="button" id="wDel">Delete worker</button><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="wSave">Save</button></div>
     </div></div>
     <div class="toast" id="toast"></div>
 
@@ -598,6 +600,24 @@
         btn.disabled = false; btn.textContent = 'Save';
     }
     $('wSave').addEventListener('click', saveWorker);
+    // Delete an OPP worker (e.g. a sample account): their User ID login is removed for good
+    $('wDel').addEventListener('click', async () => {
+        const w = wEditing;
+        if (!w) return;
+        if (!confirm('Delete OPP worker "' + (w.name || userIdOf(w)) + '" (User ID ' + userIdOf(w) + ')?\n\nTheir User ID login is removed for good. Records they saved stay.')) return;
+        const btn = $('wDel');
+        btn.disabled = true; btn.textContent = 'Deleting…';
+        try {
+            await call({ action: 'delete', id: w.id }, MFN);
+            wdata = wdata.filter((x) => x.id !== w.id);
+            $('wModal').classList.remove('open');
+            drawWorkers();
+            toast('Deleted.');
+        } catch (e) {
+            $('wErr').textContent = 'Could not delete: ' + (MERR[e.message] || ERR[e.message] || e.message);
+        }
+        btn.disabled = false; btn.textContent = 'Delete worker';
+    });
     $('wq').addEventListener('input', () => wdata && drawWorkers());
 
     function showTab() {
