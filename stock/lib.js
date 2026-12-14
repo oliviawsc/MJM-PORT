@@ -898,6 +898,7 @@ navButtons.forEach(btn => {
         if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
             sessionStorage.setItem('opp_active_section', target);
             sessionStorage.setItem('opp_explicit_nav', '1');
+            try { localStorage.removeItem('opp_pending_nav'); } catch(_e) {}
             window.location.href = './' + SECTION_MODULE_MAP[target];
             return;
         }
@@ -7523,6 +7524,7 @@ function navToSection(sectionId) {
     if (!document.getElementById(sectionId) && SECTION_MODULE_MAP[sectionId]) {
         sessionStorage.setItem('opp_active_section', sectionId);
         sessionStorage.setItem('opp_explicit_nav', '1');
+        try { localStorage.removeItem('opp_pending_nav'); } catch(_e) {}
         window.location.href = './' + SECTION_MODULE_MAP[sectionId];
         return;
     }
@@ -8233,7 +8235,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                         }
                     }
                     var _cur = document.querySelector('.page-section.active');
-                    if (_cur && _cur.id === _pnavSid) { _pnavApplied = true; return; } // already correct
+                    if (_cur && _cur.id === _pnavSid) {
+                        _pnavApplied = true;
+                        try { localStorage.removeItem('opp_pending_nav'); } catch(e) {} // satisfied — clear so it can't fire on the next page
+                        return;
+                    }
                     // Cross-module routing: if section is on a different page, redirect
                     if (!document.getElementById(_pnavSid) && SECTION_MODULE_MAP[_pnavSid]) {
                         sessionStorage.setItem('opp_active_section', _pnavSid);
@@ -11547,6 +11553,7 @@ function navigateToSection(target) {
     if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
         sessionStorage.setItem('opp_active_section', target);
         sessionStorage.setItem('opp_explicit_nav', '1');
+        try { localStorage.removeItem('opp_pending_nav'); } catch(_e) {}
         window.location.href = './' + SECTION_MODULE_MAP[target];
         return;
     }
