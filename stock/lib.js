@@ -897,6 +897,7 @@ navButtons.forEach(btn => {
         // module page, navigate there instead of manipulating the current DOM.
         if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
             sessionStorage.setItem('opp_active_section', target);
+            sessionStorage.setItem('opp_explicit_nav', '1');
             window.location.href = './' + SECTION_MODULE_MAP[target];
             return;
         }
@@ -7411,9 +7412,15 @@ function bootApp(session, _bootHints) {
         // Skip when arriving from the portal (?module=X) — the portal already
         // verified access before deep-linking here, and skipping the guard
         // prevents it from redirecting away from the portal-requested section.
+        // Also skip when the user just explicitly clicked a home card or nav item
+        // to navigate here (opp_explicit_nav), because the session may still be
+        // refreshing from Supabase and stale cached permissions could cause the
+        // guard to redirect them straight back — the "first click does nothing" bug.
         const _guardSkipForPortal = !!(new URLSearchParams(window.location.search).get('module'));
+        const _guardSkipExplicit  = sessionStorage.getItem('opp_explicit_nav') === '1';
+        try { sessionStorage.removeItem('opp_explicit_nav'); } catch(_e) {}
         const activeSection = document.querySelector('.page-section.active');
-        if (!_guardSkipForPortal && activeSection && session.role !== 'superadmin') {
+        if (!_guardSkipForPortal && !_guardSkipExplicit && activeSection && session.role !== 'superadmin') {
             const sectionAccess = activeSection.id === 'useradmin'
                 ? 'none'
                 : getSectionAccess(session, activeSection.id);
@@ -7515,6 +7522,7 @@ function navToSection(sectionId) {
     // Cross-module routing: if section is not in this page's DOM, redirect
     if (!document.getElementById(sectionId) && SECTION_MODULE_MAP[sectionId]) {
         sessionStorage.setItem('opp_active_section', sectionId);
+        sessionStorage.setItem('opp_explicit_nav', '1');
         window.location.href = './' + SECTION_MODULE_MAP[sectionId];
         return;
     }
@@ -8229,6 +8237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     // Cross-module routing: if section is on a different page, redirect
                     if (!document.getElementById(_pnavSid) && SECTION_MODULE_MAP[_pnavSid]) {
                         sessionStorage.setItem('opp_active_section', _pnavSid);
+                        sessionStorage.setItem('opp_explicit_nav', '1');
                         try { localStorage.removeItem('opp_pending_nav'); } catch(e) {}
                         window.location.href = './' + SECTION_MODULE_MAP[_pnavSid];
                         return;
@@ -11537,6 +11546,7 @@ function navigateToSection(target) {
     // Cross-module routing: if section is not in this page's DOM, redirect
     if (!document.getElementById(target) && SECTION_MODULE_MAP[target]) {
         sessionStorage.setItem('opp_active_section', target);
+        sessionStorage.setItem('opp_explicit_nav', '1');
         window.location.href = './' + SECTION_MODULE_MAP[target];
         return;
     }
