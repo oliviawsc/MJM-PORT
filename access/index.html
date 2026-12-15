@@ -119,6 +119,9 @@
         .kv .ticks { margin: 0; }
         .kv .ticks.col { flex-direction: column; align-items: flex-start; gap: 6px; }
         .grp.off .perm.sub { display: none; }
+        .lgrps { display: flex; flex-direction: column; gap: 8px; }
+        .lgh { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: #334155; cursor: pointer; }
+        .lgrp .ticks { padding-left: 22px; margin-top: 4px; }
         .mod { display: inline-block; padding: 2px 9px; margin: 1px 4px 1px 0; border-radius: 999px; font-size: 12px; font-weight: 600; background: #F1F5F9; color: #334155; }
         .mod.web { background: #DBEAFE; color: #1E40AF; }
         .kv select { height: 32px; }
@@ -462,18 +465,36 @@
         return out;
     };
     const tick = (attr, n, on) => '<label><input type="checkbox" ' + attr + ' value="' + esc(n) + '"' + (on ? ' checked' : '') + '> ' + esc(n) + '</label>';
+    // Location ticks in two groups: the company's estates (under the company name), then the nurseries.
+    // A group's own tick ticks / unticks all of it.
+    const coShort = () => String(company.name || '').replace(/\s+(sdn\.?\s*bhd\.?|berhad|bhd\.?)$/i, '').trim();
+    function locList(attr, names, isOn) {
+        const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+        const nur = names.filter((n) => /nursery/i.test(n)).sort(byName), est = names.filter((n) => !/nursery/i.test(n)).sort(byName);
+        if (!nur.length || !est.length) return '<span class="ticks col">' + names.map((n) => tick(attr, n, isOn(n))).join('') + '</span>';
+        const grp = (title, list) => '<div class="lgrp"><label class="lgh"><input type="checkbox" data-lgrp' + (list.every(isOn) ? ' checked' : '') + '> ' + esc(title) + '</label>' +
+            '<span class="ticks col">' + list.map((n) => tick(attr, n, isOn(n))).join('') + '</span></div>';
+        return '<div class="lgrps">' + grp(coShort(), est) + grp('Nursery', nur) + '</div>';
+    }
+    document.addEventListener('change', (e) => {
+        const x = e.target;
+        if (!x.matches || !x.matches('.lgrp input[type=checkbox]')) return;
+        const g = x.closest('.lgrp'), items = [...g.querySelectorAll('.ticks input')];
+        if (x.hasAttribute('data-lgrp')) { const v = x.checked; items.forEach((i) => { i.checked = v; }); }
+        else g.querySelector('[data-lgrp]').checked = items.every((i) => i.checked);
+    });
     // Locations in this company: a Plantation Operation account's phone locations (all ticked = every
     // location); someone only in MANTAP: the locations they work on (puts them in this company)
     function locTicks(m) {
         if (m.port_account === false) {
             const all = (mdata.estates || []);
-            return all.length ? '<div class="ticks col">' + all.map((n) => tick('data-est', n, (m.estates || []).includes(n))).join('') + '</div>' : esc(company.name);
+            return all.length ? locList('data-est', all, (n) => (m.estates || []).includes(n)) : esc(company.name);
         }
         const all = locationsOf(company);
         if (all.length < 2) return esc(all[0] || company.name);
         const lm = m.permissions && m.permissions.__loc && Array.isArray(m.permissions.__loc[company.id]) ? m.permissions.__loc[company.id] : null;
         const on = (n) => !lm || !lm.some((x) => all.includes(x)) || lm.includes(n);
-        return '<div class="ticks col">' + all.map((n) => tick('data-mloc', n, on(n))).join('') + '</div>';
+        return locList('data-mloc', all, on);
     }
     function drawMantap(u) {
         const m = (mdata && mOf(u)) || { web_access: true, mobile_access: false, estates: [], permissions: {}, port_account: !u.mantap_only };
@@ -575,7 +596,7 @@
             '<span class="k">User ID</span><span>' + esc(userIdOf(w)) + '</span>' +
             '<span class="k">Status</span><span><select id="wStatus"><option value="active"' + (w.status === 'inactive' ? '' : ' selected') + '>Active</option><option value="inactive"' + (w.status === 'inactive' ? ' selected' : '') + '>Inactive</option></select></span>' +
             '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
-            '<span class="k">Location</span><span><span class="ticks col">' + opts.map((n) => tick('data-wloc', n, (w.estates || []).includes(n))).join('') + '</span></span>' +
+            '<span class="k">Location</span><span>' + locList('data-wloc', opts, (n) => (w.estates || []).includes(n)) + '</span>' +
             '<span class="k" id="wAccK">Access to</span><span id="wAccRow" class="ticks">' +
                 '<label' + (!intranet && !webOn ? ' title="Add this worker in MJM Intranet and give them Plantation Operation first"' : '') + '><input type="checkbox" id="wWeb"' + (webOn ? ' checked' : '') + (!intranet && !webOn ? ' disabled' : '') + '> Web</label>' +
                 '<label><input type="checkbox" id="wMobile"' + (anyMod(w.permissions) ? ' checked' : '') + '> Mobile</label></span>';
