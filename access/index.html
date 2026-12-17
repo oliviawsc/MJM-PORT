@@ -138,7 +138,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back to Plantation Operation</span></a></span>
             <label class="co-pick" id="coPick" style="display:none;"><select id="coSelect" aria-label="Company"></select></label>
         </div>
-        <div class="title">User Access</div>
+        <div class="title" id="pgTitle">User Access</div>
         <div class="who" id="who"></div>
     </div></header>
 
@@ -149,12 +149,12 @@
         </div>
         <div id="note"></div>
         <div class="bar" id="bar" style="display:none">
-            <input class="input" id="q" placeholder="Search name or email" style="min-width:220px">
+            <input class="input" id="q" placeholder="Search name, email or User ID" style="min-width:220px">
 
         </div>
         <div class="wrap" id="wrap" style="display:none">
             <table>
-                <thead><tr><th>Name</th><th>Role</th><th title="MANTAP web">Web</th><th title="MANTAP mobile view">Mobile</th><th></th></tr></thead>
+                <thead id="uHead"><tr><th>Name</th><th>Role</th><th>Mobile View</th><th></th></tr></thead>
                 <tbody id="rows"></tbody>
             </table>
         </div>
@@ -246,6 +246,14 @@
         if (!x) return null;
         return companies.find((c) => c.id === v) || companies.find((c) => [c.code, c.short_name, c.name].some((k) => (k || '').toLowerCase() === x)) || null;
     };
+    // Two pages in one: Plantation Operation (web pages, and who may use the Mobile View), or
+    // ?view=mobile: MANTAP Mobile View (OPIS PRO people with the Mobile View + OPP workers: phone modules)
+    const VIEW = params.get('view') === 'mobile' ? 'mobile' : 'web';
+    if (VIEW === 'mobile') {
+        $('pgTitle').textContent = 'User Access · Mobile View';
+        document.title = 'User Access · MANTAP Mobile View';
+    }
+    $('tabs').style.display = 'none';
     let company = findCompany(params.get('gw_company_id')) || findCompany(params.get('gw_company')) || findCompany(params.get('gw_company_name'));
     (function cleanUrl() { try { const u = new URL(location.href); ['gw_token', 'gw_company_id', 'gw_company', 'gw_company_name', 'gw_company_short', 'gw_estate', 'gw_estate_short'].forEach((k) => u.searchParams.delete(k)); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} })();
     if (!company) { try { company = findCompany(localStorage.getItem(COMPANY_ID_KEY)) || findCompany(localStorage.getItem(COMPANY_KEY)); } catch (e) {} }
@@ -315,20 +323,54 @@
     // Inactive: in this company (Plantation Operation account), or set Inactive here (MANTAP only)
     const isInactive = (u) => u.status === 'inactive' || !!(u.mantap_only && mOf(u) && mOf(u).inactive);
     const secRow = (label, cols) => '<tr class="secrow"><td colspan="' + cols + '">' + esc(label) + '</td></tr>';
+    const match = (q, ...xs) => !q || xs.some((x) => String(x || '').toLowerCase().includes(q));
     function drawRows() {
         const q = $('q').value.trim().toLowerCase();
-        const list = data.users.filter((u) => !q || (u.name || '').toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
+        if (VIEW === 'mobile') return drawMobileRows(q);
+        $('uHead').innerHTML = '<tr><th>Name</th><th>Role</th><th>Mobile View</th><th></th></tr>';
+        // People MJM Intranet gave this company (Plantation Operation accounts)
+        const list = data.users.filter((u) => !u.mantap_only && match(q, u.name, u.email));
         const row = (u) =>
             '<tr' + (isInactive(u) ? ' class="inact"' : '') + '><td><b>' + esc(u.name || '—') + '</b><span class="em">' + esc(u.email) + '</span></td>' +
-            '<td>' + (u.waiting ? '<span class="tag new">New · waiting for access</span>' : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>') +
-                (isInactive(u) ? '<div class="off">Inactive</div>' : '') + '</td>' +
-            '<td>' + (mdata ? yes(mOf(u) ? mOf(u).web_access : true) : '') + '</td>' +
+            '<td><span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>' + (isInactive(u) ? '<div class="off">Inactive</div>' : '') + '</td>' +
             '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + '</td>' +
             '<td style="text-align:right">' + (u.can_edit || mdata ? '<button class="btn sm" data-edit="' + u.id + '">Edit access</button>' : '') + '</td></tr>';
         const act = list.filter((u) => !isInactive(u)), ina = list.filter(isInactive);
         $('rows').innerHTML = list.length
-            ? act.map(row).join('') + (ina.length ? secRow('Inactive (' + ina.length + ')', 5) + ina.map(row).join('') : '')
-            : '<tr><td colspan="5" class="empty">No one matches.</td></tr>';
+            ? act.map(row).join('') + (ina.length ? secRow('Inactive (' + ina.length + ')', 4) + ina.map(row).join('') : '')
+            : '<tr><td colspan="4" class="empty">No one matches.</td></tr>';
+    }
+    // Mobile View: OPIS PRO people with the Mobile View ticked (or first signed in on MANTAP) + OPP workers
+    const mobilePeople = () => data.users.filter((u) => { const m = mOf(u); return u.mantap_only || (m && m.mobile_access); });
+    function phoneLocs(u) {
+        const m = mOf(u) || {};
+        if (u.mantap_only) return (m.estates || []).length ? esc(m.estates.join(', ')) : '<span class="off">Not placed — set a location</span>';
+        const lm = m.permissions && m.permissions.__loc && m.permissions.__loc[company.id];
+        return Array.isArray(lm) && lm.length ? esc(lm.join(', ')) : '<span class="muted">All locations</span>';
+    }
+    function drawMobileRows(q) {
+        $('uHead').innerHTML = '<tr><th>Name</th><th>Type</th><th class="opt">Location</th><th>Accessible modules</th><th></th></tr>';
+        const people = mdata ? mobilePeople().filter((u) => match(q, u.name, u.email)) : [];
+        const workers = (wdata || []).filter((w) => match(q, w.name, userIdOf(w)));
+        const pRow = (u) =>
+            '<tr' + (isInactive(u) ? ' class="inact"' : '') + '><td><b>' + esc(u.name || '—') + '</b><span class="em">' + esc(u.email) + '</span></td>' +
+            '<td>' + (u.waiting ? '<span class="tag new">New · waiting for access</span>' : '<span class="role hq_user">OPIS PRO user</span>') + '</td>' +
+            '<td class="opt" style="font-size:13px">' + phoneLocs(u) + '</td>' +
+            '<td>' + modTags((mOf(u) || {}).permissions || {}, true) + '</td>' +
+            '<td style="text-align:right"><button class="btn sm" data-edit="' + u.id + '">Edit access</button></td></tr>';
+        const wRow = (w) =>
+            '<tr' + (w.status === 'inactive' ? ' class="inact"' : '') + '><td><b>' + esc(w.name || '—') + '</b><span class="em">' + esc(userIdOf(w)) + '</span>' + (w.waiting ? ' <span class="tag new">New · OPP company not found</span>' : '') + '</td>' +
+            '<td><span class="role estate_user">OPP worker</span></td>' +
+            '<td class="opt" style="font-size:13px">' + ((w.estates || []).length ? esc(w.estates.join(', ')) : '<span class="off">Not placed — set a location</span>') + '</td>' +
+            '<td>' + modTags(w.permissions, true) + '</td>' +
+            '<td style="text-align:right"><button class="btn sm" data-wedit="' + w.id + '">Edit access</button></td></tr>';
+        const actP = people.filter((u) => !isInactive(u)), inaP = people.filter(isInactive);
+        const actW = workers.filter((w) => w.status !== 'inactive'), inaW = workers.filter((w) => w.status === 'inactive');
+        const n = people.length + workers.length;
+        $('rows').innerHTML = n
+            ? actP.map(pRow).join('') + actW.map(wRow).join('') +
+              (inaP.length + inaW.length ? secRow('Inactive (' + (inaP.length + inaW.length) + ')', 5) + inaP.map(pRow).join('') + inaW.map(wRow).join('') : '')
+            : '<tr><td colspan="5" class="empty">' + (q ? 'No one matches.' : 'No one uses the Mobile View in this company yet.') + '</td></tr>';
     }
 
     // ---- Edit dialog
@@ -385,24 +427,19 @@
     }
     $('eTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-etab]'); if (b) showETab(b.dataset.etab); });
     function syncETabs() {
-        if (!$('mWeb')) return;
+        // One part per page: web pages here, phone modules on the Mobile View page
         const inactive = $('eStatus') && $('eStatus').value === 'inactive';
-        const web = !inactive && $('mWeb').checked && !!editing && !editing.mantap_only;
-        const mob = !inactive && $('mMobile').checked;
-        $('eAccRow').style.display = $('eAccK').style.display = inactive ? 'none' : '';
-        const btns = [...document.querySelectorAll('#eTabs [data-etab]')];
-        btns.forEach((b) => { b.style.display = (b.dataset.etab === 'web' ? web : mob) ? '' : 'none'; });
-        $('eTabs').style.display = web || mob ? '' : 'none';
-        const cur = (btns.find((b) => b.classList.contains('on')) || {}).dataset;
-        const want = cur && ((cur.etab === 'web' && web) || (cur.etab === 'mobile' && mob)) ? cur.etab : web ? 'web' : mob ? 'mobile' : null;
-        if (want) showETab(want); else { $('pWebAcc').style.display = $('pMobAcc').style.display = 'none'; }
+        $('eTabs').style.display = 'none';
+        if ($('eAccK')) $('eAccK').style.display = $('eAccRow').style.display = inactive ? 'none' : '';
+        $('pWebAcc').style.display = VIEW === 'web' && !inactive ? '' : 'none';
+        $('pMobAcc').style.display = VIEW === 'mobile' && !inactive ? '' : 'none';
     }
     function openEdit(id) {
         const u = data.users.find((x) => x.id === id);
         if (!u) return;
         editing = u;
         u.roleNow = u.role;
-        $('eName').textContent = 'Edit access for OPIS PRO user: ' + (u.name || u.email);
+        $('eName').textContent = (VIEW === 'mobile' ? 'Mobile View access for: ' : 'Edit access for: ') + (u.name || u.email);
         // A Super Admin has every page (Edit) in every company: show it so
         drawPerms(u.role === 'superadmin' ? Object.fromEntries(data.sections.map((s) => [s.id, 'edit'])) : (u.permissions || {}));
         // Web access (Plantation Operation pages): only when this person is in PORT and you may change it
@@ -423,7 +460,7 @@
         $('eErr').textContent = '';
         btn.disabled = true; btn.textContent = 'Saving…';
         try {
-            if (editing.can_edit) {
+            if (editing.can_edit && VIEW === 'web') {
                 const r = await call({ action: 'save', id: editing.id, role: editing.roleNow, status: status === 'inactive' ? 'inactive' : 'active', permissions: readPerms() });
                 Object.assign(editing, { role: r.user.role, status: r.user.status, permissions: r.user.permissions, configured: true, set_here: true });
             }
@@ -501,47 +538,60 @@
         editing.port = m.port_account !== false;
         const inactive = isInactive(u);
         // Status: a Plantation Operation account per company (when you may change it); MANTAP only: here
-        const canStatus = u.mantap_only ? !!(mdata && m.added) : !!u.can_edit && u.role !== 'superadmin';
+        const canStatus = u.mantap_only ? !!(mdata && m.added) : VIEW === 'web' && !!u.can_edit && u.role !== 'superadmin'; // a Plantation Operation account: set on the web page
         // Web comes from MJM Intranet: someone not in Plantation Operation (e.g. a new OPIS PRO sign-in) gets Mobile only
         const was = inactive && m.inactive && typeof m.inactive === 'object' ? m.inactive : null;
         const webOn = was ? !!was.web : m.web_access, mobOn = was ? !!was.mobile : m.mobile_access;
         const webLocked = u.mantap_only && !webOn;
-        $('eInfo').innerHTML =
-            '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
-            '<span class="k">Status</span><span><select id="eStatus"' + (canStatus ? '' : ' disabled title="' + (u.role === 'superadmin' ? 'Super Admin' : 'You cannot change this person\'s status') + '"') + '>' +
-                '<option value="active"' + (inactive ? '' : ' selected') + '>Active</option><option value="inactive"' + (inactive ? ' selected' : '') + '>Inactive</option></select></span>' +
-            '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
-            '<span class="k">Location</span><span>' + (mdata ? locTicks(m) : esc(company.name)) + '</span>' +
-            '<span class="k">Role</span><span>' + (u.can_edit && !u.mantap_only && u.role !== 'superadmin' && data.roles
+        editing.mrow = m;
+        const statusSel = '<select id="eStatus"' + (canStatus ? '' : ' disabled title="' + (u.role === 'superadmin' ? 'Super Admin' : VIEW === 'mobile' ? 'Set in Plantation Operation → User Access' : 'You cannot change this person\'s status') + '"') + '>' +
+                '<option value="active"' + (inactive ? '' : ' selected') + '>Active</option><option value="inactive"' + (inactive ? ' selected' : '') + '>Inactive</option></select>';
+        const roleRow = '<span class="k">Role</span><span>' + (VIEW === 'web' && u.can_edit && !u.mantap_only && u.role !== 'superadmin' && data.roles
                 ? '<select id="eRole">' + data.roles.concat(data.roles.some((r) => r.value === u.role) ? [] : [{ value: u.role, label: ROLE_LABEL[u.role] || u.role }])
                     .map((r) => '<option value="' + esc(r.value) + '"' + (r.value === u.role ? ' selected' : '') + '>' + esc(ROLE_LABEL[r.value] || r.label) + '</option>').join('') + '</select>'
-                : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role || '—') + '</span>') + '</span>' +
-            (u.origin ? '<span class="k">First sign-in</span><span>' + (u.origin === 'mantap' ? 'MANTAP (OPIS PRO)' : 'MJM Intranet') + '</span>' : '') +
-            '<span class="k" id="eAccK">Access to</span><span id="eAccRow">' + (mdata
-                ? '<span class="ticks"><label' + (webLocked ? ' title="Web access is given in MJM Intranet (Plantation Operation)"' : '') + '><input type="checkbox" id="mWeb"' + (webOn ? ' checked' : '') + (webLocked ? ' disabled' : '') + '> Web</label>' +
-                  '<label><input type="checkbox" id="mMobile"' + (mobOn ? ' checked' : '') + '> Mobile</label></span>'
-                : '<span class="muted">MANTAP access could not be loaded.</span>') + '</span>';
+                : '<span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role || '—') + '</span>') + '</span>';
+        const firstRow = u.origin ? '<span class="k">First sign-in</span><span>' + (u.origin === 'mantap' ? 'MANTAP (OPIS PRO)' : 'MJM Intranet') + '</span>' : '';
+        $('eInfo').innerHTML = VIEW === 'web'
+            // Plantation Operation: the web pages below, and whether they may use the MANTAP Mobile View
+            ? '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
+              '<span class="k">Status</span><span>' + statusSel + '</span>' +
+              '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
+              roleRow + firstRow +
+              '<span class="k" id="eAccK">Access to</span><span id="eAccRow">' + (mdata
+                ? '<span class="ticks"><label title="Then set their phone modules in MANTAP Mobile View → User Access"><input type="checkbox" id="mMobile"' + (mobOn ? ' checked' : '') + '> MANTAP Mobile View</label></span>'
+                : '<span class="muted">MANTAP access could not be loaded.</span>') + '</span>'
+            // Mobile View: locations and phone modules
+            : '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
+              '<span class="k">Status</span><span>' + statusSel + '</span>' +
+              '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
+              '<span class="k">Location</span><span>' + (mdata ? locTicks(m) : esc(company.name)) + '</span>' +
+              (u.mantap_only ? '' : roleRow) + firstRow;
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
-        ['mWeb', 'mMobile', 'eStatus'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncETabs); });
+        ['mMobile', 'eStatus'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncETabs); });
         if ($('eRole')) $('eRole').addEventListener('change', () => {
             const keep = readPerms();
             editing.roleNow = $('eRole').value;
             drawPerms(keep);
         });
-        if (!$('mWeb')) { $('eTabs').style.display = ''; showETab('web'); }
-        else { document.querySelectorAll('#eTabs [data-etab]').forEach((b) => b.classList.toggle('on', b.dataset.etab === (u.mantap_only ? 'mobile' : 'web'))); syncETabs(); }
+        syncETabs();
         editing.m0 = mdata ? JSON.stringify(readMantap()) : ''; // MANTAP part as opened: saved only if changed
     }
     function readMantap() {
-        if (!$('mWeb')) return null;
-        const box = $('editModal');
-        const mobile = $('mMobile').checked;
-        const needEstates = mobile && !editing.port;
+        if (!mdata || !editing.mrow) return null;
+        const m = editing.mrow, box = $('editModal');
+        const web = m.web_access !== false; // MANTAP web: kept as it is (set by MJM Intranet)
+        const kept = {}; [...M_STOCK, ...M_MACH].forEach(([id]) => { if (m.permissions && m.permissions[id] !== undefined) kept[id] = m.permissions[id]; });
+        if (VIEW === 'web') {
+            // Only the Mobile View tick here; the phone modules / locations stay as set on the Mobile View page
+            const mobile = !!($('mMobile') && $('mMobile').checked);
+            return { web, mobile, needEstates: false, estates: m.estates || [], access: mobile ? kept : {}, locs: null };
+        }
+        const needEstates = !editing.port;
         return {
-            web: $('mWeb').checked, mobile, needEstates,
+            web: editing.mantap_only ? !!m.web_access : web, mobile: true, needEstates,
             estates: needEstates ? [...box.querySelectorAll('[data-est]:checked')].map((x) => x.value) : [],
-            access: mobile ? readMods($('mMore'), 'm_') : {},
-            locs: mobile && box.querySelector('[data-mloc]') ? [...box.querySelectorAll('[data-mloc]:checked')].map((x) => x.value) : null,
+            access: readMods($('mMore'), 'm_'),
+            locs: box.querySelector('[data-mloc]') ? [...box.querySelectorAll('[data-mloc]:checked')].map((x) => x.value) : null,
         };
     }
 
@@ -565,10 +615,10 @@
             : '<tr><td colspan="4" class="empty">' + (wdata.length ? 'No one matches.' : 'No OPP workers in this company yet (add them in Worker List).') + '</td></tr>';
     }
     // Main modules only: Web, Stock, Machinery
-    function modTags(p) {
+    function modTags(p, noWeb) {
         const on = (list) => list.some(([id]) => mAccess(p, id) !== 'none');
         const t = [];
-        if (p && p.__web === true) t.push('<span class="mod web">Web</span>');
+        if (!noWeb && p && p.__web === true) t.push('<span class="mod web">Web</span>');
         if (on(M_STOCK)) t.push('<span class="mod">Stock</span>');
         if (on(M_MACH)) t.push('<span class="mod">Machinery</span>');
         return t.length ? t.join('') : '<span class="muted">None</span>';
@@ -576,7 +626,7 @@
     const anyMod = (p) => [...M_STOCK, ...M_MACH].some(([id]) => mAccess(p, id) !== 'none');
     function syncWorker() {
         const inactive = $('wStatus').value === 'inactive';
-        $('wAccK').style.display = $('wAccRow').style.display = inactive ? 'none' : '';
+        $('wAccK').style.display = $('wAccRow').style.display = inactive || VIEW === 'mobile' ? 'none' : '';
         $('wMobAcc').style.display = !inactive && $('wMobile').checked ? '' : 'none';
     }
     function openWorker(id) {
@@ -603,6 +653,7 @@
         $('wWeb').dataset.intranet = intranet ? '1' : '';
         $('wMods').innerHTML = modsHtml(w.permissions || {}, 'w_');
         ['wStatus', 'wMobile'].forEach((id) => $(id).addEventListener('change', syncWorker));
+        if (VIEW === 'mobile') { $('wMobile').checked = true; $('wAccK').style.display = $('wAccRow').style.display = 'none'; }
         syncWorker();
         $('wErr').textContent = '';
         $('wModal').classList.add('open');
@@ -630,7 +681,7 @@
             wEditing.status = status;
             wEditing.waiting = false;
             $('wModal').classList.remove('open');
-            drawWorkers();
+            drawRows();
             toast('Saved.');
         } catch (e) {
             $('wErr').textContent = 'Could not save: ' + (MERR[e.message] || ERR[e.message] || e.message);
@@ -649,7 +700,7 @@
             await call({ action: 'delete', id: w.id }, MFN);
             wdata = wdata.filter((x) => x.id !== w.id);
             $('wModal').classList.remove('open');
-            drawWorkers();
+            drawRows();
             toast('Deleted.');
         } catch (e) {
             $('wErr').textContent = 'Could not delete: ' + (MERR[e.message] || ERR[e.message] || e.message);
@@ -659,12 +710,12 @@
     $('wq').addEventListener('input', () => wdata && drawWorkers());
 
     function showTab() {
-        document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
         const ready = !!data;
-        $('bar').style.display = $('wrap').style.display = tab === 'users' && ready ? '' : 'none';
-        $('wBar').style.display = $('wWrap').style.display = tab === 'workers' && wdata ? '' : 'none';
-        if (tab === 'workers' && ready && !wdata) note('OPP workers could not be loaded for ' + esc(company.name) + '.', 'err');
-        else if (ready) note(tab === 'users' && data.me.role === 'admin' ? 'As Admin of ' + esc(data.company.name) + ' you manage its Intranet HQ Users, Site OPP Users and Estate Users.' : '', 'info');
+        $('bar').style.display = $('wrap').style.display = ready ? '' : 'none';
+        $('wBar').style.display = $('wWrap').style.display = 'none';
+        if (VIEW === 'mobile' && ready && !mdata) note('MANTAP people could not be loaded for ' + esc(company.name) + '.', 'err');
+        else if (VIEW === 'mobile' && ready && !wdata) note('OPP workers could not be loaded for ' + esc(company.name) + '.', 'err');
+        else if (ready) note(VIEW === 'web' && data.me.role === 'admin' ? 'As Admin of ' + esc(data.company.name) + ' you manage its Intranet HQ Users, Site OPP Users and Estate Users.' : '', 'info');
     }
     $('tabs').addEventListener('click', (e) => {
         const b = e.target.closest('[data-tab]');
@@ -724,7 +775,6 @@
         }
         if (wv) wdata = (wv.workers || []).filter((w) => !w.intranet);
         drawRows();
-        if (wdata) drawWorkers();
         showTab();
     }
 
