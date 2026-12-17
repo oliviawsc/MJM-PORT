@@ -843,18 +843,17 @@ async function loadFromSupabase() {
         const _liveSession = loadSession();
         if (_liveSession && _liveSession.role !== 'superadmin' && _liveSession.email) {
             try {
-                const _freshUser = await fetchUserByEmail(_liveSession.email);
-                if (_freshUser) {
+                // Access is per company (PORT → User Access): read this person's row for the
+                // company open now; only without one does their general access apply.
+                // (Locations stay as they are: they come from the Intranet for the company.)
+                const _fresh = await fetchMyCompanyAccess(_liveSession);
+                if (_fresh) {
                     const _permsBefore = JSON.stringify(_liveSession.permissions);
-                    const _permsAfter  = JSON.stringify(_freshUser.permissions);
-                    if (_permsBefore !== _permsAfter || _liveSession.role !== _freshUser.role) {
-                        const _refreshed = {
-                            ..._liveSession,
-                            name:        _freshUser.name,
-                            estates:     _freshUser.estates,
-                            permissions: _freshUser.permissions,
-                            role:        _freshUser.role,
-                        };
+                    const _permsAfter  = JSON.stringify(_fresh.permissions);
+                    if (_permsBefore !== _permsAfter || _liveSession.role !== _fresh.role) {
+                        const _refreshed = { ..._liveSession, permissions: _fresh.permissions, role: _fresh.role };
+                        if (_fresh.name) _refreshed.name = _fresh.name;
+                        if (_liveSession.company_id) _refreshed.company_access = { ...(_liveSession.company_access || {}), [_liveSession.company_id]: { role: _fresh.role, permissions: _fresh.permissions, status: _fresh.status } };
                         saveSession(_refreshed);
                         applyNavPermissions(_refreshed);
                     }
@@ -6681,6 +6680,24 @@ async function fetchUsersFromSupabase() {
 
 // Look up a single user by email directly against Supabase (used at
 // login time so any device sees the latest account, not a stale cache).
+/** This person's current access for the company open now: their PORT → User Access row for it,
+ *  else their general access (port_users). null when it cannot be read (keep what the session has). */
+async function fetchMyCompanyAccess(session) {
+    if (session.company_id) {
+        const { data, error } = await supabaseClient
+            .from('port_user_company_access').select('role, permissions, status')
+            .eq('email', String(session.email || '').toLowerCase()).eq('company_id', session.company_id).maybeSingle();
+        if (error) return null; // e.g. offline: keep the session's access
+        if (data) return {
+            role: data.role,
+            permissions: Object.assign({}, data.permissions || {}, { __role: data.role, __configured: true }),
+            status: data.status === 'inactive' ? 'inactive' : 'active',
+        };
+    }
+    const u = await fetchUserByEmail(session.email);
+    return u ? { role: u.role, permissions: u.permissions, status: u.status, name: u.name } : null;
+}
+
 async function fetchUserByEmail(email) {
     try {
         const { data, error } = await supabaseClient
@@ -7577,7 +7594,7 @@ function applyNavPermissions(session) {
 
     // Show/hide admin-only home page cards
     const homeCardSettings  = document.getElementById('homeCardSettings');
-    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin && !isHQ);
+    if (homeCardSettings)  homeCardSettings.classList.toggle('hidden', !isSuperAdmin && !isAdmin);
 
     // Dashboard home card: visible only if dashboard is accessible
     const homeCardDashboard = document.getElementById('homeCardDashboard');
