@@ -103,7 +103,7 @@
             <div class="co-pick" id="coPick" style="display:none;"><button type="button" class="co-btn" id="coBtn" aria-haspopup="listbox"></button><div class="co-menu" id="coMenu" role="listbox"></div></div>
             <div class="co-pick" id="esPick" style="display:none;"><button type="button" class="co-btn es-btn" id="esBtn" aria-haspopup="listbox" title="Location"></button><div class="co-menu" id="esMenu" role="listbox"></div></div>
         </div>
-        <div class="title">Plantation Operation</div>
+        <div class="title" id="pgTitle">Plantation Operation</div>
         <div class="who" id="who"></div>
     </div></header>
     <main>
@@ -111,7 +111,6 @@
         <div class="grid" id="grid"></div>
         <!-- MANTAP tile (Admins): a second page with two buttons, Mobile View and its User Access -->
         <div id="mtpPage" style="display:none;">
-            <div class="sub-head"><button type="button" class="sub-back" id="mtpBack">&lsaquo; Back</button><h3>MANTAP</h3><span></span></div>
             <div class="grid" id="mtpGrid"></div>
         </div>
     </main>
@@ -567,14 +566,15 @@
             document.getElementById('mtpPage').style.display = on ? '' : 'none';
             document.getElementById('grid').style.display = on ? 'none' : '';
             document.getElementById('note').style.display = on ? 'none' : '';
+            document.getElementById('pgTitle').textContent = on ? 'MANTAP' : 'Plantation Operation'; // the page's title is MANTAP here
             if (!on) return;
             const acc = new URL(appLink('access'), location.href);
             acc.searchParams.set('view', 'mobile');
             const mt = MODULES.find((x) => x.module === 'mantap'), ac = MODULES.find((x) => x.module === 'access');
             const tile = (href, bg, icon, title, sub) => '<a class="tile" href="' + esc(href) + '"><span class="ic" style="background:' + bg + '">' + icon + '</span><h2>' + esc(title) + '<small>' + esc(sub) + '</small></h2></a>';
             document.getElementById('mtpGrid').innerHTML =
-                tile(appLink('mantap'), mt.bg, mt.icon, 'Mobile View', 'Open MANTAP') +
-                tile(acc.pathname + acc.search, ac.bg, ac.icon, 'User Access', 'Mobile View');
+                tile(appLink('mantap'), mt.bg, mt.icon, 'Open Mantap Apps', 'Mobile View') +
+                tile(acc.pathname + acc.search, ac.bg, ac.icon, 'User Access for Mantap', 'Who can use which modules');
             window.scrollTo(0, 0);
         }
         document.getElementById('grid').addEventListener('click', function (e) {
@@ -585,7 +585,12 @@
             history.pushState({ mantap: true }, '', location.pathname + location.search + '#mantap');
             showMantapPage(true);
         });
-        document.getElementById('mtpBack').onclick = () => { if (history.state && history.state.mantap) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showMantapPage(false); } };
+        // On the MANTAP page the top-left back button returns to the modules (not to the Intranet)
+        document.getElementById('back').addEventListener('click', (e) => {
+            if (document.getElementById('mtpPage').style.display === 'none') return;
+            e.preventDefault();
+            if (history.state && history.state.mantap) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showMantapPage(false); }
+        });
         window.addEventListener('popstate', () => showMantapPage(location.hash === '#mantap' && isAdmin()));
         if (location.hash === '#mantap' && isAdmin() && document.querySelector('#grid a.tile[data-module="mantap"]')) showMantapPage(true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
