@@ -881,7 +881,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_round">Round</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterRpRound" onchange="applyFilterRpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterRpRound" onchange="fopsFirstPage('roundProgressBody');applyFilterRpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Rounds —</option>
                             </select>
                         </div>
@@ -889,11 +889,24 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="manuring_lbl_fertilizer">Fertilizer</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterRpFertilizer" onchange="applyFilterRpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterRpFertilizer" onchange="fopsFirstPage('roundProgressBody');applyFilterRpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Fertilizers —</option>
                             </select>
                         </div>
                     </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <span>Show</span>
+                        <select id="roundProgressBodyPageSize" onchange="onFopsPageSizeChange('roundProgressBody')"
+                            class="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                        <span>entries</span>
+                    </div>
+                    <span id="roundProgressBodyPageInfo" class="text-xs text-gray-500"></span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-sm" style="border-collapse:collapse;">
@@ -909,6 +922,7 @@ var APP_BUILD = '20261211-135';
                         <tbody id="roundProgressBody"></tbody>
                     </table>
                 </div>
+                <div id="roundProgressBodyPagination" class="flex flex-wrap items-center justify-center gap-1 mt-4"></div>
             </div>
 
             <!-- Manuring Application History (moved from Manuring Program) -->
@@ -919,7 +933,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_round">Round</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterRpBlockRound" onchange="applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterRpBlockRound" onchange="fopsFirstPage('roundProgressBlockBody');applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Rounds —</option>
                             </select>
                         </div>
@@ -927,7 +941,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="manuring_lbl_fertilizer">Fertilizer</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterRpBlockFertilizer" onchange="applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterRpBlockFertilizer" onchange="fopsFirstPage('roundProgressBlockBody');applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Fertilizers —</option>
                             </select>
                         </div>
@@ -935,11 +949,24 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_block">Block</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterRpBlock" onchange="applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterRpBlock" onchange="fopsFirstPage('roundProgressBlockBody');applyFilterRpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Blocks —</option>
                             </select>
                         </div>
                     </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <span>Show</span>
+                        <select id="roundProgressBlockBodyPageSize" onchange="onFopsPageSizeChange('roundProgressBlockBody')"
+                            class="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                        <span>entries</span>
+                    </div>
+                    <span id="roundProgressBlockBodyPageInfo" class="text-xs text-gray-500"></span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-sm" style="border-collapse:collapse;">
@@ -956,6 +983,7 @@ var APP_BUILD = '20261211-135';
                         <tbody id="roundProgressBlockBody"></tbody>
                     </table>
                 </div>
+                <div id="roundProgressBlockBodyPagination" class="flex flex-wrap items-center justify-center gap-1 mt-4"></div>
             </div>
 
         </section>
@@ -978,11 +1006,24 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_round">Round</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterMpRound" onchange="applyFilterMpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterMpRound" onchange="fopsFirstPage('mpByRoundBody');applyFilterMpRound()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Rounds —</option>
                             </select>
                         </div>
                     </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <span>Show</span>
+                        <select id="mpByRoundBodyPageSize" onchange="onFopsPageSizeChange('mpByRoundBody')"
+                            class="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                        <span>entries</span>
+                    </div>
+                    <span id="mpByRoundBodyPageInfo" class="text-xs text-gray-500"></span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-sm" style="border-collapse:collapse;">
@@ -997,6 +1038,7 @@ var APP_BUILD = '20261211-135';
                         <tbody id="mpByRoundBody"></tbody>
                     </table>
                 </div>
+                <div id="mpByRoundBodyPagination" class="flex flex-wrap items-center justify-center gap-1 mt-4"></div>
             </div>
 
             <!-- ── b) Maintenance Progress by Block ── -->
@@ -1007,7 +1049,7 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_round">Round</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterMpBlockRound" onchange="applyFilterMpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterMpBlockRound" onchange="fopsFirstPage('mpByBlockBody');applyFilterMpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Rounds —</option>
                             </select>
                         </div>
@@ -1015,11 +1057,24 @@ var APP_BUILD = '20261211-135';
                     <div class="bg-gray-50 rounded-xl border border-gray-200" style="min-height:58px;">
                         <p class="text-xs font-bold text-green-900 px-2.5 pt-2 pb-0.5" data-i18n="col_block">Block</p>
                         <div class="px-2.5 pb-1.5">
-                            <select id="filterMpBlock" onchange="applyFilterMpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
+                            <select id="filterMpBlock" onchange="fopsFirstPage('mpByBlockBody');applyFilterMpBlock()" class="w-full text-xs text-green-800 bg-transparent border-0 focus:outline-none cursor-pointer">
                                 <option value="">— All Blocks —</option>
                             </select>
                         </div>
                     </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <span>Show</span>
+                        <select id="mpByBlockBodyPageSize" onchange="onFopsPageSizeChange('mpByBlockBody')"
+                            class="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                        <span>entries</span>
+                    </div>
+                    <span id="mpByBlockBodyPageInfo" class="text-xs text-gray-500"></span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-sm" style="border-collapse:collapse;">
@@ -1037,6 +1092,7 @@ var APP_BUILD = '20261211-135';
                         <tbody id="mpByBlockBody"></tbody>
                     </table>
                 </div>
+                <div id="mpByBlockBodyPagination" class="flex flex-wrap items-center justify-center gap-1 mt-4"></div>
             </div>
 
             <!-- ── Claim Entry Form (below Progress by Block table) ── -->
@@ -1338,6 +1394,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261218b"></script>
+<script src="./lib.js?v=20261218c"></script>
 </body>
 </html>
