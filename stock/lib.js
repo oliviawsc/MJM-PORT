@@ -1477,7 +1477,7 @@ function saveTransaction() {
             });
         });
         save(STORAGE_KEYS.transactions, transactions);
-        document.getElementById('txnForm').reset();
+        document.getElementById('txnForm').reset(); updateTxnNotesCount('txnRemarks');
         _setTxnDateToday();
         document.getElementById('txnRowsBody').innerHTML = '';
         document.getElementById('txnManuringWrap').classList.add('hidden');
@@ -1527,7 +1527,7 @@ function saveTransaction() {
     };
     transactions.push(newTxn);
     save(STORAGE_KEYS.transactions, transactions);
-    document.getElementById('txnForm').reset();
+    document.getElementById('txnForm').reset(); updateTxnNotesCount('txnRemarks');
     _setTxnDateToday();
     document.getElementById('txnManuringWrap').classList.add('hidden');
     document.getElementById('txnMaintWrap').classList.add('hidden');
@@ -2368,6 +2368,15 @@ function calcBalanceUpTo(itemId, refTxn) {
         }, 0);
 }
 
+// Notes (stored as remarks): safe to put in HTML text and attributes
+function _escNote(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function updateTxnNotesCount(id) {
+    const el = document.getElementById(id), c = document.getElementById(id + 'Count');
+    if (el && c) c.textContent = `${el.value.length} / 500`;
+}
+
 function renderSummary() {
     currentFilteredTxns = getFilteredTransactions();
     const body = document.getElementById('summaryBody');
@@ -2392,7 +2401,7 @@ function renderSummary() {
     if (sizeSel && sizeSel.value !== String(txnPageSize)) sizeSel.value = String(txnPageSize);
 
     if (total === 0) {
-        body.innerHTML = '<tr><td colspan="10" class="px-3 py-4 text-center text-gray-500">No transactions match the current filters.</td></tr>';
+        body.innerHTML = '<tr><td colspan="11" class="px-3 py-4 text-center text-gray-500">No transactions match the current filters.</td></tr>';
         _renderTxnPagination(0, 1);
         return;
     }
@@ -2454,6 +2463,7 @@ function renderSummary() {
             <td class="${cellCls}" data-label="${d.col_round}">${roundHtml}</td>
             <td class="${cellCls} font-bold" data-label="${d.col_balance}">${balanceDisplay}</td>
             <td class="${cellCls}" data-label="${d.col_user}">${t.user}</td>
+            <td class="px-3 py-2 text-left border border-green-100 text-gray-600 italic${t.remarks ? '' : ' em-empty'}" data-label="${d.col_notes || 'Notes'}" style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${_escNote(t.remarks)}" onclick="if(this.scrollWidth>this.clientWidth)alert(this.title)">${t.remarks ? _escNote(t.remarks) : '<span class="text-gray-300 text-xs" style="font-style:normal">—</span>'}</td>
             <td class="${cellCls}">
                 ${t.picture
                     ? `<span style="position:relative;display:inline-block;"><img src="${t.picture}" onclick="viewTxnPicture(${t.id})" title="Click to enlarge"
@@ -2619,7 +2629,7 @@ document.getElementById('exportExcelBtn')?.addEventListener('click', () => {
         Unit: t.unit,
         Location: t.location,
         'Manuring Round': t.manuringRoundName || '',
-        Remarks: t.remarks,
+        Notes: t.remarks || '',
         User: t.user
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -4813,6 +4823,8 @@ function openEditTxnModal(id) {
     document.getElementById('editTxnCategory').value = t.category;
     document.getElementById('editTxnItemName').value = t.itemName;
     document.getElementById('editTxnDate').value     = t.date;
+    const editNotes = document.getElementById('editTxnRemarks'); // only on Record Stock
+    if (editNotes) { editNotes.value = t.remarks || ''; updateTxnNotesCount('editTxnRemarks'); }
     selectEditTxnType(t.type);
 
     // Look up item to determine defaultQtyUnit
@@ -5002,7 +5014,8 @@ function saveEditTransaction() {
         type:              txnType,
         qty:               finalQty,
         location:          document.getElementById('editTxnLocation').value,
-        remarks:           t.remarks || '',
+        // page without the Notes box: keep the note as it was
+        remarks:           document.getElementById('editTxnRemarks') ? document.getElementById('editTxnRemarks').value.trim() : (t.remarks || ''),
         picture:           newPicture,
         pictures:          editPhotos.length ? editPhotos : null,
         _photoSync:     photosChanged || !!t._photoSync,
@@ -5175,6 +5188,10 @@ const I18N = {
         col_remarks:         'Remarks',
         col_balance:         'Balance',
         col_user:            'User',
+        col_notes:           'Notes',
+        txn_lbl_notes:       'Notes',
+        txn_notes_ph:        'e.g. DO no., supplier, reason for adjustment',
+        txt_optional:        '(Optional)',
         col_action:          'Action',
         col_min_threshold:   'Min Threshold',
         col_round:           'Round',
@@ -5712,6 +5729,10 @@ const I18N = {
         col_remarks:         'Catatan',
         col_balance:         'Baki',
         col_user:            'Pengguna',
+        col_notes:           'Catatan',
+        txn_lbl_notes:       'Catatan',
+        txn_notes_ph:        'cth. No. DO, pembekal, sebab pelarasan',
+        txt_optional:        '(Pilihan)',
         col_action:          'Tindakan',
         col_min_threshold:   'Had Minimum',
         col_round:           'Pusingan',
