@@ -986,6 +986,12 @@ var APP_BUILD = '20261211-135';
                         </button>
                     </div>
 
+                    <!-- Notes (optional, saved as remarks) -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_notes">Notes</span> <span class="text-gray-400 font-normal text-xs ml-1" data-i18n="txt_optional">(Optional)</span></label>
+                        <textarea id="txnRemarks" rows="2" maxlength="500" oninput="updateTxnNotesCount('txnRemarks')" data-i18n-placeholder="txn_notes_ph" placeholder="e.g. DO no., supplier, reason for adjustment" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" style="font-family:Inter,sans-serif;font-size:14px;resize:vertical;"></textarea>
+                        <div id="txnRemarksCount" style="text-align:right;font-size:11px;color:#94A3B8;margin-top:2px;">0 / 500</div>
+                    </div>
                     <!-- Picture upload — mandatory before saving -->
                     <div class="md:col-span-2">
                         <label class="block text-sm font-semibold mb-1">
@@ -1126,6 +1132,7 @@ var APP_BUILD = '20261211-135';
                                 <th class="px-3 py-2 text-center border border-green-200">Round</th>
                                 <th class="px-3 py-2 text-center border border-green-200" data-i18n="col_balance">Balance</th>
                                 <th class="px-3 py-2 text-center border border-green-200" data-i18n="col_user">User</th>
+                                <th class="px-3 py-2 text-center border border-green-200" data-i18n="col_notes">Notes</th>
                                 <th class="px-3 py-2 text-center border border-green-200">Photo</th>
                                 <th class="px-3 py-2 text-center border border-green-200" data-i18n="col_action">Action</th>
                             </tr>
@@ -1294,6 +1301,12 @@ var APP_BUILD = '20261211-135';
                     <option value="None/Storage" data-i18n="opt_none_storage">None/Storage</option>
                 </select>
             </div>
+            <!-- Notes (optional, saved as remarks) -->
+            <div class="md:col-span-2">
+                <label class="block text-sm font-semibold mb-1"><span data-i18n="txn_lbl_notes">Notes</span> <span class="text-gray-400 font-normal text-xs ml-1" data-i18n="txt_optional">(Optional)</span></label>
+                        <textarea id="editTxnRemarks" rows="2" maxlength="500" oninput="updateTxnNotesCount('editTxnRemarks')" data-i18n-placeholder="txn_notes_ph" placeholder="e.g. DO no., supplier, reason for adjustment" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" style="font-family:Inter,sans-serif;font-size:14px;resize:vertical;"></textarea>
+                        <div id="editTxnRemarksCount" style="text-align:right;font-size:11px;color:#94A3B8;margin-top:2px;">0 / 500</div>
+            </div>
             <!-- Supporting picture - dashed card -->
             <div class="md:col-span-2">
                 <label class="block text-sm font-semibold mb-1">
@@ -1355,6 +1368,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261217a"></script>
+<script src="./lib.js?v=20261218a"></script>
 </body>
 </html>
