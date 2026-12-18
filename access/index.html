@@ -118,7 +118,10 @@
         .kv > .k::after { content: ' :'; }
         .kv .ticks { margin: 0; }
         .kv .ticks.col { flex-direction: column; align-items: flex-start; gap: 6px; }
-        .grp.off .perm.sub { display: none; }
+        .grp:not(.open) .perm.sub { display: none; }
+        .perm.main .gt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+        .perm.main .exp { width: 22px; height: 22px; border: 0; background: none; padding: 0; cursor: pointer; color: #64748B; font-size: 12px; transition: transform .15s; }
+        .grp.open .perm.main .exp { transform: rotate(90deg); }
         .lgrps { display: flex; flex-direction: column; gap: 8px; }
         .lgh { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; color: #334155; cursor: pointer; }
         .lgrp .ticks { padding-left: 22px; margin-top: 4px; }
@@ -177,7 +180,7 @@
             <button type="button" class="on" data-etab="web" role="tab">Web access</button>
             <button type="button" data-etab="mobile" role="tab">Mobile access</button>
         </div>
-        <div id="pWebAcc"><div id="ePerms"></div></div>
+        <div id="pWebAcc"><div id="ePerms"></div><div id="eMob"></div></div>
         <div id="pMobAcc" style="display:none"><div id="mMore"></div></div>
         <p class="ferr" id="eErr"></p>
         <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="eSave">Save</button></div>
@@ -391,9 +394,14 @@
         if (items.length === 1) return '<div class="grp"><div class="perm main"><span>' + esc(title) + '</span>' + segOf(items[0][0], val(items[0][0]), opts) + '</div></div>';
         const vals = items.map(([n]) => val(n));
         const same = vals.every((v) => v === vals[0]) ? vals[0] : null;
-        return '<div class="grp' + (same === 'none' ? ' off' : '') + '"><div class="perm main"><span>' + esc(title) + '</span>' + segOf('g_' + (gSeq++), same, opts) + '</div>' +
+        return '<div class="grp"><div class="perm main"><span class="gt" data-exp><button type="button" class="exp" aria-label="Show pages">▶</button>' + esc(title) + '</span>' + segOf('g_' + (gSeq++), same, opts) + '</div>' +
             items.map(([n, l]) => '<div class="perm sub"><span>' + esc(l) + '</span>' + segOf(n, val(n), opts) + '</div>').join('') + '</div>';
     }
+    // A module's pages are folded: the arrow (or its name) opens / closes them
+    document.addEventListener('click', (e) => {
+        const t = e.target.closest && e.target.closest('[data-exp]');
+        if (t) t.closest('.grp').classList.toggle('open');
+    });
     // Main row ↔ its pages
     document.addEventListener('change', (e) => {
         const r = e.target;
@@ -401,7 +409,7 @@
         const box = r.closest('.grp');
         const subs = [...box.querySelectorAll('.perm.sub')];
         if (!subs.length) return;
-        if (r.name.startsWith('g_')) box.classList.toggle('off', r.value === 'none');
+        if (r.name.startsWith('g_')) box.classList.toggle('open', r.value !== 'none'); // set a module: its pages open to choose from
         if (r.name.startsWith('g_')) subs.forEach((row) => { const x = row.querySelector('input[value="' + r.value + '"]'); if (x) x.checked = true; });
         else {
             const vals = subs.map((row) => (row.querySelector('input:checked') || {}).value);
@@ -556,10 +564,7 @@
             ? '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
               '<span class="k">Status</span><span>' + statusSel + '</span>' +
               '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
-              roleRow + firstRow +
-              '<span class="k" id="eAccK">Access to</span><span id="eAccRow">' + (mdata
-                ? '<span class="ticks"><label title="Then set their phone modules in MANTAP Mobile View → User Access"><input type="checkbox" id="mMobile"' + (mobOn ? ' checked' : '') + '> MANTAP Mobile View</label></span>'
-                : '<span class="muted">MANTAP access could not be loaded.</span>') + '</span>'
+              roleRow + firstRow
             // Mobile View: locations and phone modules
             : '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
               '<span class="k">Status</span><span>' + statusSel + '</span>' +
@@ -567,7 +572,12 @@
               '<span class="k">Location</span><span>' + (mdata ? locTicks(m) : esc(company.name)) + '</span>' +
               (u.mantap_only ? '' : roleRow) + firstRow;
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
-        ['mMobile', 'eStatus'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncETabs); });
+        // MANTAP Mobile View: a module like the others (its phone modules are set on the Mobile View page)
+        $('eMob').innerHTML = VIEW === 'web' && mdata
+            ? '<div class="grp"><div class="perm main"><span title="Then set their phone modules in MANTAP → User Access · Mobile View">📱 MANTAP Mobile View</span>' +
+              segOf('x_mobile', mobOn ? 'edit' : 'none', [['none', 'None', ''], ['edit', 'Can use', 'e']]) + '</div></div>'
+            : '';
+        if ($('eStatus')) $('eStatus').addEventListener('change', syncETabs);
         if ($('eRole')) $('eRole').addEventListener('change', () => {
             const keep = readPerms();
             editing.roleNow = $('eRole').value;
@@ -583,7 +593,8 @@
         const kept = {}; [...M_STOCK, ...M_MACH].forEach(([id]) => { if (m.permissions && m.permissions[id] !== undefined) kept[id] = m.permissions[id]; });
         if (VIEW === 'web') {
             // Only the Mobile View tick here; the phone modules / locations stay as set on the Mobile View page
-            const mobile = !!($('mMobile') && $('mMobile').checked);
+            const r = $('eMob').querySelector('input[name="x_mobile"]:checked');
+            const mobile = !!r && r.value === 'edit';
             return { web, mobile, needEstates: false, estates: m.estates || [], access: mobile ? kept : {}, locs: null };
         }
         const needEstates = !editing.port;
