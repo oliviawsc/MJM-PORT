@@ -76,6 +76,11 @@
         @keyframes s { to { transform: rotate(360deg); } }
         footer { text-align: center; font-size: 12px; color: #94A3B8; padding: 10px; }
         @media (max-width: 640px) { .who .me { display: none; } .top .in { grid-template-columns: auto 1fr auto; } .title { font-size: 16px; } .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; } }
+        .sub-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; max-width: 700px; margin: 0 auto 18px; }
+        .sub-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: #0F172A; }
+        .sub-back { justify-self: start; border: 1px solid #E2E8F0; background: rgba(255,255,255,.86); border-radius: 12px; padding: 8px 14px; font-weight: 600; color: #334155; cursor: pointer; font-size: 14px; }
+        .sub-back:hover { background: #fff; }
+        #mtpGrid { grid-template-columns: repeat(2, 160px); }
         .pick { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
         .pick.open { display: flex; }
         .pick .box { background: #fff; border-radius: 18px; padding: 20px; width: 100%; max-width: 380px; box-shadow: 0 20px 50px rgba(15,23,42,.25); }
@@ -104,12 +109,11 @@
     <main>
         <div id="note"></div>
         <div class="grid" id="grid"></div>
-        <div class="pick" id="mtpPick"><div class="box">
-            <h3>MANTAP · Mobile View</h3>
-            <a id="mtpOpen" href="#"><span class="ic" style="background:#0F766E"></span><span>Mobile View<small>Open MANTAP</small></span></a>
-            <a id="mtpAccess" href="#"><span class="ic" style="background:#7C2D12"></span><span>User Access · Mobile View<small>Who sees which modules on the phone</small></span></a>
-            <button type="button" id="mtpClose">Cancel</button>
-        </div></div>
+        <!-- MANTAP tile (Admins): a second page with two buttons, Mobile View and its User Access -->
+        <div id="mtpPage" style="display:none;">
+            <div class="sub-head"><button type="button" class="sub-back" id="mtpBack">&lsaquo; Back</button><h3>MANTAP</h3><span></span></div>
+            <div class="grid" id="mtpGrid"></div>
+        </div>
     </main>
 
 <script>
@@ -556,23 +560,34 @@
             }
             window.location.href = dest;
         }, true);
-        // MANTAP tile: Admins choose Mobile View or its User Access (who sees which phone modules)
+        // MANTAP tile: Admins go to a second page with two buttons, Mobile View and its User Access
+        // (who sees which phone modules). The browser's back button returns to the modules.
+        const isAdmin = () => Boolean(liveSession && (liveSession.role === 'admin' || liveSession.role === 'superadmin'));
+        function showMantapPage(on) {
+            document.getElementById('mtpPage').style.display = on ? '' : 'none';
+            document.getElementById('grid').style.display = on ? 'none' : '';
+            document.getElementById('note').style.display = on ? 'none' : '';
+            if (!on) return;
+            const acc = new URL(appLink('access'), location.href);
+            acc.searchParams.set('view', 'mobile');
+            const mt = MODULES.find((x) => x.module === 'mantap'), ac = MODULES.find((x) => x.module === 'access');
+            const tile = (href, bg, icon, title, sub) => '<a class="tile" href="' + esc(href) + '"><span class="ic" style="background:' + bg + '">' + icon + '</span><h2>' + esc(title) + '<small>' + esc(sub) + '</small></h2></a>';
+            document.getElementById('mtpGrid').innerHTML =
+                tile(appLink('mantap'), mt.bg, mt.icon, 'Mobile View', 'Open MANTAP') +
+                tile(acc.pathname + acc.search, ac.bg, ac.icon, 'User Access', 'Mobile View');
+            window.scrollTo(0, 0);
+        }
         document.getElementById('grid').addEventListener('click', function (e) {
             if (e.defaultPrevented) return;
             const tile = e.target.closest('a.tile[data-module="mantap"]');
-            if (!tile || !liveSession || !(liveSession.role === 'admin' || liveSession.role === 'superadmin')) return;
+            if (!tile || !isAdmin()) return;
             e.preventDefault();
-            const acc = new URL(appLink('access'), location.href);
-            acc.searchParams.set('view', 'mobile');
-            document.getElementById('mtpOpen').href = appLink('mantap');
-            document.getElementById('mtpAccess').href = acc.pathname + acc.search;
-            const mt = MODULES.find((x) => x.module === 'mantap'), ac = MODULES.find((x) => x.module === 'access');
-            document.querySelector('#mtpOpen .ic').innerHTML = mt.icon;
-            document.querySelector('#mtpAccess .ic').innerHTML = ac.icon;
-            document.getElementById('mtpPick').classList.add('open');
+            history.pushState({ mantap: true }, '', location.pathname + location.search + '#mantap');
+            showMantapPage(true);
         });
-        document.getElementById('mtpClose').onclick = () => document.getElementById('mtpPick').classList.remove('open');
-        document.getElementById('mtpPick').addEventListener('click', (e) => { if (e.target.id === 'mtpPick') e.target.classList.remove('open'); });
+        document.getElementById('mtpBack').onclick = () => { if (history.state && history.state.mantap) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showMantapPage(false); } };
+        window.addEventListener('popstate', () => showMantapPage(location.hash === '#mantap' && isAdmin()));
+        if (location.hash === '#mantap' && isAdmin() && document.querySelector('#grid a.tile[data-module="mantap"]')) showMantapPage(true);
         document.getElementById('coBtn').onclick = () => document.getElementById('coMenu').classList.toggle('open');
         document.addEventListener('click', (e) => { if (!e.target.closest('#coPick')) document.getElementById('coMenu').classList.remove('open'); });
         document.getElementById('esBtn').onclick = () => document.getElementById('esMenu').classList.toggle('open');
