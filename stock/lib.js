@@ -5483,6 +5483,8 @@ const I18N = {
         mp_col_total_area:   'Total Block Area (Ha)',
         mp_col_claimed:      'Total Claimed (Ha)',
         mp_col_claimed_area: 'Claimed Area (Ha)',
+        mp_n_claims:         '{n} claims',
+        mp_col_month_claim:  'Month of Claim',
         mp_col_block_area:   'Block Area (Ha)',
         mp_col_pct:          '% Progress',
         mp_col_total_qty:    'Total Qty Used',
@@ -6025,6 +6027,8 @@ const I18N = {
         mp_col_total_area:   'Jumlah Kawasan Blok (Ha)',
         mp_col_claimed:      'Jumlah Dituntut (Ha)',
         mp_col_claimed_area: 'Kawasan Dituntut (Ha)',
+        mp_n_claims:         '{n} tuntutan',
+        mp_col_month_claim:  'Bulan Tuntutan',
         mp_col_block_area:   'Kawasan Blok (Ha)',
         mp_col_pct:          '% Kemajuan',
         mp_col_total_qty:    'Jumlah Kuantiti Digunakan',
@@ -9043,25 +9047,65 @@ function renderMpByRound() {
     });
 }
 
-/** b) Maintenance Progress by Block */
+/** b) Maintenance Progress by Block
+ *  One combined row per round + block (claims added up across all months).
+ *  A row with more than one claim opens to show one row per month claim,
+ *  each with its own Edit / Delete buttons. */
+const mpExpandedGroups = new Set();
+
+/** 'YYYY-MM' -> 'Jan 2026' */
+function formatMpMonth(ym) {
+    if (!ym) return '';
+    const [y, m] = String(ym).split('-');
+    const names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const name = names[parseInt(m, 10) - 1];
+    return name ? `${name} ${y}` : String(ym);
+}
+
+/** First to last month of a sorted list: 'Jan – Feb 2026', 'Nov 2025 – Feb 2026' or 'Feb 2026' */
+function formatMpMonthRange(months) {
+    const list = months.filter(Boolean);
+    if (list.length === 0) return '';
+    const first = list[0], last = list[list.length - 1];
+    if (first === last) return formatMpMonth(first);
+    const [fy] = first.split('-'), [ly] = last.split('-');
+    const firstLabel = fy === ly ? formatMpMonth(first).split(' ')[0] : formatMpMonth(first);
+    return `${firstLabel} – ${formatMpMonth(last)}`;
+}
+
+function toggleMpBlockGroup(key) {
+    if (mpExpandedGroups.has(key)) mpExpandedGroups.delete(key);
+    else mpExpandedGroups.add(key);
+    renderMpByBlock();
+}
+
 function renderMpByBlock() {
     const body = document.getElementById('mpByBlockBody');
     if (!body) return;
     body.innerHTML = '';
 
     if (maintClaims.length === 0) {
-        body.innerHTML = '<tr><td colspan="6" class="px-3 py-3 text-center text-gray-400">No claims recorded yet.</td></tr>';
+        body.innerHTML = '<tr><td colspan="7" class="px-3 py-3 text-center text-gray-400">No claims recorded yet.</td></tr>';
         return;
     }
+
+    const dict = I18N[currentLang] || I18N['en'];
+    const claimsLabel = n => (dict.mp_n_claims || '{n} claims').replace('{n}', n);
 
     // Group claims by roundId + blockName (aggregate across ALL months)
     const grouped = {};
     maintClaims.forEach(c => {
         const key = `${c.roundId}||${c.blockName}`;
-        if (!grouped[key]) grouped[key] = { roundId: c.roundId, roundName: c.roundName, blockName: c.blockName, totalClaimed: 0, lastId: c.id };
+        if (!grouped[key]) grouped[key] = { key, roundId: c.roundId, roundName: c.roundName, blockName: c.blockName, totalClaimed: 0, claims: [] };
         grouped[key].totalClaimed += parseFloat(c.claimedArea) || 0;
-        grouped[key].lastId = c.id;
+        grouped[key].claims.push(c);
     });
+    // Month claims inside each group: oldest month first
+    Object.values(grouped).forEach(g => {
+        g.claims.sort((a, b) => String(a.month || '').localeCompare(String(b.month || '')) || (Number(a.id) - Number(b.id)));
+    });
+    // Forget opened rows that no longer have more than one claim
+    [...mpExpandedGroups].forEach(k => { if (!grouped[k] || grouped[k].claims.length < 2) mpExpandedGroups.delete(k); });
 
     // Sort by round targetPeriod ascending, then by blockName
     const rows = Object.values(grouped).sort((a, b) => {
@@ -9077,6 +9121,12 @@ function renderMpByBlock() {
         return a.blockName.localeCompare(b.blockName);
     });
 
+    const actionButtons = id => `
+                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded mr-1"
+                    onclick="startEditMaintClaim('${id}')">✏️ Edit</button>
+                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
+                    onclick="deleteMaintClaim('${id}')">🗑 Delete</button>`;
+
     rows.forEach(g => {
         const fmRound   = fieldMaintRounds.find(r => String(r.id) === String(g.roundId));
         const bArea     = blockAreaForRound(fmRound, g.blockName) || 0;
@@ -9091,24 +9141,53 @@ function renderMpByBlock() {
             <span class="${colour} font-bold" style="white-space:nowrap;">${Math.round(pct)}%</span>
         </div>`;
 
+        const multi    = g.claims.length > 1;
+        const expanded = multi && mpExpandedGroups.has(g.key);
+        const arrow    = expanded ? '▾' : '▸';
+        const toggleJs = `toggleMpBlockGroup(this.closest('tr').dataset.mpGroup)`;
+        const toggleIcon = multi
+            ? `<button type="button" onclick="${toggleJs}" class="text-green-800 mr-1" style="width:18px;background:none;border:0;cursor:pointer;" aria-expanded="${expanded}">${arrow}</button>`
+            : `<span class="mr-1" style="display:inline-block;width:18px;"></span>`;
+        const months = g.claims.map(c => c.month).filter(Boolean);
+
         const tr = document.createElement('tr');
         tr.className = 'border-b border-green-100 hover:bg-green-50';
+        tr.dataset.mpGroup = g.key;
         tr.innerHTML = `
-            <td class="px-3 py-2 font-semibold">🔧 ${g.roundName}</td>
+            <td class="px-3 py-2 font-semibold whitespace-nowrap">${toggleIcon}🔧 ${g.roundName}</td>
             <td class="px-3 py-2">
                 <span class="inline-block bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full">${g.blockName}</span>
             </td>
+            <td class="px-3 py-2 whitespace-nowrap">${formatMpMonthRange(months)}</td>
             <td class="px-3 py-2 text-right">${bArea.toFixed(2)}</td>
             <td class="px-3 py-2 text-right font-bold text-green-700">${g.totalClaimed.toFixed(2)}</td>
             <td class="px-3 py-2">${pctCell}</td>
-            <td class="px-3 py-2 whitespace-nowrap">
-                <button class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 font-semibold px-3 py-1 rounded mr-1"
-                    onclick="startEditMaintClaim('${g.lastId}')">✏️ Edit</button>
-                <button class="text-xs bg-red-100 hover:bg-red-200 text-red-800 font-semibold px-3 py-1 rounded"
-                    onclick="deleteMaintClaim('${g.lastId}')">🗑 Delete</button>
+            <td class="px-3 py-2 whitespace-nowrap">${multi
+                ? `<button type="button" onclick="${toggleJs}" class="text-xs bg-sky-100 hover:bg-sky-200 text-sky-800 font-semibold px-3 py-1 rounded">${arrow} ${claimsLabel(g.claims.length)}</button>`
+                : actionButtons(g.claims[0].id)}
             </td>`;
         body.appendChild(tr);
+
+        if (!multi) return;
+        g.claims.forEach(c => {
+            const sub = document.createElement('tr');
+            sub.className = 'mp-claim-row border-b border-gray-100';
+            sub.style.background = '#f8fafc';
+            sub.dataset.mpParent = g.key;
+            if (!expanded) sub.style.display = 'none';
+            sub.innerHTML = `
+                <td class="px-3 py-1.5 text-gray-400" style="padding-left:40px;">↳</td>
+                <td class="px-3 py-1.5"></td>
+                <td class="px-3 py-1.5 text-sm text-gray-700 whitespace-nowrap">${formatMpMonth(c.month)}</td>
+                <td class="px-3 py-1.5"></td>
+                <td class="px-3 py-1.5 text-right text-sm text-gray-700">${(parseFloat(c.claimedArea) || 0).toFixed(2)}</td>
+                <td class="px-3 py-1.5"></td>
+                <td class="px-3 py-1.5 whitespace-nowrap">${actionButtons(c.id)}</td>`;
+            body.appendChild(sub);
+        });
     });
+
+    applyFilterMpBlock();
 }
 
 /** c) Chemical Usage per HA by Round */
@@ -10568,12 +10647,21 @@ function applyFilterMpRound() {
 function applyFilterMpBlock() {
     const roundSel = (document.getElementById('filterMpBlockRound') || {}).value || '';
     const blockSel = (document.getElementById('filterMpBlock') || {}).value || '';
+    const shownGroups = new Set();
+    // Combined rows are matched on Round / Block; month claim rows follow their combined row
     document.querySelectorAll('#mpByBlockBody tr').forEach(tr => {
+        if (tr.dataset.mpParent !== undefined) return;
         const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
         const blockCell = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
         const roundOk = !roundSel || roundCell.includes(roundSel);
         const blockOk = !blockSel || blockCell.includes(blockSel);
-        tr.style.display = (roundOk && blockOk) ? '' : 'none';
+        const show = roundOk && blockOk;
+        tr.style.display = show ? '' : 'none';
+        if (show && tr.dataset.mpGroup !== undefined) shownGroups.add(tr.dataset.mpGroup);
+    });
+    document.querySelectorAll('#mpByBlockBody tr[data-mp-parent]').forEach(tr => {
+        const key = tr.dataset.mpParent;
+        tr.style.display = (shownGroups.has(key) && mpExpandedGroups.has(key)) ? '' : 'none';
     });
 }
 function populateMpFilters() {
