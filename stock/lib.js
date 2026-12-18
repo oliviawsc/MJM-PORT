@@ -2078,6 +2078,9 @@ function renderRoundProgress() {
 
     if (blockRows.length === 0) {
         blockBody.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-gray-500">No block data available yet.</td></tr>';
+        populateRpFilters();
+        applyFilterRpRound();
+        applyFilterRpBlock();
         return;
     }
 
@@ -2118,6 +2121,8 @@ function renderRoundProgress() {
     });
 
     populateRpFilters();
+    applyFilterRpRound();
+    applyFilterRpBlock();
 }
 
 /* -----------------------------------------------------------------
@@ -7683,6 +7688,8 @@ const VIEW_LOCK_SAFE_ACTIONS = [
     'attemptLogin', 'onSidebarEstateChange', 'setLang',
     // Tab / section navigation — these never mutate data, they only switch views
     'navigateToSection', 'navigateToFirst', 'switchToolsTab',
+    // Field Operations table pages — only change which rows are shown
+    'fopsGoToPage',
 ];
 
 // Filter / search input fields that must stay usable even in view-only
@@ -7698,6 +7705,8 @@ const VIEW_LOCK_ALLOWED_FIELD_IDS = [
     'filterRpRound', 'filterRpFertilizer', 'filterRpBlockRound', 'filterRpBlockFertilizer', 'filterRpBlock',
     // Maintenance Progress filters
     'filterMpRound', 'filterMpBlock', 'filterMpBlockRound',
+    // Field Operations "Show N entries" selectors
+    'roundProgressBodyPageSize', 'roundProgressBlockBodyPageSize', 'mpByRoundBodyPageSize', 'mpByBlockBodyPageSize',
     // Chemical Usage filters
     'filterChemRound', 'filterChemIngredient', 'filterChemBlockRound', 'filterChemBlock', 'filterChemBlockIngredient',
     // Fertilizer Application Record filters
@@ -8988,6 +8997,8 @@ function renderMaintProgressTables() {
     renderChemByBlock();
     populateMpFilters();
     populateChemFilters();
+    applyFilterMpRound();
+    applyFilterMpBlock();
 }
 
 /** a) Maintenance Progress by Round */
@@ -10593,8 +10604,9 @@ function applyFilterRpRound() {
         const fertCell  = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
         const roundOk = !roundSel || roundCell.includes(roundSel);
         const fertOk  = !fertSel  || fertCell.includes(fertSel);
-        tr.style.display = (roundOk && fertOk) ? '' : 'none';
+        tr.dataset.fOut = (roundOk && fertOk) ? '' : '1';
     });
+    applyFopsPaging('roundProgressBody');
 }
 function applyFilterRpBlock() {
     const roundSel = (document.getElementById('filterRpBlockRound') || {}).value || '';
@@ -10607,8 +10619,9 @@ function applyFilterRpBlock() {
         const roundOk = !roundSel || roundCell.includes(roundSel);
         const fertOk  = !fertSel  || fertCell.includes(fertSel);
         const blockOk = !blockSel || blockCell.includes(blockSel);
-        tr.style.display = (roundOk && fertOk && blockOk) ? '' : 'none';
+        tr.dataset.fOut = (roundOk && fertOk && blockOk) ? '' : '1';
     });
+    applyFopsPaging('roundProgressBlockBody');
 }
 function populateRpFilters() {
     const roundNames = [...new Set(manuringRounds.map(r => r.name).filter(Boolean))]
@@ -10641,28 +10654,112 @@ function applyFilterMpRound() {
     const sel = (document.getElementById('filterMpRound') || {}).value || '';
     document.querySelectorAll('#mpByRoundBody tr').forEach(tr => {
         const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
-        tr.style.display = (!sel || roundCell.includes(sel)) ? '' : 'none';
+        tr.dataset.fOut = (!sel || roundCell.includes(sel)) ? '' : '1';
     });
+    applyFopsPaging('mpByRoundBody');
 }
 function applyFilterMpBlock() {
     const roundSel = (document.getElementById('filterMpBlockRound') || {}).value || '';
     const blockSel = (document.getElementById('filterMpBlock') || {}).value || '';
-    const shownGroups = new Set();
-    // Combined rows are matched on Round / Block; month claim rows follow their combined row
+    // Combined rows are matched on Round / Block; month claim rows follow their combined row (see applyFopsPaging)
     document.querySelectorAll('#mpByBlockBody tr').forEach(tr => {
         if (tr.dataset.mpParent !== undefined) return;
         const roundCell = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
         const blockCell = tr.cells && tr.cells[1] ? tr.cells[1].textContent.trim() : '';
         const roundOk = !roundSel || roundCell.includes(roundSel);
         const blockOk = !blockSel || blockCell.includes(blockSel);
-        const show = roundOk && blockOk;
+        tr.dataset.fOut = (roundOk && blockOk) ? '' : '1';
+    });
+    applyFopsPaging('mpByBlockBody');
+}
+
+/* -- Field Operations table pages (Fertilizer Issuance / Maintenance Progress) --
+   Each table keeps its own page and page size. Filters mark rows with
+   data-f-out; applyFopsPaging shows only the matching rows of the current page.
+   Month claim rows (data-mp-parent) are not counted: they follow their combined
+   row, and only when that row is opened. */
+const fopsPaging = {};
+function _fopsState(bodyId) {
+    return fopsPaging[bodyId] || (fopsPaging[bodyId] = { page: 1, size: 25 });
+}
+function applyFopsPaging(bodyId) {
+    const body = document.getElementById(bodyId);
+    if (!body) return;
+    const st = _fopsState(bodyId);
+    const rows = [...body.rows];
+    const isPlaceholder = tr => tr.cells.length === 1;
+    const entries = rows.filter(tr => tr.dataset.mpParent === undefined && !isPlaceholder(tr) && tr.dataset.fOut !== '1');
+
+    const total      = entries.length;
+    const totalPages = Math.max(1, Math.ceil(total / st.size));
+    st.page          = Math.min(Math.max(1, st.page), totalPages);
+    const start      = (st.page - 1) * st.size;
+    const end        = Math.min(start + st.size, total);
+    const onPage     = new Set(entries.slice(start, end));
+    const shownGroups = new Set();
+
+    rows.forEach(tr => {
+        if (tr.dataset.mpParent !== undefined) return;
+        const show = isPlaceholder(tr) || onPage.has(tr);
         tr.style.display = show ? '' : 'none';
         if (show && tr.dataset.mpGroup !== undefined) shownGroups.add(tr.dataset.mpGroup);
     });
-    document.querySelectorAll('#mpByBlockBody tr[data-mp-parent]').forEach(tr => {
+    rows.forEach(tr => {
+        if (tr.dataset.mpParent === undefined) return;
         const key = tr.dataset.mpParent;
         tr.style.display = (shownGroups.has(key) && mpExpandedGroups.has(key)) ? '' : 'none';
     });
+
+    const infoEl = document.getElementById(bodyId + 'PageInfo');
+    if (infoEl) infoEl.textContent = total === 0 ? '' : `Showing ${start + 1}–${end} of ${total} entries`;
+    const sizeSel = document.getElementById(bodyId + 'PageSize');
+    if (sizeSel && sizeSel.value !== String(st.size)) sizeSel.value = String(st.size);
+    _renderFopsPagination(bodyId, total, totalPages);
+}
+function _renderFopsPagination(bodyId, total, totalPages) {
+    const el = document.getElementById(bodyId + 'Pagination');
+    if (!el) return;
+    if (total === 0 || totalPages <= 1) { el.innerHTML = ''; return; }
+
+    const btnCls  = 'px-3 py-1 rounded border text-xs font-semibold transition-colors';
+    const actCls  = 'bg-green-700 text-white border-green-700';
+    const idleCls = 'bg-white text-gray-700 border-gray-300 hover:bg-green-50';
+    const disCls  = 'bg-white text-gray-300 border-gray-200 cursor-default';
+    const cur = _fopsState(bodyId).page;
+    function btn(label, page, disabled, active) {
+        const cls = disabled ? disCls : (active ? actCls : idleCls);
+        const click = (!disabled && !active) ? `onclick="fopsGoToPage('${bodyId}', ${page})"` : '';
+        return `<button type="button" class="${btnCls} ${cls}" ${click} ${disabled ? 'disabled' : ''}>${label}</button>`;
+    }
+    // First, last, current ±2, with ellipsis
+    const show = new Set([1, totalPages]);
+    for (let p = Math.max(1, cur - 2); p <= Math.min(totalPages, cur + 2); p++) show.add(p);
+    let html = btn('First', 1, cur === 1, false) + btn('Previous', cur - 1, cur === 1, false);
+    let prev = 0;
+    for (const p of [...show].sort((a, b) => a - b)) {
+        if (prev && p - prev > 1) html += `<span class="px-1 text-gray-400 text-xs self-center">…</span>`;
+        html += btn(p, p, false, p === cur);
+        prev = p;
+    }
+    html += btn('Next', cur + 1, cur === totalPages, false) + btn('Last', totalPages, cur === totalPages, false);
+    el.innerHTML = html;
+}
+function fopsGoToPage(bodyId, page) {
+    _fopsState(bodyId).page = page;
+    applyFopsPaging(bodyId);
+    const tbl = document.getElementById(bodyId);
+    if (tbl) tbl.closest('.bg-white')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function onFopsPageSizeChange(bodyId) {
+    const sel = document.getElementById(bodyId + 'PageSize');
+    const st = _fopsState(bodyId);
+    st.size = parseInt(sel && sel.value) || 25;
+    st.page = 1;
+    applyFopsPaging(bodyId);
+}
+/** Called by the filter dropdowns before they filter: start again at page 1 */
+function fopsFirstPage(bodyId) {
+    _fopsState(bodyId).page = 1;
 }
 function populateMpFilters() {
     // Table a: round dropdown
