@@ -345,7 +345,7 @@
         const row = (u) =>
             '<tr' + (isInactive(u) ? ' class="inact"' : '') + '><td><b>' + esc(u.name || '—') + '</b><span class="em">' + esc(u.email) + '</span></td>' +
             '<td><span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>' + (isInactive(u) ? '<div class="off">Inactive</div>' : '') + '</td>' +
-            '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + '</td>' +
+            '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + ((u.permissions || {}).mantap_admin === 'edit' ? ' <span class="mod" title="MANTAP Admin">👑 Admin</span>' : '') + '</td>' +
             '<td style="text-align:right">' + (u.can_edit || mdata ? '<button class="icbtn" data-edit="' + u.id + '" title="Edit access" aria-label="Edit access">' + EDIT_IC + '</button>' : '') + '</td></tr>';
         const act = list.filter((u) => !isInactive(u)), ina = list.filter(isInactive);
         $('rows').innerHTML = list.length
@@ -426,12 +426,12 @@
     function drawPerms(perms) {
         const mobile = editing && editing.roleNow === 'estate_user';
         $('ePerms').innerHTML = groups()
-            .filter(([g]) => (g === 'Estate User (mobile)') === mobile)
+            .filter(([g]) => g !== 'MANTAP' && (g === 'Estate User (mobile)') === mobile) // MANTAP Admin: its own row below
             .map(([g, secs]) => groupHtml(g, secs.map((x) => ['p_' + x.id, x.label]), (n) => perms[n.slice(2)] || 'none', OPTS3)).join('');
     }
     function readPerms() {
         const out = {};
-        $('ePerms').querySelectorAll('input[type=radio]:checked').forEach((r) => { if (r.name.startsWith('p_') && r.value !== 'none') out[r.name.slice(2)] = r.value; });
+        ['ePerms', 'eMob'].forEach((box) => $(box).querySelectorAll('input[type=radio]:checked').forEach((r) => { if (r.name.startsWith('p_') && r.value !== 'none') out[r.name.slice(2)] = r.value; }));
         return out;
     }
     // Web / Mobile access tabs: only for what is ticked (and only Web when it has pages to set)
@@ -582,9 +582,14 @@
               '<span class="k">Status</span><span>' + statusSel + '</span>';
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
         // MANTAP Mobile View: a module like the others (its phone modules are set on the Mobile View page)
-        $('eMob').innerHTML = VIEW === 'web' && mdata
-            ? '<div class="grp"><div class="perm main"><span title="Then set their phone modules in MANTAP → User Access · Mobile View">📱 MANTAP Mobile View</span>' +
-              segOf('x_mobile', mobOn ? 'edit' : 'none', [['none', 'None', ''], ['edit', 'Can use', 'e']]) + '</div></div>'
+        // MANTAP Admin: may open MANTAP → User Access for Mantap (Admins and the Super Admin always may)
+        const autoAdmin = u.role === 'admin' || u.role === 'superadmin';
+        const adminRow = '<div class="grp"><div class="perm main"><span title="Sees User Access for Mantap in the MANTAP module">👑 MANTAP Admin</span>' +
+            (autoAdmin ? '<span class="muted" style="font-size:13px">Yes (as ' + esc(ROLE_LABEL[u.role] || u.role) + ')</span>'
+                : segOf('p_mantap_admin', (u.permissions || {}).mantap_admin === 'edit' ? 'edit' : 'none', [['none', 'No', ''], ['edit', 'Yes', 'e']])) + '</div></div>';
+        $('eMob').innerHTML = VIEW === 'web'
+            ? (mdata ? '<div class="grp"><div class="perm main"><span title="Then set their phone modules in MANTAP → User Access for Mantap">📱 MANTAP Mobile View</span>' +
+              segOf('x_mobile', mobOn ? 'edit' : 'none', [['none', 'None', ''], ['edit', 'Can use', 'e']]) + '</div></div>' : '') + adminRow
             : '';
         if ($('eStatus')) $('eStatus').addEventListener('change', syncETabs);
         if ($('eRole')) $('eRole').addEventListener('change', () => {
@@ -769,7 +774,7 @@
             if (c && c.p) { apply(c.p, c.m, c.w); shown = true; }
         } catch (e) {}
         if (!shown) note('Loading ' + esc(co.name) + '…', 'info');
-        const [pr, mr, wr] = await Promise.allSettled([call({ action: 'list' }), call({ action: 'portal_list' }, MFN), call({ action: 'list' }, MFN)]);
+        const [pr, mr, wr] = await Promise.allSettled([call({ action: 'list', view: VIEW }), call({ action: 'portal_list' }, MFN), call({ action: 'list' }, MFN)]);
         if (company !== co) return; // another company was chosen meanwhile
         if (pr.status === 'rejected') { if (!shown) note('Could not load users: ' + esc(ERR[pr.reason.message] || pr.reason.message), 'err'); return; }
         const fresh = { p: pr.value, m: mr.status === 'fulfilled' ? mr.value : null, w: wr.status === 'fulfilled' ? wr.value : null };

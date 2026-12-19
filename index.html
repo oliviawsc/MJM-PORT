@@ -186,7 +186,7 @@
         if (m.module === 'workers' || m.module === 'mantap' || m.module === 'mantapusers') { // Worker List and MANTAP Mobile View: Admins, or Worker list = View / Edit in User Access
             if (session.role === 'admin') return true;
             const wp = session.permissions && !Array.isArray(session.permissions) ? session.permissions : {};
-            return wp.workers === 'view' || wp.workers === 'edit';
+            return wp.workers === 'view' || wp.workers === 'edit' || (m.module === 'mantap' && wp.mantap_admin === 'edit');
         }
         const p = session.permissions;
         if (!p || Array.isArray(p)) return true;
@@ -559,9 +559,11 @@
             }
             window.location.href = dest;
         }, true);
-        // MANTAP tile: Admins go to a second page with two buttons, Mobile View and its User Access
+        // MANTAP tile: Admins (and MANTAP Admins) go to a second page with two buttons, Mobile View and its User Access
         // (who sees which phone modules). The browser's back button returns to the modules.
-        const isAdmin = () => Boolean(liveSession && (liveSession.role === 'admin' || liveSession.role === 'superadmin'));
+        // ...and MANTAP Admins (PORT → User Access → MANTAP Admin: Yes). Everyone else opens MANTAP straight away.
+        const isAdmin = () => Boolean(liveSession && (liveSession.role === 'admin' || liveSession.role === 'superadmin' ||
+            (liveSession.permissions && !Array.isArray(liveSession.permissions) && liveSession.permissions.mantap_admin === 'edit')));
         function showMantapPage(on) {
             document.getElementById('mtpPage').style.display = on ? '' : 'none';
             document.getElementById('grid').style.display = on ? 'none' : '';
