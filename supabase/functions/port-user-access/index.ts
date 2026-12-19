@@ -41,6 +41,8 @@ export const SECTIONS = [
   { id: 'rainfallreport',  label: 'Monthly Rainfall Record',     group: 'Rainfall' },
   { id: 'rainfallsummary', label: 'Yearly Rainfall Record',      group: 'Rainfall' },
   { id: 'workers',         label: 'Worker list (Mantap)',        group: 'Worker Manage' },
+  // MANTAP Admin (edit = yes): may open MANTAP → User Access for Mantap (Admins always may)
+  { id: 'mantap_admin',    label: 'MANTAP Admin',                group: 'MANTAP' },
   // Estate User (mobile) pages
   { id: 'estate_baja',      label: 'Baja (Fertilizer) — mobile',  group: 'Estate User (mobile)' },
   { id: 'estate_racun',     label: 'Racun (Chemical) — mobile',   group: 'Estate User (mobile)' },
@@ -59,7 +61,7 @@ export const ROLES = [
 ];
 const ROLE_VALUES = new Set(ROLES.map((r) => r.value));
 
-type Actor = { row: UserRow | null; email: string; super: boolean };
+type Actor = { row: UserRow | null; email: string; super: boolean; mantapOnly?: boolean };
 
 /** Super Admin: the built-in one, or marked so (the Intranet Super Admin is marked at sign-in). */
 function isSuper(email: string, row: UserRow | null): boolean {
@@ -76,8 +78,9 @@ async function actorOf(req: Request): Promise<Actor> {
   return { row, email, super: isSuper(email, row) };
 }
 
-/** The company this call is about; the caller must be Super Admin or Admin of it. */
-async function companyOf(actor: Actor, v: unknown) {
+/** The company this call is about; the caller must be Super Admin or Admin of it
+ *  (or, with mantapAdmin, a MANTAP Admin of it: then actor.mantapOnly, changing nothing here). */
+async function companyOf(actor: Actor, v: unknown, mantapAdmin = false) {
   const id = String(v ?? '').trim();
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError('err_no_company', 400);
   const db = serviceClient();
@@ -87,7 +90,11 @@ async function companyOf(actor: Actor, v: unknown) {
   const { data: given } = await db.from('port_user_companies').select('company_id').eq('email', actor.email).eq('company_id', id).limit(1);
   if (!given?.length || !actor.row) throw new ApiError('err_forbidden', 403);
   const mine = resolveAccess(actor.row, (await companyAccessRows([actor.email], [id])).get(actor.email)?.get(id));
-  if (mine.role !== 'admin' || mine.status === 'inactive') throw new ApiError('err_forbidden', 403);
+  if (mine.status === 'inactive') throw new ApiError('err_forbidden', 403);
+  if (mine.role !== 'admin') {
+    if (!mantapAdmin || (mine.permissions as Record<string, unknown>).mantap_admin !== 'edit') throw new ApiError('err_forbidden', 403);
+    actor.mantapOnly = true;
+  }
   return co as { id: string; code: string | null; name: string };
 }
 
@@ -175,7 +182,8 @@ Deno.serve(handler(async (req, body) => {
   }
 
   if (body.action === 'list') {
-    const company = await companyOf(actor, body.company_id);
+    // User Access for Mantap (view: 'mobile'): MANTAP Admins may list too (and change nothing here)
+    const company = await companyOf(actor, body.company_id, body.view === 'mobile');
     // Everyone the Intranet lets into Plantation Operation is listed, signed in
     // before or not: people new to PORT get a row (HQ user) and their companies now.
     // (Done at most every few minutes per server instance, in a few bulk writes: it was one
@@ -211,14 +219,14 @@ Deno.serve(handler(async (req, body) => {
         set_here: a.set,
         permissions: sup ? {} : sectionValues(a.permissions),
         status: a.status,
-        can_edit: mayEdit(actor, r, a.role),
+        can_edit: !actor.mantapOnly && mayEdit(actor, r, a.role),
         // Why it cannot be changed here (the window says so): a Super Admin (every page,
         // set in MJM Intranet), yourself, or an Admin (only the Super Admin changes Admins)
         locked: sup ? 'super' : actor.super ? null : em === actor.email ? 'self' : a.role === 'admin' ? 'admin' : null,
       };
     });
     return {
-      me: { email: actor.email, role: actor.super ? 'superadmin' : 'admin' },
+      me: { email: actor.email, role: actor.super ? 'superadmin' : actor.mantapOnly ? 'mantap_admin' : 'admin' },
       company,
       roles: actor.super ? ROLES.filter((r) => r.value !== 'superadmin') : ROLES.filter((r) => r.value === 'hq_user' || r.value === SITE_ROLE || r.value === 'estate_user'),
       sections: SECTIONS,
