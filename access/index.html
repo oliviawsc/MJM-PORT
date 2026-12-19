@@ -386,6 +386,7 @@
     // One box per group: a group with one page is a single row; a group with more pages has a main row
     // (sets all its pages) and its pages indented below it.
     const OPTS3 = [['none', 'None', ''], ['view', 'View', 'v'], ['edit', 'Edit', 'e']];
+    const OPTS_NE = [['none', 'None', ''], ['edit', 'Edit', 'e']]; // a page with nothing to only look at
     const segOf = (name, val, opts) => '<span class="seg">' + opts.map(([v, l, c]) =>
         '<label class="' + c + '"><input type="radio" name="' + esc(name) + '" value="' + v + '"' + (val === v ? ' checked' : '') + '><span>' + l + '</span></label>').join('') + '</span>';
     let gSeq = 0;
@@ -394,7 +395,7 @@
         const vals = items.map(([n]) => val(n));
         const same = vals.every((v) => v === vals[0]) ? vals[0] : null;
         return '<div class="grp"><div class="perm main"><span class="gt" data-exp><button type="button" class="exp" aria-label="Show pages">▶</button>' + esc(title) + '</span>' + segOf('g_' + (gSeq++), same, opts) + '</div>' +
-            items.map(([n, l]) => '<div class="perm sub"><span>' + esc(l) + '</span>' + segOf(n, val(n), opts) + '</div>').join('') + '</div>';
+            items.map(([n, l, o]) => '<div class="perm sub"><span>' + esc(l) + '</span>' + segOf(n, val(n), o || opts) + '</div>').join('') + '</div>';
     }
     // A module's pages are folded: the arrow (or its name) opens / closes them
     document.addEventListener('click', (e) => {
@@ -446,7 +447,7 @@
         if (!u) return;
         editing = u;
         u.roleNow = u.role;
-        $('eName').textContent = (VIEW === 'mobile' ? 'Mobile View access for: ' : 'Edit access for: ') + (u.name || u.email);
+        $('eName').textContent = (VIEW === 'mobile' ? 'User Access for: ' : 'Edit access for: ') + (u.name || u.email);
         // A Super Admin has every page (Edit) in every company: show it so
         drawPerms(u.role === 'superadmin' ? Object.fromEntries(data.sections.map((s) => [s.id, 'edit'])) : (u.permissions || {}));
         // Web access (Plantation Operation pages): only when this person is in PORT and you may change it
@@ -502,7 +503,8 @@
     // ---- MANTAP part of the edit dialog: Web, Mobile, locations, mobile modules
     const modsHtml = (perms, prefix) =>
         groupHtml('📦 Stock', M_STOCK.map(([id, l]) => ['p_' + prefix + id, l]), (n) => mAccess(perms, n.slice(2 + prefix.length)), OPTS3) +
-        groupHtml('🚜 Machinery', M_MACH.map(([id, l]) => ['p_' + prefix + id, l]), (n) => (mAccess(perms, n.slice(2 + prefix.length)) !== 'none' ? 'edit' : 'none'), [['none', 'None', ''], ['edit', 'Can use', 'e']]);
+        groupHtml('🚜 Machinery', M_MACH.map(([id, l]) => ['p_' + prefix + id, l, id === 'mach_daily' ? OPTS_NE : null]),
+            (n) => { const id = n.slice(2 + prefix.length), v = mAccess(perms, id); return id === 'mach_daily' && v === 'view' ? 'edit' : v; }, OPTS3);
     const readMods = (box, prefix) => {
         const out = {};
         [...M_STOCK, ...M_MACH].forEach(([id]) => { const r = box.querySelector('input[name="p_' + prefix + id + '"]:checked'); out[id] = r ? r.value : 'none'; });
@@ -512,13 +514,15 @@
     // Location ticks in two groups: the company's estates (under the company name), then the nurseries.
     // A group's own tick ticks / unticks all of it.
     const coShort = () => String(company.name || '').replace(/\s+(sdn\.?\s*bhd\.?|berhad|bhd\.?)$/i, '').trim();
+    const isNursery = (n) => /nursery/i.test(n);
     function locList(attr, names, isOn) {
         const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
-        const nur = names.filter((n) => /nursery/i.test(n)).sort(byName), est = names.filter((n) => !/nursery/i.test(n)).sort(byName);
-        if (!nur.length || !est.length) return '<span class="ticks col">' + names.map((n) => tick(attr, n, isOn(n))).join('') + '</span>';
-        const grp = (title, list) => '<div class="lgrp"><label class="lgh"><input type="checkbox" data-lgrp' + (list.every(isOn) ? ' checked' : '') + '> ' + esc(title) + '</label>' +
-            '<span class="ticks col">' + list.map((n) => tick(attr, n, isOn(n))).join('') + '</span></div>';
-        return '<div class="lgrps">' + grp(coShort(), est) + grp('Nursery', nur) + '</div>';
+        const est = names.filter((n) => !isNursery(n)).sort(byName);
+        if (!est.length) return esc(company.name);
+        if (est.length < 2) return '<span class="ticks col">' + est.map((n) => tick(attr, n, isOn(n))).join('') + '</span>';
+        // The company's own tick ticks / unticks all of its locations
+        return '<div class="lgrps"><div class="lgrp"><label class="lgh"><input type="checkbox" data-lgrp' + (est.every(isOn) ? ' checked' : '') + '> ' + esc(coShort()) + '</label>' +
+            '<span class="ticks col">' + est.map((n) => tick(attr, n, isOn(n))).join('') + '</span></div></div>';
     }
     document.addEventListener('change', (e) => {
         const x = e.target;
@@ -534,7 +538,7 @@
             const all = (mdata.estates || []);
             return all.length ? locList('data-est', all, (n) => (m.estates || []).includes(n)) : esc(company.name);
         }
-        const all = locationsOf(company);
+        const all = locationsOf(company).filter((n) => !isNursery(n));
         if (all.length < 2) return esc(all[0] || company.name);
         const lm = m.permissions && m.permissions.__loc && Array.isArray(m.permissions.__loc[company.id]) ? m.permissions.__loc[company.id] : null;
         const on = (n) => !lm || !lm.some((x) => all.includes(x)) || lm.includes(n);
@@ -565,11 +569,10 @@
               '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
               roleRow + firstRow
             // Mobile View: locations and phone modules
-            : '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
-              '<span class="k">Status</span><span>' + statusSel + '</span>' +
-              '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
+            : '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
               '<span class="k">Location</span><span>' + (mdata ? locTicks(m) : esc(company.name)) + '</span>' +
-              (u.mantap_only ? '' : roleRow) + firstRow;
+              '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
+              '<span class="k">Status</span><span>' + statusSel + '</span>';
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
         // MANTAP Mobile View: a module like the others (its phone modules are set on the Mobile View page)
         $('eMob').innerHTML = VIEW === 'web' && mdata
@@ -643,7 +646,7 @@
         const w = wdata.find((x) => x.id === id);
         if (!w) return;
         wEditing = w;
-        $('wName').textContent = 'Edit access for OPP worker: ' + (w.name || userIdOf(w));
+        $('wName').textContent = (VIEW === 'mobile' ? 'User Access for: ' : 'Edit access for OPP worker: ') + (w.name || userIdOf(w));
         // Locations in this company: the company's locations, plus older location names the worker has here
         const intra = locationsOf(company), old = (mdata && mdata.estates) || [];
         let opts = [...new Set([...intra, ...(w.estates || []).filter((e) => old.includes(e) || intra.includes(e))])];
@@ -653,10 +656,10 @@
         const em = String(w.email || '').toLowerCase();
         const intranet = data.users.some((u) => u.email.toLowerCase() === em) || !!(mdata && mdata.byEmail.has(em));
         $('wInfo').innerHTML =
-            '<span class="k">User ID</span><span>' + esc(userIdOf(w)) + '</span>' +
-            '<span class="k">Status</span><span><select id="wStatus"><option value="active"' + (w.status === 'inactive' ? '' : ' selected') + '>Active</option><option value="inactive"' + (w.status === 'inactive' ? ' selected' : '') + '>Inactive</option></select></span>' +
             '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
             '<span class="k">Location</span><span>' + locList('data-wloc', opts, (n) => (w.estates || []).includes(n)) + '</span>' +
+            '<span class="k">User ID</span><span>' + esc(userIdOf(w)) + '</span>' +
+            '<span class="k">Status</span><span><select id="wStatus"><option value="active"' + (w.status === 'inactive' ? '' : ' selected') + '>Active</option><option value="inactive"' + (w.status === 'inactive' ? ' selected' : '') + '>Inactive</option></select></span>' +
             '<span class="k" id="wAccK">Access to</span><span id="wAccRow" class="ticks">' +
                 '<label' + (!intranet && !webOn ? ' title="Add this worker in MJM Intranet and give them Plantation Operation first"' : '') + '><input type="checkbox" id="wWeb"' + (webOn ? ' checked' : '') + (!intranet && !webOn ? ' disabled' : '') + '> Web</label>' +
                 '<label><input type="checkbox" id="wMobile"' + (anyMod(w.permissions) ? ' checked' : '') + '> Mobile</label></span>';
@@ -682,7 +685,7 @@
             if (!estates.length) throw new Error('Tick at least one location.');
             await call({ action: 'worker_access', id: wEditing.id, access: inactive ? (wEditing.permissions || {}) : access, web: inactive ? !!(wEditing.permissions && wEditing.permissions.__web) : web, estates }, MFN);
             if (status !== (wEditing.status === 'inactive' ? 'inactive' : 'active')) await call({ action: 'set_status', id: wEditing.id, status }, MFN);
-            wEditing.estates = [...(wEditing.estates || []).filter((e) => !$('wInfo').querySelector('[data-wloc][value="' + CSS.escape(e) + '"]')), ...estates];
+            wEditing.estates = [...(wEditing.estates || []).filter((e) => !isNursery(e) && !$('wInfo').querySelector('[data-wloc][value="' + CSS.escape(e) + '"]')), ...estates];
             if (!inactive) {
                 const p = Object.assign({}, wEditing.permissions || {}, access);
                 if (web) p.__web = true; else delete p.__web;
