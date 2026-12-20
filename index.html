@@ -573,10 +573,10 @@
             const acc = new URL(appLink('access'), location.href);
             acc.searchParams.set('view', 'mobile');
             const mt = MODULES.find((x) => x.module === 'mantap'), ac = MODULES.find((x) => x.module === 'access');
-            const tile = (href, bg, icon, title, sub) => '<a class="tile" href="' + esc(href) + '"><span class="ic" style="background:' + bg + '">' + icon + '</span><h2>' + esc(title) + '<small>' + esc(sub) + '</small></h2></a>';
+            const tile = (href, bg, icon, title) => '<a class="tile" href="' + esc(href) + '"><span class="ic" style="background:' + bg + '">' + icon + '</span><h2>' + esc(title) + '</h2></a>';
             document.getElementById('mtpGrid').innerHTML =
-                tile(appLink('mantap'), mt.bg, mt.icon, 'Open Mantap Apps', 'Mobile View') +
-                tile(acc.pathname + acc.search, ac.bg, ac.icon, 'User Access for Mantap', 'Who can use which modules');
+                tile(appLink('mantap'), mt.bg, mt.icon, 'Open Mantap Apps') +
+                tile(acc.pathname + acc.search, ac.bg, ac.icon, 'User Access for Mantap');
             window.scrollTo(0, 0);
         }
         document.getElementById('grid').addEventListener('click', function (e) {
