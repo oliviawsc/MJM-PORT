@@ -41,7 +41,7 @@ export const SECTIONS = [
   { id: 'rainfallreport',  label: 'Monthly Rainfall Record',     group: 'Rainfall' },
   { id: 'rainfallsummary', label: 'Yearly Rainfall Record',      group: 'Rainfall' },
   { id: 'workers',         label: 'Worker list (Mantap)',        group: 'Worker Manage' },
-  // MANTAP Admin (edit = yes): may open MANTAP → User Access for Mantap (Admins always may)
+  // MANTAP Admin: MANTAP → User Access for Mantap (View: see it, Edit: change it; Admins always may)
   { id: 'mantap_admin',    label: 'MANTAP Admin',                group: 'MANTAP' },
   // Estate User (mobile) pages
   { id: 'estate_baja',      label: 'Baja (Fertilizer) — mobile',  group: 'Estate User (mobile)' },
@@ -92,7 +92,8 @@ async function companyOf(actor: Actor, v: unknown, mantapAdmin = false) {
   const mine = resolveAccess(actor.row, (await companyAccessRows([actor.email], [id])).get(actor.email)?.get(id));
   if (mine.status === 'inactive') throw new ApiError('err_forbidden', 403);
   if (mine.role !== 'admin') {
-    if (!mantapAdmin || (mine.permissions as Record<string, unknown>).mantap_admin !== 'edit') throw new ApiError('err_forbidden', 403);
+    const ma = (mine.permissions as Record<string, unknown>).mantap_admin;
+    if (!mantapAdmin || (ma !== 'edit' && ma !== 'view')) throw new ApiError('err_forbidden', 403);
     actor.mantapOnly = true;
   }
   return co as { id: string; code: string | null; name: string };
