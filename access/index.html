@@ -122,6 +122,9 @@
         .kv .ticks { margin: 0; }
         .kv .ticks.col { flex-direction: column; align-items: flex-start; gap: 6px; }
         .grp:not(.open) .perm.sub { display: none; }
+        .grp.sel { border-color: #A7F3D0; }
+        .grp.sel .perm.main { background: #ECFDF5; }
+        .grp.sel .perm.sub { background: #F6FEFA; }
         .perm.main .gt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
         .perm.main .exp { width: 22px; height: 22px; border: 0; background: none; padding: 0; cursor: pointer; color: #64748B; font-size: 12px; transition: transform .15s; }
         .grp.open .perm.main .exp { transform: rotate(90deg); }
@@ -217,9 +220,9 @@
     const FN = 'port-user-access';
     const MFN = 'mantap-worker-admin'; // MANTAP: web / mobile access, mobile modules, OPP workers
     // MANTAP mobile modules (same ids as the Mantap app). Stock: None / View / Edit (unset = Edit); Machinery: None / Can use (unset = None)
-    const M_STOCK = [['estate_baja', '🌿 Baja (Fertilizer)'], ['estate_racun', '⚗️ Racun (Chemical)'], ['estate_anak', '🌱 Anak Sawit (Oil Palm Seedling)'],
-                     ['mobile_rainfall', '🌧️ Hujan (Rainfall)'], ['tools_mobile_cat', '🔧 Peralatan (Tools)']];
-    const M_MACH = [['mach_daily', '📋 Daily Status Update (Machinery Status · breakdown)'], ['mach_diesel', '⛽ Diesel Record'], ['mach_repair', '🛠️ Maintenance Request']];
+    const M_STOCK = [['estate_baja', 'Baja (Fertilizer)'], ['estate_racun', 'Racun (Chemical)'], ['estate_anak', 'Anak Sawit (Oil Palm Seedling)'],
+                     ['mobile_rainfall', 'Hujan (Rainfall)'], ['tools_mobile_cat', 'Peralatan (Tools)']];
+    const M_MACH = [['mach_daily', 'Daily Status Update (Machinery Status · breakdown)'], ['mach_diesel', 'Diesel Record'], ['mach_repair', 'Maintenance Request']];
     const M_LABEL = Object.fromEntries([...M_STOCK, ...M_MACH]);
     const mAccess = (p, id) => { const v = p && p[id]; return v === 'none' || v === 'view' || v === 'edit' ? v : (M_STOCK.some(([x]) => x === id) ? 'edit' : 'none'); };
     const MERR = {
@@ -345,7 +348,7 @@
         const row = (u) =>
             '<tr' + (isInactive(u) ? ' class="inact"' : '') + '><td><b>' + esc(u.name || '—') + '</b><span class="em">' + esc(u.email) + '</span></td>' +
             '<td><span class="role ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + '</span>' + (isInactive(u) ? '<div class="off">Inactive</div>' : '') + '</td>' +
-            '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + ((u.permissions || {}).mantap_admin === 'edit' ? ' <span class="mod" title="MANTAP Admin">👑 Admin</span>' : '') + '</td>' +
+            '<td>' + (mdata ? yes(mOf(u) && mOf(u).mobile_access) : '') + (['view', 'edit'].includes((u.permissions || {}).mantap_admin) ? ' <span class="mod" title="MANTAP Admin">MANTAP Admin</span>' : '') + '</td>' +
             '<td style="text-align:right">' + (u.can_edit || mdata ? '<button class="icbtn" data-edit="' + u.id + '" title="Edit access" aria-label="Edit access">' + EDIT_IC + '</button>' : '') + '</td></tr>';
         const act = list.filter((u) => !isInactive(u)), ina = list.filter(isInactive);
         $('rows').innerHTML = list.length
@@ -404,6 +407,9 @@
         return '<div class="grp"><div class="perm main"><span class="gt" data-exp><button type="button" class="exp" aria-label="Show pages">▶</button>' + esc(title) + '</span>' + segOf('g_' + (gSeq++), same, opts) + '</div>' +
             items.map(([n, l, o]) => '<div class="perm sub"><span>' + esc(l) + '</span>' + segOf(n, val(n), o || opts) + '</div>').join('') + '</div>';
     }
+    // A module with something set (not None) is lightly coloured
+    const markSel = (box) => box.classList.toggle('sel', [...box.querySelectorAll('input[type=radio]:checked')].some((x) => x.value !== 'none'));
+    new MutationObserver(() => document.querySelectorAll('.grp').forEach(markSel)).observe(document.body, { childList: true, subtree: true });
     // A module's pages are folded: the arrow (or its name) opens / closes them
     document.addEventListener('click', (e) => {
         const t = e.target.closest && e.target.closest('[data-exp]');
@@ -414,6 +420,8 @@
         const r = e.target;
         if (!r.matches || !r.matches('.grp input[type=radio]')) return;
         const box = r.closest('.grp');
+        markSel(box);
+        if (box.classList.contains('own')) return;
         const subs = [...box.querySelectorAll('.perm.sub')];
         if (!subs.length) return;
         if (r.name.startsWith('g_')) box.classList.toggle('open', r.value !== 'none'); // set a module: its pages open to choose from
@@ -509,8 +517,8 @@
 
     // ---- MANTAP part of the edit dialog: Web, Mobile, locations, mobile modules
     const modsHtml = (perms, prefix) =>
-        groupHtml('📦 Stock', M_STOCK.map(([id, l]) => ['p_' + prefix + id, l]), (n) => mAccess(perms, n.slice(2 + prefix.length)), OPTS3) +
-        groupHtml('🚜 Machinery', M_MACH.map(([id, l]) => ['p_' + prefix + id, l, id === 'mach_daily' ? OPTS_NE : null]),
+        groupHtml('Stock', M_STOCK.map(([id, l]) => ['p_' + prefix + id, l]), (n) => mAccess(perms, n.slice(2 + prefix.length)), OPTS3) +
+        groupHtml('Machinery', M_MACH.map(([id, l]) => ['p_' + prefix + id, l, id === 'mach_daily' ? OPTS_NE : null]),
             (n) => { const id = n.slice(2 + prefix.length), v = mAccess(perms, id); return id === 'mach_daily' && v === 'view' ? 'edit' : v; }, OPTS3);
     const readMods = (box, prefix) => {
         const out = {};
@@ -573,7 +581,6 @@
             // Plantation Operation: the web pages below, and whether they may use the MANTAP Mobile View
             ? '<span class="k">Email</span><span>' + esc(u.email) + '</span>' +
               '<span class="k">Status</span><span>' + statusSel + '</span>' +
-              '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
               roleRow + firstRow
             // Mobile View: locations and phone modules
             : '<span class="k">Company</span><span>' + esc(company.name) + '</span>' +
@@ -582,14 +589,16 @@
               '<span class="k">Status</span><span>' + statusSel + '</span>';
         $('mMore').innerHTML = mdata ? modsHtml(m.permissions || {}, 'm_') : '';
         // MANTAP Mobile View: a module like the others (its phone modules are set on the Mobile View page)
-        // MANTAP Admin: may open MANTAP → User Access for Mantap (Admins and the Super Admin always may)
+        // MANTAP Mobile View (None / View / Edit: View or Edit = may use it), and under it MANTAP Admin:
+        // User Access for Mantap (View: see it, Edit: change it). Admins and the Super Admin always are.
         const autoAdmin = u.role === 'admin' || u.role === 'superadmin';
-        const adminRow = '<div class="grp"><div class="perm main"><span title="Sees User Access for Mantap in the MANTAP module">👑 MANTAP Admin</span>' +
-            (autoAdmin ? '<span class="muted" style="font-size:13px">Yes (as ' + esc(ROLE_LABEL[u.role] || u.role) + ')</span>'
-                : segOf('p_mantap_admin', (u.permissions || {}).mantap_admin === 'edit' ? 'edit' : 'none', [['none', 'No', ''], ['edit', 'Yes', 'e']])) + '</div></div>';
+        const ma = (u.permissions || {}).mantap_admin;
+        const maVal = ma === 'edit' || ma === 'view' ? ma : 'none';
         $('eMob').innerHTML = VIEW === 'web'
-            ? (mdata ? '<div class="grp"><div class="perm main"><span title="Then set their phone modules in MANTAP → User Access for Mantap">📱 MANTAP Mobile View</span>' +
-              segOf('x_mobile', mobOn ? 'edit' : 'none', [['none', 'None', ''], ['edit', 'Can use', 'e']]) + '</div></div>' : '') + adminRow
+            ? '<div class="grp own' + (maVal !== 'none' ? ' open' : '') + '"><div class="perm main"><span class="gt" data-exp><button type="button" class="exp" aria-label="Show">▶</button>MANTAP Mobile View</span>' +
+              (mdata ? segOf('x_mobile', mobOn ? 'edit' : 'none', OPTS3) : '<span class="muted" style="font-size:13px">—</span>') + '</div>' +
+              '<div class="perm sub"><span title="User Access for Mantap in the MANTAP module">MANTAP Admin</span>' +
+              (autoAdmin ? '<span class="muted" style="font-size:13px">Edit (as ' + esc(ROLE_LABEL[u.role] || u.role) + ')</span>' : segOf('p_mantap_admin', maVal, OPTS3)) + '</div></div>'
             : '';
         if ($('eStatus')) $('eStatus').addEventListener('change', syncETabs);
         if ($('eRole')) $('eRole').addEventListener('change', () => {
@@ -608,7 +617,7 @@
         if (VIEW === 'web') {
             // Only the Mobile View tick here; the phone modules / locations stay as set on the Mobile View page
             const r = $('eMob').querySelector('input[name="x_mobile"]:checked');
-            const mobile = !!r && r.value === 'edit';
+            const mobile = !!r && r.value !== 'none';
             return { web, mobile, needEstates: false, estates: m.estates || [], access: mobile ? kept : {}, locs: null };
         }
         const needEstates = !editing.port;
