@@ -4262,19 +4262,46 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
     const colours    = [];
     const thresholds = [];
 
-    // Wrap a name into lines of at most `maxW` chars, splitting on word boundaries
-    function wrapName(name, maxW) {
-        if (name.length <= maxW) return name;
-        const words = name.split(/\s+/);
+    // Break a name into lines that fit `maxW` pixels (measured in the tick font),
+    // splitting on spaces; a word too long for the bar is split with a hyphen.
+    // At most `maxLines` lines; anything left over ends in "…". The full name
+    // is in the tooltip.
+    const measureCtx = document.createElement('canvas').getContext('2d');
+    function fitName(name, maxW, maxLines) {
+        measureCtx.font = `10px ${Chart.defaults.font.family}`;
+        const fits = t => measureCtx.measureText(t).width <= maxW;
+        // A word wider than the bar → pieces that fit, each but the last ending in "-"
+        const splitWord = w => {
+            const parts = [];
+            while (w && !fits(w)) {
+                let n = w.length - 1;
+                while (n > 1 && !fits(w.slice(0, n) + '-')) n--;
+                // Don't leave a single letter on its own ("Glyphosat- e")
+                if (w.length - n < 2 && n > 2) n = w.length - 2;
+                parts.push(w.slice(0, n) + '-');
+                w = w.slice(n);
+            }
+            if (w) parts.push(w);
+            return parts;
+        };
         const lines = [];
         let cur = '';
-        words.forEach(w => {
-            if (!cur) { cur = w; }
-            else if ((cur + ' ' + w).length <= maxW) { cur += ' ' + w; }
-            else { lines.push(cur); cur = w; }
+        String(name || '').split(/\s+/).filter(Boolean).forEach(w => {
+            const next = cur ? cur + ' ' + w : w;
+            if (fits(next)) { cur = next; return; }
+            if (cur) lines.push(cur);
+            const parts = splitWord(w);
+            cur = parts.pop();
+            lines.push(...parts);
         });
         if (cur) lines.push(cur);
-        return lines.length > 1 ? lines : name;
+        if (lines.length > maxLines) {
+            let last = lines[maxLines - 1].replace(/-$/, '');
+            while (last.length > 1 && !fits(last + '…')) last = last.slice(0, -1);
+            lines.length = maxLines;
+            lines[maxLines - 1] = last + '…';
+        }
+        return lines.length > 1 ? lines : (lines[0] || '');
     }
 
     filtered.forEach(it => {
@@ -4293,7 +4320,7 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
             : threshBase;
         const isLow       = category === 'Chemical' && onHandBase <= threshBase;
 
-        labels.push(wrapName(it.name, 14));
+        labels.push(it.name);
         values.push(onHand);
         colours.push(isLow ? LOW_STOCK_COLOUR : barColour);
         thresholds.push(threshDisp);
@@ -4369,11 +4396,29 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
         }
     ];
 
+    // ── Inline plugin: fit each name under its bar ───────────────────
+    // The bar width is known only after layout, so names are fitted there and
+    // the chart redrawn once if they changed (also on resize).
+    let fittedLabels = labels.slice();
+    const fitLabelsPlugin = {
+        id: 'fitLabels_' + canvasId,
+        afterLayout(chart) {
+            const area = chart.chartArea;
+            if (!area || !labels.length) return;
+            const slot = (area.right - area.left) / labels.length - 4;
+            const next = labels.map(n => fitName(n, Math.max(24, slot), 3));
+            if (JSON.stringify(next) === JSON.stringify(fittedLabels)) return;
+            fittedLabels = next;
+            // stop() first, or bars still animating keep their old positions
+            requestAnimationFrame(() => { if (chart.ctx) { chart.stop(); chart.update('none'); } });
+        }
+    };
+
     try {
         stockChartInstances[category] = new Chart(canvas, {
             type: 'bar',
             data: { labels, datasets },
-            plugins: [valueLabelPlugin, thresholdLinePlugin],
+            plugins: [valueLabelPlugin, thresholdLinePlugin, fitLabelsPlugin],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -4382,6 +4427,9 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
                     legend: { display: false },
                     tooltip: {
                         callbacks: {
+                            title(items) {
+                                return items.length ? filtered[items[0].dataIndex].name : '';
+                            },
                             label(ctx) {
                                 const it       = filtered[ctx.dataIndex];
                                 const factor   = parseFloat(it.qtyPerUnit) || 0;
@@ -4416,6 +4464,7 @@ function buildCategoryChart(category, canvasId, wrapId, emptyId, barColour, from
                             maxRotation: 0,
                             minRotation: 0,
                             autoSkip: false,
+                            callback: (value, index) => fittedLabels[index],
                         }
                     },
                     y: {

@@ -912,7 +912,8 @@ var APP_BUILD = '20261211-135';
             </div>
 
             <!-- Stock Level Charts — compact card style per category -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Cards at least 560px wide: 3 in a row on a very wide screen, 2 on a laptop, 1 on a phone -->
+            <div class="grid gap-6" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));">
 
                 <!-- Chart 1: Fertilizer -->
                 <div class="bg-white rounded-xl shadow" style="overflow:hidden;">
@@ -1228,6 +1229,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261218c"></script>
+<script src="./lib.js?v=20261220a"></script>
 </body>
 </html>
