@@ -31,7 +31,7 @@
         .back svg { width: 18px; height: 18px; flex: none; }
         .back span { max-width: 0; opacity: 0; overflow: hidden; transition: max-width .2s ease, opacity .15s, margin .2s; }
         .back:hover, .back:focus-visible { background: #fff; box-shadow: 0 6px 18px rgba(15,23,42,.18); }
-        .back:hover span, .back:focus-visible span { max-width: 160px; opacity: 1; margin-left: 6px; }
+        .back:hover span, .back:focus-visible span { max-width: 220px; opacity: 1; margin-left: 6px; }
         .co-pick { position: relative; }
         .co-btn { height: 36px; padding: 0 30px 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; background: #fff; font: inherit; font-weight: 600; color: #0F172A; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; position: relative; }
         .es-btn { padding-left: 30px; }
@@ -569,6 +569,10 @@
             document.getElementById('grid').style.display = on ? 'none' : '';
             document.getElementById('note').style.display = on ? 'none' : '';
             document.getElementById('pgTitle').textContent = on ? 'MANTAP' : 'Plantation Operation'; // the page's title is MANTAP here
+            // The back button goes to the modules here, so say so (elsewhere it goes to the Intranet)
+            const back = document.getElementById('back');
+            back.title = on ? 'Back to Plantation Operation' : 'Back to MJM Intranet';
+            back.querySelector('span').textContent = on ? 'Back to Plantation Operation' : 'Back to Intranet';
             if (!on) return;
             const acc = new URL(appLink('access'), location.href);
             acc.searchParams.set('view', 'mobile');
