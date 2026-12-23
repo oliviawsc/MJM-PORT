@@ -42,3 +42,5 @@ jobs:
       - run: supabase functions deploy stock-sso --no-verify-jwt --project-ref "$PROJECT_REF" --yes
       - run: supabase functions deploy stock-master-sync --project-ref "$PROJECT_REF" --yes
       - run: supabase functions deploy port-user-access --project-ref "$PROJECT_REF" --yes
+      # Estate Info blocks for CMMS 2 / MachTrek: opened by its own key (ESTATE_BLOCKS_KEY), not a sign-in
+      - run: supabase functions deploy port-estate-blocks --no-verify-jwt --project-ref "$PROJECT_REF" --yes

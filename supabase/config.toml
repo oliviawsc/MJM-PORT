@@ -19,3 +19,8 @@ verify_jwt = true
 [functions.port-user-access]
 # PORT → User Access module (Super Admin / Admin session required).
 verify_jwt = true
+
+[functions.port-estate-blocks]
+# Estate Info blocks for CMMS 2 / MachTrek, server to server: its own key
+# (ESTATE_BLOCKS_KEY in the x-api-key header) is checked inside the function.
+verify_jwt = false
