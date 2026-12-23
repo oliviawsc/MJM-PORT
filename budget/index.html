@@ -139,6 +139,10 @@
 
         /* ── Switching overlay ── */
         #switchOverlay { display:none; position:fixed; inset:0; z-index:9999; place-items:center; background:rgba(248,250,252,.92); backdrop-filter:blur(6px); font-family:Inter,sans-serif; font-weight:600; color:#14532D; font-size:15px; }
+        /* View access (User Access → Budgeted Program = View): look, don't change */
+        .view-only .vo-hide { display: none !important; }
+        .view-only .content { grid-template-columns: 1fr; }
+        .vo-badge { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 2px 10px; line-height: 1.6; border-radius: 999px; background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; font-size: 12px; font-weight: 600; }
     </style>
     <link rel="stylesheet" href="tw.css?v=20261210">
 </head>
@@ -244,7 +248,7 @@
                             <h3 style="margin:0;font-size:17px;font-weight:800;">Manuring Rounds</h3>
                             <p style="margin:4px 0 0;font-size:12.5px;color:#64748B;">Define fertilizer rounds and budgets for each estate.</p>
                         </div>
-                        <button class="btn-primary" onclick="showAddManuringPanel(false)">➕ Add Manuring Round</button>
+                        <button class="btn-primary vo-hide" onclick="showAddManuringPanel(false)">➕ Add Manuring Round</button>
                     </div>
                     <div style="overflow-x:auto;">
                         <table class="data-table">
@@ -257,7 +261,7 @@
                                     <th>Blocks</th>
                                     <th style="text-align:right;">Budgeted</th>
                                     <th>Notes</th>
-                                    <th>Actions</th>
+                                    <th class="vo-hide">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="manuringRoundsBody">
@@ -330,7 +334,7 @@
                             <h3 style="margin:0;font-size:17px;font-weight:800;">Maintenance Rounds</h3>
                             <p style="margin:4px 0 0;font-size:12.5px;color:#64748B;">Define maintenance rounds for field activities.</p>
                         </div>
-                        <button class="btn-primary" onclick="showAddMaintPanel(false)">➕ Add Maintenance Round</button>
+                        <button class="btn-primary vo-hide" onclick="showAddMaintPanel(false)">➕ Add Maintenance Round</button>
                     </div>
                     <div style="overflow-x:auto;">
                         <table class="data-table">
@@ -343,7 +347,7 @@
                                     <th>Blocks</th>
                                     <th>Notes</th>
                                     <th>Date Created</th>
-                                    <th>Actions</th>
+                                    <th class="vo-hide">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="fmRoundsBody">
@@ -403,7 +407,7 @@
     </div><!-- /.main-col -->
 
     <!-- ════ RIGHT: Drop zone ════ -->
-    <div class="drop-card">
+    <div class="drop-card vo-hide">
         <h4>Autofill from PDF</h4>
 
         <div id="dropZone" class="drop-zone" onclick="document.getElementById('pdfInput').click()">
@@ -443,6 +447,23 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     let session          = null;
+    let VIEW_ONLY        = false; // User Access → Budgeted Program = View (set in boot)
+    const VIEW_ONLY_MSG  = 'You have View access only.';
+    /* View access only, for this company: look, don't change.
+       Super Admins, Edit, and people whose access is not set yet keep full use. */
+    function portViewOnly(s, page) {
+        if (!s || s.role === 'superadmin') return false;
+        const p = s.permissions;
+        if (!p || Array.isArray(p) || !p.__configured) return false;
+        return p[page] === 'view';
+    }
+    /** Admins and Super Admins, or anyone given View / Edit for Budgeted Program in User Access */
+    function portMayOpen(s) {
+        if (!s) return false;
+        if (s.role === 'superadmin' || s.role === 'admin') return true;
+        const p = s.permissions;
+        return !!p && !Array.isArray(p) && (p.budget === 'view' || p.budget === 'edit');
+    }
     let activeEstate     = '';
     let estates          = [];
     let company          = null;
@@ -834,16 +855,17 @@
                 <td style="font-weight:600;">🌱 ${esc(r.name)}</td>
                 <td>${fertHtml}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
-                <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleRoundActive('${r.id}',this.checked)"></td>
+                <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} ${VIEW_ONLY?'disabled':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleRoundActive('${r.id}',this.checked)"></td>
                 <td style="font-size:12px;">${blocksHtml}${setNote(r)}</td>
                 <td style="text-align:right;">${budgetHtml}</td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
-                <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
+                <td class="vo-hide" style="white-space:nowrap;"><button class="btn-edit" onclick="startEditRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
             </tr>`;
         }).join('');
     }
 
     window.showAddManuringPanel=function(isEdit){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         document.getElementById('mrListPanel').style.display='none';
         document.getElementById('mrFormPanel').style.display='block';
         if(!isEdit){fillSetSelect('mr',null);mrResetFertRows();}
@@ -858,6 +880,7 @@
         document.getElementById('mrListPanel').style.display='block';
     };
     window.startEditRound=function(id){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const r=manuringRounds.find(x=>String(x.id)===String(id)); if(!r)return;
         editingRoundId=id;
         document.getElementById('mrName').value=r.name||'';
@@ -872,6 +895,7 @@
         renderMrBlocksGrid(r.blocks||[]);
     };
     window.saveManuringRound=async function(){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const name=document.getElementById('mrName').value.trim();
         const kgPerPalm=parseFloat(document.getElementById('mrKgPerPalm').value)||0;
         const notes=document.getElementById('mrNotes').value.trim();
@@ -895,12 +919,14 @@
         await loadEstateData();cancelEditRound();
     };
     window.toggleRoundActive=async function(id,isActive){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         await sb.from('port_manuring_rounds').update({active:isActive}).eq('id',id);
         const idx=manuringRounds.findIndex(x=>String(x.id)===String(id));
         if(idx>=0)manuringRounds[idx].active=isActive;
         renderManuringRounds();
     };
     window.deleteRound=async function(id){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const r=manuringRounds.find(x=>String(x.id)===String(id)); if(!r)return;
         if(!confirm(`Delete round "${r.name}"?\nThis cannot be undone.`))return;
         const{error}=await sb.from('port_manuring_rounds').delete().eq('id',id);
@@ -923,16 +949,17 @@
                 <td style="font-weight:600;">🔧 ${esc(r.name)}</td>
                 <td>${r.maintType?`<span class="badge badge-amber">${esc(r.maintType)}</span>`:'<span style="color:#94A3B8;">—</span>'}</td>
                 <td style="color:#64748B;font-size:12px;">${r.targetPeriod||'—'}</td>
-                <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleFmRoundActive('${r.id}',this.checked)"></td>
+                <td style="text-align:center;"><input type="checkbox" ${isActive?'checked':''} ${VIEW_ONLY?'disabled':''} style="width:15px;height:15px;accent-color:#166534;cursor:pointer;" onchange="toggleFmRoundActive('${r.id}',this.checked)"></td>
                 <td style="font-size:12px;">${blocksHtml}${setNote(r)}</td>
                 <td style="color:#64748B;font-style:italic;font-size:12px;">${esc(r.notes||'—')}</td>
                 <td style="color:#94A3B8;font-size:12px;">${r.createdAt||r.created_at||'—'}</td>
-                <td style="white-space:nowrap;"><button class="btn-edit" onclick="startEditFmRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteFmRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
+                <td class="vo-hide" style="white-space:nowrap;"><button class="btn-edit" onclick="startEditFmRound('${r.id}')">✏️ Edit</button><button class="btn-danger" onclick="deleteFmRound('${r.id}')" style="margin-left:4px;">🗑</button></td>
             </tr>`;
         }).join('');
     }
 
     window.showAddMaintPanel=function(isEdit){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         document.getElementById('fmListPanel').style.display='none';
         document.getElementById('fmFormPanel').style.display='block';
         if(!isEdit)fillSetSelect('fm',null);
@@ -946,6 +973,7 @@
         document.getElementById('fmListPanel').style.display='block';
     };
     window.startEditFmRound=function(id){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const r=fieldMaintRounds.find(x=>String(x.id)===String(id));if(!r)return;
         editingFmRoundId=id;
         document.getElementById('fmName').value=r.name||'';
@@ -959,6 +987,7 @@
         renderFmBlocksGrid(r.blocks||[]);
     };
     window.saveMaintRound=async function(){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const name=document.getElementById('fmName').value.trim();
         const maintType=document.getElementById('fmMaintType').value.trim();
         const notes=document.getElementById('fmNotes').value.trim();
@@ -976,12 +1005,14 @@
         await loadEstateData();cancelEditMaintRound();
     };
     window.toggleFmRoundActive=async function(id,isActive){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         await sb.from('port_fieldmaint_rounds').update({active:isActive}).eq('id',id);
         const idx=fieldMaintRounds.findIndex(x=>String(x.id)===String(id));
         if(idx>=0)fieldMaintRounds[idx].active=isActive;
         renderFieldMaintRounds();
     };
     window.deleteFmRound=async function(id){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const r=fieldMaintRounds.find(x=>String(x.id)===String(id));if(!r)return;
         if(!confirm(`Delete maintenance round "${r.name}"?\nThis cannot be undone.`))return;
         const{error}=await sb.from('port_fieldmaint_rounds').delete().eq('id',id);
@@ -1028,6 +1059,7 @@
     }
 
     window.handlePdfFile=async function(file){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         if(!file)return;
         if(!activeEstate){showParseError('Please select an estate first.');return;}
         setDropZoneBusy(true);
@@ -1179,6 +1211,7 @@
     };
 
     window.confirmImport=async function(){
+        if(VIEW_ONLY){alert(VIEW_ONLY_MSG);return;}
         const btn=document.getElementById('importConfirmBtn');
         const selected=[...document.querySelectorAll('.import-cb:checked')].map(cb=>parseInt(cb.dataset.idx));
         if(!selected.length){alert('No rounds selected.');return;}
@@ -1219,10 +1252,16 @@
     /* ── Boot ── */
     async function boot(){
         session=loadSession();
-        if(!session||!['superadmin','admin'].includes(session.role)){
+        if(!portMayOpen(session)){
             document.getElementById('splash').style.display='none';
             document.getElementById('authScreen').style.display='flex';
             return;
+        }
+        VIEW_ONLY=portViewOnly(session,'budget');
+        if(VIEW_ONLY){
+            document.body.classList.add('view-only');
+            const h=document.querySelector('.page-title-bar h2');
+            if(h) h.insertAdjacentHTML('beforeend','<span class="vo-badge">View only</span>');
         }
         // Show header
         document.getElementById('topHeaderBar').style.display='';

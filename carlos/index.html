@@ -49,6 +49,10 @@
 
         /* Auth redirect overlay */
         #authRedirect { display:none; position:fixed; inset:0; z-index:9999; background:#F8FAFC; align-items:center; justify-content:center; font-family:Inter,sans-serif; font-size:15px; color:#64748B; }
+        /* View access (User Access → Carlos Report = View): look, don't change */
+        .view-only .vo-hide { display: none !important; }
+        .vo-badge { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 2px 10px; line-height: 1.6; border-radius: 999px; background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; font-size: 12px; font-weight: 600; }
+        .view-only #carlosCasesSummaryBody input { border-color: transparent !important; background: transparent !important; pointer-events: none; }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="../port-auth.js?v=1"></script>
@@ -146,7 +150,7 @@
                                 <th class="px-2 py-2 text-center border border-indigo-200">Nov</th>
                                 <th class="px-2 py-2 text-center border border-indigo-200">Dec</th>
                                 <th class="px-2 py-2 text-center border border-indigo-200">Total</th>
-                                <th class="px-2 py-2 text-center border border-indigo-200">Action</th>
+                                <th class="px-2 py-2 text-center border border-indigo-200 vo-hide">Action</th>
                             </tr>
                         </thead>
                         <tbody id="carlosCasesSummaryBody">
@@ -154,7 +158,7 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="mt-3 flex items-center gap-2">
+                <div class="mt-3 flex items-center gap-2 vo-hide">
                     <input type="number" id="carlosAddYearInput" min="2010" max="2100" placeholder="Year e.g. 2024"
                         class="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:ring-1 focus:ring-indigo-400">
                     <button onclick="carlosAddYear()" class="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700 font-semibold">+ Add Year</button>
@@ -192,6 +196,22 @@ function saveSession(s) {
 /* ── Company / Estate init (mirrors Estate Info pattern) ────── */
 var session = loadSession();
 if (session && session.via !== 'intranet') session = null;
+
+/* View access only (User Access → Carlos Report = View, for this company): look, don't change.
+   Super Admins, Edit, and people whose access is not set yet keep full use. */
+function portViewOnly(s, page) {
+    if (!s || s.role === 'superadmin') return false;
+    var p = s.permissions;
+    if (!p || Array.isArray(p) || !p.__configured) return false;
+    return p[page] === 'view';
+}
+var VIEW_ONLY = portViewOnly(session, 'carlos');
+var VIEW_ONLY_MSG = 'You have View access only.';
+if (VIEW_ONLY) {
+    document.body.classList.add('view-only');
+    var _h = document.querySelector('#carlos h2, main h2');
+    if (_h) _h.insertAdjacentHTML('beforeend', '<span class="vo-badge">View only</span>');
+}
 
 var companies = (session && Array.isArray(session.companies))
     ? session.companies.filter(function(c) { return c && c.id && c.name; })
@@ -501,14 +521,14 @@ function _renderCarlosCasesSummary(rows) {
         for (var bfm = 1; bfm <= 12; bfm++) {
             if (bfm === 1) {
                 html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
-                html += '<input type="number" min="0" id="carlosBF_' + yr + '_1" value="' + bf[1] + '" style="width:52px;text-align:center;border:2px solid #4f46e5;border-radius:4px;padding:2px;font-size:12px;background:#fff;display:block;margin:0 auto;" oninput="carlosRecalcRow(' + yr + ')" title="Enter opening Bring Forward for January">';
+                html += '<input type="number" min="0"' + (VIEW_ONLY ? ' readonly tabindex="-1"' : '') + ' id="carlosBF_' + yr + '_1" value="' + bf[1] + '" style="width:52px;text-align:center;border:2px solid #4f46e5;border-radius:4px;padding:2px;font-size:12px;background:#fff;display:block;margin:0 auto;" oninput="carlosRecalcRow(' + yr + ')" title="Enter opening Bring Forward for January">';
                 html += '</td>';
             } else {
                 html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 2px;font-size:12px;" id="carlosBF_' + yr + '_' + bfm + '">' + bf[bfm] + '</td>';
             }
         }
         html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosBFTotal_' + yr + '">' + totalBF + '</td>';
-        html += '<td rowspan="4" style="text-align:center;border:1px solid #c7d2fe;padding:4px 6px;vertical-align:middle;">';
+        html += '<td rowspan="4" class="vo-hide" style="text-align:center;border:1px solid #c7d2fe;padding:4px 6px;vertical-align:middle;">';
         html += '<button onclick="carlosSaveYear(' + yr + ')" id="carlosSaveBtn_' + yr + '" class="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded hover:bg-indigo-700 font-semibold">Save</button>';
         html += '</td></tr>';
 
@@ -516,7 +536,7 @@ function _renderCarlosCasesSummary(rows) {
         html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:600;white-space:nowrap;font-size:12px;">Total Opened Cases</td>';
         for (var m = 1; m <= 12; m++) {
             html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
-            html += '<input type="number" min="0" id="carlosOpen_' + yr + '_' + m + '" value="' + opened[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
+            html += '<input type="number" min="0"' + (VIEW_ONLY ? ' readonly tabindex="-1"' : '') + ' id="carlosOpen_' + yr + '_' + m + '" value="' + opened[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
             html += '</td>';
         }
         html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosOpenTotal_' + yr + '">' + totalOpened + '</td>';
@@ -526,7 +546,7 @@ function _renderCarlosCasesSummary(rows) {
         html += '<td style="padding:4px 8px;border:1px solid #c7d2fe;font-weight:600;white-space:nowrap;font-size:12px;">Total Closed Cases</td>';
         for (var m = 1; m <= 12; m++) {
             html += '<td style="border:1px solid #c7d2fe;padding:2px;">';
-            html += '<input type="number" min="0" id="carlosClose_' + yr + '_' + m + '" value="' + closed[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
+            html += '<input type="number" min="0"' + (VIEW_ONLY ? ' readonly tabindex="-1"' : '') + ' id="carlosClose_' + yr + '_' + m + '" value="' + closed[m] + '" style="' + inputStyle + '" oninput="carlosRecalcRow(' + yr + ')">';
             html += '</td>';
         }
         html += '<td style="text-align:center;border:1px solid #c7d2fe;padding:4px 4px;font-weight:600;font-size:12px;" id="carlosCloseTotal_' + yr + '">' + totalClosed + '</td>';
@@ -580,6 +600,7 @@ function carlosRecalcRow(yr) {
 }
 
 function carlosAddYear() {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     var input = document.getElementById('carlosAddYearInput');
     var yr = parseInt(input ? input.value : '');
     if (!yr || yr < 2000 || yr > 2100) { alert('Please enter a valid year (2000-2100).'); return; }
@@ -589,6 +610,7 @@ function carlosAddYear() {
 }
 
 async function carlosSaveYear(year) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     var est = activeEstate;
     if (!est) { alert('Please select an estate first.'); return; }
     if (!company) { alert('No company selected.'); return; }

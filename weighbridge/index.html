@@ -95,6 +95,9 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
 #authRedirect{display:none;position:fixed;inset:0;z-index:9999;background:#F8FAFC;align-items:center;justify-content:center;font-family:Inter,sans-serif;font-size:15px;color:#64748B;}
 @keyframes spin{to{transform:rotate(360deg);}}
 #mainContent{padding-top:72px;padding-left:24px;padding-right:24px;padding-bottom:40px;max-width:1200px;margin:0 auto;}
+/* View access (User Access → Weighbridge = View): look, don't change */
+.view-only .vo-hide{display:none!important;}
+.vo-badge{display:inline-block;vertical-align:middle;margin-left:10px;padding:2px 10px;line-height:1.6;border-radius:999px;background:#F1F5F9;color:#475569;border:1px solid #CBD5E1;font-size:12px;font-weight:600;}
 </style>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="../port-auth.js?v=1"></script>
@@ -177,7 +180,7 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
             <option value="11">November</option><option value="12">December</option>
           </select>
           <select id="wbFilterYear" class="wb-form-input" style="width:88px;" onchange="loadWeighbridgeData()"></select>
-          <div style="margin-left:auto;">
+          <div style="margin-left:auto;" class="vo-hide">
             <button class="wb-btn wb-btn-primary" onclick="showWeighbridgeAddForm(null)">&#xFF0B; Add Entry</button>
           </div>
         </div>
@@ -193,7 +196,7 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
                 <th class="wb-th-mill">Mill Net Wt (MT)</th>
                 <th class="wb-th-var">Variance (MT)</th>
                 <th class="wb-th-var">Variance (%)</th>
-                <th style="text-align:center;white-space:nowrap;">Action</th>
+                <th class="vo-hide" style="text-align:center;white-space:nowrap;">Action</th>
               </tr>
             </thead>
             <tbody id="weighbridgeTableBody">
@@ -225,7 +228,7 @@ p{margin:0 0 18px;font-size:13px;color:#4338CA;}
         <div class="wb-filter-row">
           <span class="wb-filter-label">PO Year</span>
           <select id="swFilterYear" class="wb-form-input" style="width:88px;" onchange="loadStonePOs()"></select>
-          <div style="margin-left:auto;">
+          <div style="margin-left:auto;" class="vo-hide">
             <button class="wb-btn" style="background:#B45309;color:#fff;" onclick="showStoneAddPO(null)">&#xFF0B; Add PO</button>
           </div>
         </div>
@@ -446,6 +449,22 @@ function saveSession(s) {
 var session = loadSession();
 if (session && session.via !== 'intranet') session = null;
 
+/* View access only (User Access → Weighbridge = View, for this company): look, don't change.
+   Super Admins, Edit, and people whose access is not set yet keep full use. */
+function portViewOnly(s, page) {
+    if (!s || s.role === 'superadmin') return false;
+    var p = s.permissions;
+    if (!p || Array.isArray(p) || !p.__configured) return false;
+    return p[page] === 'view';
+}
+var VIEW_ONLY = portViewOnly(session, 'weighbridge');
+var VIEW_ONLY_MSG = 'You have View access only.';
+if (VIEW_ONLY) {
+    document.body.classList.add('view-only');
+    var _h = document.querySelector('#weighbridgeMain h2');
+    if (_h) _h.insertAdjacentHTML('beforeend', '<span class="vo-badge">View only</span>');
+}
+
 var companies = (session && Array.isArray(session.companies))
     ? session.companies.filter(function(c) { return c && c.id && c.name; })
     : [];
@@ -622,6 +641,7 @@ function showWeighbridgeMain() {
 }
 
 function showWeighbridgeAddForm(editId) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     _wbCurrentEditId = editId || null;
     document.getElementById('weighbridgeMain').style.display = 'none';
     document.getElementById('weighbridgeAddPage').style.display = '';
@@ -656,6 +676,7 @@ function showStoneMain() {
 }
 
 function showStoneAddPO(editId) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     _swCurrentEditPOId = editId || null;
     document.getElementById('weighbridgeMain').style.display = 'none';
     document.getElementById('weighbridgeAddPage').style.display = 'none';
@@ -677,6 +698,7 @@ function showStoneAddPO(editId) {
 }
 
 function showStoneAddEntry(poId) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     _swCurrentEntryPoId = poId;
     _swCurrentEditEntryId = null;
     document.getElementById('weighbridgeMain').style.display = 'none';
@@ -693,6 +715,7 @@ function showStoneAddEntry(poId) {
 }
 
 function showStoneEditEntry(entryId, poId) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     _swCurrentEditEntryId = entryId;
     _swCurrentEntryPoId = poId;
     document.getElementById('weighbridgeMain').style.display = 'none';
@@ -840,7 +863,7 @@ function _wbRenderTable(rows, month, year) {
             + '<td class="wb-mill-col">' + millWt.toLocaleString('en-MY') + '</td>'
             + '<td><span class="wb-tag ' + kgTag + '">' + kgStr + '</span></td>'
             + '<td><span class="wb-tag ' + pctTag + '">' + pctStr + (varPct < -2 ? ' ⚠' : '') + '</span></td>'
-            + '<td><div class="wb-row-actions">'
+            + '<td class="vo-hide"><div class="wb-row-actions">'
             + '<button class="wb-icon-btn" onclick="showWeighbridgeAddForm(\'' + r.id + '\')" title="Edit">✏️</button>'
             + '<button class="wb-icon-btn" onclick="deleteWeighbridgeEntry(\'' + r.id + '\')" title="Delete">🗑️</button>'
             + '</div></td></tr>';
@@ -864,6 +887,7 @@ function _wbRenderTable(rows, month, year) {
 }
 
 async function saveWeighbridgeEntry() {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     var _coId = company ? company.id : null;
     var estateDate = document.getElementById('wbEstateDate').value;
     var estateDoNo = (document.getElementById('wbEstateDoNo').value || '').trim();
@@ -922,6 +946,7 @@ async function _wbLoadEntryForEdit(id) {
 }
 
 async function deleteWeighbridgeEntry(id) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     if (!confirm('Delete this weighbridge entry?')) return;
     try {
         await api('ffb_weighbridge_variance?id=eq.' + id, { method: 'DELETE' });
@@ -973,7 +998,7 @@ function _swRenderPOBlocks(pos, allEntries, container) {
         html += '<span style="font-size:12.5px;color:#475569;">Size: <strong style="color:#0F172A;">' + _swEsc(po.stone_size) + '</strong></span>';
         html += '<span style="font-size:12.5px;color:#475569;">Qty Ordered: <strong style="color:#0F172A;">' + parseFloat(po.qty_ordered_mt).toFixed(3) + ' MT</strong></span>';
         html += '</div>';
-        html += '<div style="display:flex;gap:6px;flex-shrink:0;">';
+        html += '<div class="vo-hide" style="display:flex;gap:6px;flex-shrink:0;">';
         html += '<button class="wb-btn" style="background:transparent;border:1px solid #B45309;color:#B45309;height:30px;font-size:12px;padding:0 12px;" onclick="showStoneAddEntry(\'' + po.id + '\')">&#xFF0B; Add Entry</button>';
         html += '<button class="wb-btn" style="background:transparent;border:1px solid #E2E8F0;color:#475569;height:30px;font-size:12px;padding:0 12px;" onclick="showStoneAddPO(\'' + po.id + '\')">&#9998; Edit PO</button>';
         html += '<button class="wb-btn" style="background:transparent;border:1px solid #DC2626;color:#DC2626;height:30px;font-size:12px;padding:0 12px;" onclick="deleteStonePO(\'' + po.id + '\',\'' + _swEsc(po.po_no) + '\')">&#128465; Delete PO</button>';
@@ -988,7 +1013,7 @@ function _swRenderPOBlocks(pos, allEntries, container) {
         html += '<th style="color:#0F766E;background:#F0FDFA;">Estate Net Wt (MT)</th>';
         html += '<th style="color:#15803D;background:#F0FDF4;">Variance (MT)</th>';
         html += '<th style="color:#15803D;background:#F0FDF4;">Variance (%)</th>';
-        html += '<th style="text-align:center;">Action</th>';
+        html += '<th class="vo-hide" style="text-align:center;">Action</th>';
         html += '</tr></thead><tbody>';
         if (entries.length === 0) {
             html += '<tr><td colspan="7" style="text-align:center;padding:20px;color:#94A3B8;font-style:italic;">No delivery entries yet. Click &ldquo;+ Add Entry&rdquo; to record a delivery.</td></tr>';
@@ -1005,7 +1030,7 @@ function _swRenderPOBlocks(pos, allEntries, container) {
                 html += '<td class="sw-col-del">' + est.toFixed(3) + '</td>';
                 html += '<td>' + _swTag(v, v.toFixed(3) + ' MT', isWarn) + '</td>';
                 html += '<td>' + _swTag(vp, vp.toFixed(2) + '%', isWarn) + '</td>';
-                html += '<td style="text-align:center;"><div class="wb-row-actions">';
+                html += '<td class="vo-hide" style="text-align:center;"><div class="wb-row-actions">';
                 html += '<button class="wb-icon-btn" onclick="showStoneEditEntry(\'' + e.id + '\',\'' + po.id + '\')" title="Edit">&#9998;</button>';
                 html += '<button class="wb-icon-btn" onclick="deleteStoneEntry(\'' + e.id + '\')" title="Delete">&#128465;</button>';
                 html += '</div></td></tr>';
@@ -1047,6 +1072,7 @@ function _swFmtDate(d) {
 }
 
 async function saveStoneAddPO() {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     var _coId = company ? company.id : null;
     var poNo = document.getElementById('swPONo').value.trim();
     var poDate = document.getElementById('swPODate').value;
@@ -1118,6 +1144,7 @@ async function _swLoadEntryForEdit(id) {
 }
 
 async function saveStoneEntry() {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     var supDoDate = document.getElementById('swEntrySupDoDate').value;
     var supDoNo = document.getElementById('swEntrySupDoNo').value.trim();
     var supNetWt = parseFloat(document.getElementById('swEntrySupNetWt').value);
@@ -1147,6 +1174,7 @@ async function saveStoneEntry() {
 }
 
 async function deleteStoneEntry(id) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     if (!confirm('Delete this delivery entry?')) return;
     try {
         await api('stone_weighbridge_entries?id=eq.' + id, { method: 'DELETE' });
@@ -1157,6 +1185,7 @@ async function deleteStoneEntry(id) {
 }
 
 async function deleteStonePO(id, poNo) {
+    if (VIEW_ONLY) { alert(VIEW_ONLY_MSG); return; }
     if (!confirm('Delete PO ' + poNo + ' and all its delivery entries? This cannot be undone.')) return;
     try {
         await api('stone_weighbridge_po?id=eq.' + id, { method: 'DELETE' });
