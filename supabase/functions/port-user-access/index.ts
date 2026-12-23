@@ -41,6 +41,10 @@ export const SECTIONS = [
   { id: 'rainfallreport',  label: 'Monthly Rainfall Record',     group: 'Rainfall' },
   { id: 'rainfallsummary', label: 'Yearly Rainfall Record',      group: 'Rainfall' },
   { id: 'workers',         label: 'Worker list (Mantap)',        group: 'Worker Manage' },
+  // One page each (module ids as on the front page cards; View / Edit shows the card)
+  { id: 'carlos',          label: 'Carlos Report',               group: 'Carlos Report' },
+  { id: 'weighbridge',     label: 'Weighbridge',                 group: 'Weighbridge' },
+  { id: 'budget',          label: 'Budgeted Program',            group: 'Budgeted Program' },
   // MANTAP Admin: MANTAP → User Access for Mantap (View: see it, Edit: change it; Admins always may)
   { id: 'mantap_admin',    label: 'MANTAP Admin',                group: 'MANTAP' },
   // Estate User (mobile) pages
