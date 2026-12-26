@@ -137,10 +137,13 @@
         tr.secrow td { background: #F8FAFC; color: var(--mute); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; padding: 7px 12px; }
         tr.inact td { opacity: .6; }
         @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } .who .me { display: none; } .top .in { grid-template-columns: auto 1fr auto; } .title { font-size: 16px; } th.opt, td.opt { display: none; } }
+        /* Switching company: the same full-screen message as the other modules */
+        #switchOverlay { display: none; position: fixed; inset: 0; z-index: 9999; place-items: center; background: rgba(248,250,252,.92); backdrop-filter: blur(6px); font-family: Inter, sans-serif; font-weight: 600; color: #14532D; font-size: 15px; }
     </style>
 </head>
 <body>
     <div class="bg"></div>
+    <div id="switchOverlay"></div>
     <header class="top"><div class="in">
         <div class="left">
             <span class="back-slot" id="pBack"><a class="back" id="back" href="../" title="Back to Plantation Operation">
@@ -320,7 +323,7 @@
     $('coSelect').onchange = (e) => {
         company = findCompany(e.target.value);
         try { if (company) { localStorage.setItem(COMPANY_ID_KEY, company.id); localStorage.setItem(COMPANY_KEY, company.name); } } catch (e2) {}
-        drawTop(); load();
+        drawTop(); load(true);
     };
 
     // ---- The list: people the Intranet gave THIS company
@@ -770,7 +773,9 @@
     $('eSave').addEventListener('click', save);
     $('q').addEventListener('input', () => data && drawRows());
 
-    async function load() {
+    // switching: a company chosen in the top bar. Show "Switching to …" until its fresh list is in
+    // (not the list kept in this browser, which can be out of date), like the other modules.
+    async function load(switching) {
         $('bar').style.display = $('wrap').style.display = $('wBar').style.display = $('wWrap').style.display = 'none';
         data = mdata = wdata = null;
         if (!session) return note('You are not signed in. Please open Plantation Operation from <a href="https://mjm.opispro.com/">MJM Intranet</a>.');
@@ -778,13 +783,21 @@
         // Show the last list of this company at once (kept in this browser), then the fresh one
         const co = company, CK = 'port_access_cache_' + co.id;
         let shown = false;
-        try {
-            const c = JSON.parse(localStorage.getItem(CK) || 'null');
-            if (c && c.p) { apply(c.p, c.m, c.w); shown = true; }
-        } catch (e) {}
-        if (!shown) note('Loading ' + esc(co.name) + '…', 'info');
+        const sw = $('switchOverlay');
+        if (switching) {
+            note('');
+            sw.textContent = 'Switching to ' + co.name + '…';
+            sw.style.display = 'grid';
+        } else {
+            try {
+                const c = JSON.parse(localStorage.getItem(CK) || 'null');
+                if (c && c.p) { apply(c.p, c.m, c.w); shown = true; }
+            } catch (e) {}
+        }
+        if (!shown && !switching) note('Loading ' + esc(co.name) + '…', 'info');
         const [pr, mr, wr] = await Promise.allSettled([call({ action: 'list', view: VIEW }), call({ action: 'portal_list' }, MFN), call({ action: 'list' }, MFN)]);
-        if (company !== co) return; // another company was chosen meanwhile
+        if (company !== co) return; // another company was chosen meanwhile (its own load takes over the message)
+        sw.style.display = 'none';
         if (pr.status === 'rejected') { if (!shown) note('Could not load users: ' + esc(ERR[pr.reason.message] || pr.reason.message), 'err'); return; }
         const fresh = { p: pr.value, m: mr.status === 'fulfilled' ? mr.value : null, w: wr.status === 'fulfilled' ? wr.value : null };
         if (mr.status === 'rejected') console.warn('[access] MANTAP list not loaded:', mr.reason && mr.reason.message);
