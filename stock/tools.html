@@ -960,10 +960,11 @@ var APP_BUILD = '20261211-135';
                         <!-- Out Store: Items checklist (multiple) -->
                         <div id="toolsOutStorePanel">
                             <label class="block text-sm font-semibold mb-1"><span data-i18n="tools_lbl_items">Jenis Peralatan</span> <span style="color:#dc2626;">*</span></label>
-                            <p class="text-xs text-gray-500 mb-2" data-i18n="tools_lbl_items_hint">Sila tandakan peralatan yang ingin diambil</p>
-                            <div id="toolsItemChecklist" style="border:1px solid #BBF7D0;border-radius:8px;padding:8px 12px;max-height:220px;overflow-y:auto;background:#F9FAFB;">
-                                <p class="text-xs text-gray-400 py-2">No tools items found. Please add Tools category items in Item Files.</p>
-                            </div>
+                            <p class="text-xs text-gray-500 mb-2" data-i18n="tools_lbl_items_hint">Pilih peralatan dan isi kuantiti</p>
+                            <!-- One row per tool: item dropdown + quantity (+ Add Item for another tool) -->
+                            <div id="toolsOutRows"></div>
+                            <p id="toolsNoItems" class="text-xs text-gray-400 py-2" style="display:none;">No tools items found. Please add Tools category items in Item Files.</p>
+                            <button type="button" id="toolsAddRowBtn" onclick="_toolsAddOutRow()" style="width:100%;margin-top:2px;padding:10px;border-radius:9px;border:1.5px dashed #4ADE80;background:#F0FDF4;color:#166534;font-size:14px;font-weight:700;cursor:pointer;font-family:Inter,sans-serif;"><span data-i18n="tools_add_item">+ Tambah Barang</span></button>
                         </div>
                         <!-- In Store: single item + quantity -->
                         <div id="toolsInStorePanel" style="display:none;">
@@ -1189,6 +1190,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261220a"></script>
+<script src="./lib.js?v=20261229a"></script>
 </body>
 </html>
