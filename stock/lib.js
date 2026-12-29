@@ -5702,7 +5702,11 @@ const I18N = {
         cat_tools:                'Tools',
         col_worker:               'Worker',
         tools_lbl_items:          'Tools Type',
-        tools_lbl_items_hint:     'Please tick the tools to be taken',
+        tools_lbl_items_hint:     'Choose the tools and fill in the quantity',
+        tools_add_item:           '+ Add Item',
+        tools_baki:               'Balance',
+        tools_over_baki:          'quantity more than balance',
+        tools_alert_qty:          'Please fill in the quantity for each tool.',
         toolsrecord_col_worker:   'Worker Name',
         toolsrecord_table_title:  'TOOLS RECORD',
         /* Dashboard — Seedling Planting Chart */
@@ -6247,7 +6251,11 @@ const I18N = {
         cat_tools:                'Peralatan',
         col_worker:               'Pekerja',
         tools_lbl_items:          'Jenis Peralatan',
-        tools_lbl_items_hint:     'Sila tandakan peralatan yang ingin diambil',
+        tools_lbl_items_hint:     'Pilih peralatan dan isi kuantiti',
+        tools_add_item:           '+ Tambah Barang',
+        tools_baki:               'Baki',
+        tools_over_baki:          'kuantiti melebihi baki',
+        tools_alert_qty:          'Sila isi kuantiti untuk setiap peralatan.',
         toolsrecord_col_worker:   'Nama Pengguna Pekerja',
         toolsrecord_table_title:  'REKOD PERALATAN',
         /* Dashboard — Seedling Planting Chart */
@@ -11235,25 +11243,100 @@ function rebuildToolsItemDropdown() {
         }).join('');
         if (curIn) inStoreSel.value = curIn;
     }
-    // Rebuild checklist
-    var checklist = document.getElementById('toolsItemChecklist');
-    if (!checklist) return;
-    if (!toolItems.length) {
-        checklist.innerHTML = '<p class="text-xs text-gray-400 py-2">No tools items found. Please add Tools category items in Item Files.</p>';
-        return;
-    }
-    checklist.onchange = function() { if (typeof _updateToolsTxnTotal === 'function') _updateToolsTxnTotal(); };
-    checklist.innerHTML = toolItems.map(function(item) {
-        var safeId = 'toolsChk_' + item.name.replace(/[^a-zA-Z0-9]/g, '_');
-        var bal = calcToolsBalance(item.name);
-        var balColor = bal < 0 ? '#DC2626' : '#16a34a';
-        return '<label style="display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;border-bottom:1px solid #F1F5F9;font-size:14px;color:#1F2937;">' +
-            '<input type="checkbox" class="tools-item-chk" value="' + item.name + '" id="' + safeId + '" ' +
-            'style="width:17px;height:17px;accent-color:#16A34A;cursor:pointer;flex-shrink:0;" />' +
-            '<span style="flex:1;">' + item.name + '</span>' +
-            '<span style="font-size:11px;font-weight:600;color:' + balColor + ';">Baki: ' + bal + ' ' + (item.unit || '') + '</span>' +
-            '</label>';
-    }).join('');
+    // Out Store rows: refresh the dropdowns and balances (rows already filled in are kept)
+    _toolsRefreshOutRows();
+}
+
+// ── Tools Out Store: one row per tool (item dropdown + quantity + unit) ─────
+var _toolsEditOrig = null; // the Keluar Stor record being edited: {itemName, qty} (its own quantity counts back in the balance)
+function _toolsDict() { return (typeof I18N !== 'undefined' && (I18N[currentLang] || I18N['en'])) || {}; }
+function _toolsItemList() {
+    var _items = (typeof items !== 'undefined' ? items : (window.items || []));
+    return (Array.isArray(_items) ? _items : []).filter(function(i) { return i.category === 'Tools'; });
+}
+function _toolsAvailable(name) {
+    var bal = calcToolsBalance(name);
+    if (_toolsEditOrig && _toolsEditOrig.itemName === name) bal += parseFloat(_toolsEditOrig.qty) || 0;
+    return bal;
+}
+function _toolsAddOutRow(name, qty) {
+    var box = document.getElementById('toolsOutRows');
+    if (!box) return;
+    var fs = 'border:1.5px solid #86EFAC;border-radius:9px;padding:10px 12px;font-size:15px;font-family:Inter,sans-serif;color:#0F172A;background:#fff;outline:none;box-sizing:border-box;';
+    var row = document.createElement('div');
+    row.className = 'tools-out-row';
+    row.style.cssText = 'margin-bottom:10px;';
+    row.innerHTML =
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+            '<select class="tools-out-item" style="flex:1;min-width:0;' + fs + '"></select>' +
+            '<input type="number" class="tools-out-qty" min="1" step="1" inputmode="numeric" placeholder="0" style="width:60px;flex-shrink:0;text-align:center;' + fs + 'padding:10px 4px;" />' +
+            '<span class="tools-out-unit" style="width:40px;flex-shrink:0;font-size:12px;color:#64748B;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
+            '<button type="button" class="tools-out-del" style="width:38px;height:42px;flex-shrink:0;border-radius:9px;border:1px solid #FECACA;background:#FEF2F2;color:#DC2626;font-size:16px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;">&#10005;</button>' +
+        '</div>' +
+        '<div class="tools-out-bal" style="font-size:12px;font-weight:600;margin:5px 0 0 2px;min-height:16px;font-family:Inter,sans-serif;"></div>';
+    var sel = row.querySelector('.tools-out-item'), q = row.querySelector('.tools-out-qty');
+    if (name) sel.dataset.name = name;
+    q.value = qty || 1; // a new row starts at 1; the user changes it if needed
+    sel.onchange = function() {
+        sel.dataset.name = sel.value;
+        if (sel.value && !(parseFloat(q.value) > 0)) q.value = 1;
+        _toolsRefreshOutRows();
+    };
+    q.oninput = function() { _toolsRefreshOutRows(); };
+    row.querySelector('.tools-out-del').onclick = function() {
+        row.remove();
+        if (!box.querySelector('.tools-out-row')) _toolsAddOutRow();
+        _toolsRefreshOutRows();
+    };
+    box.appendChild(row);
+    _toolsRefreshOutRows();
+}
+function _toolsResetOutRows(rows) {
+    var box = document.getElementById('toolsOutRows');
+    if (!box) return;
+    box.innerHTML = '';
+    (rows && rows.length ? rows : [{}]).forEach(function(r) { _toolsAddOutRow(r.name, r.qty); });
+}
+function _toolsRefreshOutRows() {
+    var box = document.getElementById('toolsOutRows');
+    if (!box) return;
+    var d = _toolsDict(), list = _toolsItemList();
+    var rows = Array.prototype.slice.call(box.querySelectorAll('.tools-out-row'));
+    var chosen = rows.map(function(r) { return r.querySelector('.tools-out-item').dataset.name || ''; });
+    rows.forEach(function(r, i) {
+        var sel = r.querySelector('.tools-out-item'), q = r.querySelector('.tools-out-qty'), balEl = r.querySelector('.tools-out-bal'), unitEl = r.querySelector('.tools-out-unit');
+        var mine = chosen[i];
+        // A tool already chosen in another row is not offered again
+        var names = list.map(function(it) { return it.name; }).filter(function(n) { return n === mine || chosen.indexOf(n) === -1; });
+        if (mine && names.indexOf(mine) === -1) names.unshift(mine); // an old record's tool no longer in Item Files
+        sel.innerHTML = '';
+        var ph = document.createElement('option'); ph.value = ''; ph.textContent = d.select_item || '-- Pilih Barang --'; sel.appendChild(ph);
+        names.forEach(function(n) { var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+        sel.value = mine;
+        sel.style.color = mine ? '#0F172A' : '#9CA3AF';
+        var it0 = mine ? (list.find(function(x) { return x.name === mine; }) || {}) : {};
+        if (unitEl) { unitEl.textContent = it0.unit || ''; unitEl.title = it0.unit || ''; } // the tool's unit beside Kuantiti
+        if (!mine) { balEl.textContent = ''; q.style.borderColor = '#86EFAC'; q.style.background = '#fff'; return; }
+        var it = list.find(function(x) { return x.name === mine; }) || {};
+        var bal = _toolsAvailable(mine), over = (parseFloat(q.value) || 0) > bal;
+        balEl.textContent = (d.tools_baki || 'Baki') + ': ' + bal + (it.unit ? ' ' + it.unit : '') + (over ? ' \u2014 ' + (d.tools_over_baki || 'kuantiti melebihi baki') : '');
+        balEl.style.color = over || bal < 0 ? '#DC2626' : '#16a34a';
+        q.style.borderColor = over ? '#FCA5A5' : '#86EFAC';
+        q.style.background  = over ? '#FEF2F2' : '#fff';
+    });
+    var editing = !!(document.getElementById('toolsTxnEditId') || {}).value;
+    var noItems = document.getElementById('toolsNoItems'), addBtn = document.getElementById('toolsAddRowBtn');
+    if (noItems) noItems.style.display = list.length ? 'none' : '';
+    box.style.display = list.length || chosen.some(Boolean) ? '' : 'none';
+    // Editing changes that one record: no extra rows. Otherwise + Tambah Barang until every tool has a row
+    if (addBtn) addBtn.style.display = !editing && list.length && rows.length < list.length ? '' : 'none';
+    box.querySelectorAll('.tools-out-del').forEach(function(x) { x.style.visibility = editing ? 'hidden' : ''; });
+    if (typeof _updateToolsTxnTotal === 'function') _updateToolsTxnTotal();
+}
+function _toolsReadOutRows() {
+    return Array.prototype.slice.call(document.querySelectorAll('#toolsOutRows .tools-out-row')).map(function(r) {
+        return { name: r.querySelector('.tools-out-item').value, qty: parseFloat(r.querySelector('.tools-out-qty').value) || 0 };
+    }).filter(function(r) { return r.name; });
 }
 
 function renderToolsTxns() {
@@ -11349,6 +11432,8 @@ function showToolsTxnForm(editId) {
         document.getElementById('toolsTxnFormTitle').textContent = d.tools_form_edit_title || 'Edit Tools Transaction';
         document.getElementById('toolsTxnEditId').value = editId;
         var txn = transactions.find(function(t) { return String(t.id) === String(editId); });
+        _toolsEditOrig = null;
+        _toolsResetOutRows();
         if (txn) {
             document.getElementById('toolsTxnDate').value   = txn.date   || '';
             document.getElementById('toolsTxnWorker').value = txn.remarks || '';
@@ -11359,10 +11444,9 @@ function showToolsTxnForm(editId) {
                 var inQtyEl = document.getElementById('toolsInStoreQty');
                 if (inQtyEl) inQtyEl.value = txn.qty || 1;
             } else {
-                // Pre-check the item
-                document.querySelectorAll('.tools-item-chk').forEach(function(chk) {
-                    chk.checked = chk.value === (txn.itemName || '');
-                });
+                // The record's tool and quantity in one row (its own quantity counts back in the balance)
+                _toolsEditOrig = { itemName: txn.itemName || '', qty: txn.qty || 0 };
+                _toolsResetOutRows([{ name: txn.itemName || '', qty: txn.qty || 1 }]);
             }
             // Pre-populate photos (up to 5)
             _photoSetPhotos('toolsTxnPic', _photoRecordPhotos(txn));
@@ -11374,7 +11458,8 @@ function showToolsTxnForm(editId) {
         if (!dateEl.value) dateEl.valueAsDate = new Date();
         document.getElementById('toolsTxnWorker').value = '';
         selectToolsTxnType('Out Store');
-        document.querySelectorAll('.tools-item-chk').forEach(function(chk) { chk.checked = false; });
+        _toolsEditOrig = null;
+        _toolsResetOutRows();
         var inSelNew = document.getElementById('toolsInStoreItem');
         if (inSelNew) inSelNew.value = '';
         var inQtyNew = document.getElementById('toolsInStoreQty');
@@ -11396,14 +11481,12 @@ function saveToolsTransaction() {
     var worker = ((document.getElementById('toolsTxnWorker') || {}).value || '').trim();
     var editId = (document.getElementById('toolsTxnEditId') || {}).value || '';
 
-    // Gather checked items
-    var checkedItems = [];
-    document.querySelectorAll('.tools-item-chk:checked').forEach(function(chk) {
-        checkedItems.push(chk.value);
-    });
+    // Out Store: the rows with a tool chosen (empty rows are left out)
+    var outRows = type === 'In Store' ? [] : _toolsReadOutRows();
 
     if (!date) { alert('Please select a date.'); return; }
-    if (type !== 'In Store' && !checkedItems.length) { alert('Please select at least one item.'); return; }
+    if (type !== 'In Store' && !outRows.length) { alert('Please select at least one item.'); return; }
+    if (outRows.some(function(r) { return !(r.qty > 0); })) { alert(_toolsDict().tools_alert_qty || 'Please fill in the quantity for each tool.'); return; }
 
     var session = (typeof loadSession === 'function') ? loadSession() : null;
     var username = session ? (session.username || '') : '';
@@ -11446,9 +11529,9 @@ function saveToolsTransaction() {
                     });
                 }
             } else {
-                // Out Store: one transaction per checked item (qty = 1 each)
+                // Out Store: one transaction per row, with its quantity
                 if (editId) {
-                    var itemName = checkedItems[0];
+                    var itemName = outRows[0].name;
                     var item = items.find(function(i) { return i.name === itemName; });
                     var unit = item ? (item.unit || '') : '';
                     var idx = transactions.findIndex(function(t) { return String(t.id) === String(editId); });
@@ -11456,12 +11539,14 @@ function saveToolsTransaction() {
                         transactions[idx] = Object.assign({}, transactions[idx], {
                             date: date, type: type, itemName: itemName, unit: unit,
                             itemId: item ? item.id : transactions[idx].itemId,
+                            qty: outRows[0].qty,
                             category: 'Tools', remarks: worker
                         }, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     var baseId = Date.now();
-                    checkedItems.forEach(function(itemName, idx) {
+                    outRows.forEach(function(r, idx) {
+                        var itemName = r.name;
                         var item = items.find(function(i) { return i.name === itemName; });
                         transactions.push({
                             id:       baseId + idx,
@@ -11470,7 +11555,7 @@ function saveToolsTransaction() {
                             itemId:   item ? item.id : '',
                             itemName: itemName,
                             category: 'Tools',
-                            qty:      1,
+                            qty:      r.qty,
                             unit:     item ? (item.unit || '') : '',
                             location: activeEstate || '',
                             remarks:  worker,
@@ -11749,7 +11834,7 @@ function _updateToolsTxnTotal() {
     if (type === 'In Store') {
         count = parseFloat((document.getElementById('toolsInStoreQty') || {}).value || 0) || 0;
     } else {
-        count = document.querySelectorAll('.tools-item-chk:checked').length;
+        count = _toolsReadOutRows().reduce(function(a, r) { return a + r.qty; }, 0);
     }
     totalEl.textContent = count + ' —';
 }
