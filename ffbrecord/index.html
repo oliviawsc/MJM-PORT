@@ -194,9 +194,9 @@
         <div id="ffbPanel_blockyield" class="pt-4" style="display:none;">
             <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
-                    <button onclick="ffbBlockYieldPrevMonth()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">‹ Prev</button>
-                    <span id="ffbBlockYieldMonthLabel" class="font-bold text-teal-800 text-base min-w-[150px] text-center">-</span>
-                    <button onclick="ffbBlockYieldNextMonth()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">Next ›</button>
+                    <button onclick="ffbBlockYieldPrevYear()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">‹ Prev</button>
+                    <span id="ffbBlockYieldMonthLabel" class="font-bold text-teal-800 text-base min-w-[80px] text-center">-</span>
+                    <button onclick="ffbBlockYieldNextYear()" class="text-sm font-semibold bg-teal-100 hover:bg-teal-200 text-teal-700 px-3 py-1.5 rounded-lg border border-teal-300">Next ›</button>
                 </div>
                 <div class="flex flex-col items-end gap-2">
                     <button onclick="ffbOpenBlockYieldSummaryPage()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-lg font-semibold text-sm shadow">📊 Summary Yield by Block</button>
@@ -332,7 +332,6 @@ var _ffbActiveTab = 'harvest';
 var _ffbAllRows = { estate: '', rows: [], loaded: false };
 var _ffbProdRows = { estate: '', rows: [], loaded: false };
 var _ffbBlockYieldYear = new Date().getFullYear();
-var _ffbBlockYieldMonth = new Date().getMonth() + 1;
 var _ffbBlocks = { estate: '', blocks: [], loaded: false };
 // Estate Info of the location: every table (latest first) and, per year, the one chosen for the area
 var _ffbInfo = { estate: '', sets: [], yearSet: {}, loaded: false, table: true };
@@ -946,12 +945,19 @@ async function ffbLoadBlocks(estate, year) {
     return _ffbBlocks.blocks;
 }
 
-async function ffbLoadBlockYieldData(estate, year, month) {
-    if (_ffbBlockYieldData.estate===estate && _ffbBlockYieldData.year===year && _ffbBlockYieldData.month===month && _ffbBlockYieldData.loaded) return _ffbBlockYieldData.rows;
-    _ffbBlockYieldData = { estate: estate, year: year, month: month, rows: [], loaded: false };
+/* ── Yield by Block: blocks down the side, Production (MT) and Yield (MT/Ha) per month ──
+   One figure per block per month. It is saved as day 1 of the month; a month that still
+   holds daily figures from before shows their sum, and is only rewritten when it is changed. */
+var _ffbBYMonths = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var _ffbBYOrig = {};      // "month|block" -> the sum shown when the table was drawn
+var _ffbBYPrevDec = {};   // block -> {mt, ha} for December of the year before (for January's colour)
+async function ffbLoadBlockYieldData(estate, year) {
+    if (_ffbBlockYieldData.estate===estate && _ffbBlockYieldData.year===year && _ffbBlockYieldData.loaded) return _ffbBlockYieldData.rows;
+    _ffbBlockYieldData = { estate: estate, year: year, month: 0, rows: [], loaded: false };
     if (!estate) { _ffbBlockYieldData.loaded = true; return []; }
     try {
-        var rows = await api('port_ffb_block_yield?select=*&estate=eq.' + encodeURIComponent(estate) + '&year=eq.' + year + '&month=eq.' + month);
+        var rows = await api('port_ffb_block_yield?select=year,month,day,block_name,ffb_mt&estate=eq.' + encodeURIComponent(estate) +
+            '&or=(year.eq.' + year + ',and(year.eq.' + (year - 1) + ',month.eq.12))');
         _ffbBlockYieldData.rows = rows || [];
     } catch(e) { console.error('ffbLoadBlockYieldData error:', e); }
     _ffbBlockYieldData.loaded = true;
@@ -959,20 +965,21 @@ async function ffbLoadBlockYieldData(estate, year, month) {
 }
 
 function renderFfbBlockYieldTab() {
-    var estate = activeEstate;
+    var estate = activeEstate, year = _ffbBlockYieldYear;
     var container = document.getElementById('ffbBlockYieldTableContainer');
     var label = document.getElementById('ffbBlockYieldMonthLabel');
-    var mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    if (label) label.textContent = mn[_ffbBlockYieldMonth - 1] + ' ' + _ffbBlockYieldYear;
+    if (label) label.textContent = String(year);
     if (!container) return;
     if (!estate) { container.innerHTML = '<p class="text-gray-400 py-6 text-center">Please select an estate.</p>'; return; }
     container.innerHTML = '<p class="text-gray-400 py-4 text-center text-sm">Loading...</p>';
-    Promise.all([ffbLoadBlocks(estate, _ffbBlockYieldYear), ffbLoadBlockYieldData(estate, _ffbBlockYieldYear, _ffbBlockYieldMonth)]).then(function(results) {
-        _renderFfbBlockYieldTable(results[0], results[1], _ffbBlockYieldYear, _ffbBlockYieldMonth);
+    Promise.all([ffbLoadBlocks(estate, year), ffbLoadBlockYieldData(estate, year)]).then(function(results) {
+        if (activeEstate !== estate || _ffbBlockYieldYear !== year) return;
+        _renderFfbBlockYieldTable(results[0], results[1], year);
     });
 }
 
-function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
+function _ffbBYKey(name) { return name.replace(/[^a-zA-Z0-9]/g, '_'); }
+function _renderFfbBlockYieldTable(blocks, yieldRows, year) {
     var container = document.getElementById('ffbBlockYieldTableContainer'); if (!container) return;
     if (!blocks || !blocks.length) {
         var errMsg = (_ffbBlocks && _ffbBlocks.error) ? '<br><span class="text-red-400 text-xs">' + _ffbEscHtml(_ffbBlocks.error) + '</span>' : '';
@@ -980,103 +987,137 @@ function _renderFfbBlockYieldTable(blocks, yieldRows, year, month) {
         container.innerHTML = '<p class="text-gray-400 py-8 text-center text-sm">No blocks found for' + estateLabel + '. Add blocks in Estate Info first.' + errMsg + '</p>';
         return;
     }
-    var daysInMonth = new Date(year, month, 0).getDate();
-    var lookup = {};
-    yieldRows.forEach(function(r) { if (!lookup[r.day]) lookup[r.day] = {}; lookup[r.day][r.block_name] = r.ffb_mt; });
-    var mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    var monthLabel = mn[month - 1] + ' ' + year;
-    var html = _ffbBlocks.set ? '<p class="text-xs text-teal-700 mb-2" style="position:sticky;left:0;">Blocks and area for ' + year + ': Estate Info <b>' + _ffbEscHtml(ffbSetName(_ffbBlocks.set)) + '</b> (' + _ffbBlocks.set.totalHa.toFixed(2) + ' Ha). Change it in Harvesting Report &rarr; Area.</p>' : '';
-    html += '<table class="min-w-full text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
-    html += '<thead style="position:relative;z-index:2;"><tr>';
-    html += '<th class="px-3 py-2 text-left border border-teal-200 font-semibold text-teal-800 min-w-[110px]" style="position:sticky;top:0;left:0;background:#ccfbf1;">' + _ffbEscHtml(monthLabel) + '</th>';
-    blocks.forEach(function(b) { html += '<th class="px-2 py-2 text-center border border-teal-200 font-semibold text-teal-800 min-w-[80px]" style="position:sticky;top:0;background:#ccfbf1;">' + _ffbEscHtml(b.block_name) + '</th>'; });
-    html += '<th class="px-2 py-2 text-center border border-teal-200 font-semibold text-teal-800 min-w-[80px]" style="position:sticky;top:0;background:#ccfbf1;">Total</th></tr></thead>';
-    html += '<tbody style="position:relative;z-index:1;">';
-    var totalHa = 0;
-    html += '<tr><td class="px-3 py-1.5 border border-teal-200 text-teal-700 font-semibold text-xs" style="position:sticky;top:33px;left:0;z-index:2;background:#f0fdfa;">Area (Ha)</td>';
-    blocks.forEach(function(b) { var ha=parseFloat(b.hectares)||0; totalHa+=ha; html+='<td class="px-2 py-1.5 border border-teal-200 text-center text-teal-700" style="position:sticky;top:33px;z-index:1;background:#f0fdfa;">'+ha.toFixed(2)+'</td>'; });
-    html += '<td class="px-2 py-1.5 border border-teal-200 text-center text-teal-700 font-semibold" style="position:sticky;top:33px;z-index:1;background:#f0fdfa;">'+totalHa.toFixed(2)+'</td></tr>';
-    for (var d = 1; d <= daysInMonth; d++) {
-        html += '<tr><td class="px-3 py-0.5 border border-gray-200 text-center font-medium text-gray-600 text-xs" style="position:sticky;left:0;z-index:1;background:#fff;">'+d+'</td>';
-        blocks.forEach(function(b) {
-            var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_');
-            var val=(lookup[d]&&lookup[d][b.block_name]!=null)?lookup[d][b.block_name]:'';
-            html+='<td class="border border-gray-200 p-0"><input type="number" min="0" step="0.01" id="ffbBY_'+d+'_'+colKey+'" data-day="'+d+'" value="'+(val!==''?val:'')+'" oninput="ffbBlockYieldRowChanged('+d+')" class="w-full px-1 py-0.5 text-center text-xs border-0 focus:outline-none focus:bg-teal-50 bg-transparent min-w-[72px]"></td>';
-        });
-        html+='<td id="ffbBYRowTotal_'+d+'" class="px-2 py-1 border border-gray-200 text-center text-gray-700 font-medium" style="background:#fff;">0.00</td></tr>';
-    }
-    html += '<tr><td class="px-3 py-2 border border-teal-200 text-teal-800 font-bold text-xs" style="position:sticky;left:0;z-index:1;background:#f0fdfa;">Total (MT)</td>';
-    blocks.forEach(function(b) { var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); html+='<td id="ffbBYColTotal_'+colKey+'" class="px-2 py-2 border border-teal-200 text-center text-teal-800 font-semibold" style="background:#f0fdfa;">0.00</td>'; });
-    html+='<td id="ffbBYGrandTotal" class="px-2 py-2 border border-teal-200 text-center text-teal-900 font-bold" style="background:#f0fdfa;">0.00</td></tr>';
-    html += '<tr><td class="px-3 py-2 border border-teal-200 text-orange-700 font-bold text-xs" style="position:sticky;left:0;z-index:1;background:#fff7ed;">Yield/Ha</td>';
-    blocks.forEach(function(b) { var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); html+='<td id="ffbBYYieldHa_'+colKey+'" class="px-2 py-2 border border-teal-200 text-center text-orange-700 font-semibold" style="background:#fff7ed;">0.00</td>'; });
-    html+='<td id="ffbBYGrandYieldHa" class="px-2 py-2 border border-teal-200 text-center text-orange-900 font-bold" style="background:#fff7ed;">0.00</td></tr></tbody></table>';
-    container.innerHTML = html;
-    _ffbBlockYieldUpdateAll(blocks, daysInMonth);
-}
-
-function ffbBlockYieldRowChanged(day) {
-    var rowSum=0; var inputs=document.querySelectorAll('[data-day="'+day+'"]');
-    inputs.forEach(function(inp){var v=parseFloat(inp.value);if(!isNaN(v))rowSum+=v;});
-    var rowTotalEl=document.getElementById('ffbBYRowTotal_'+day); if(rowTotalEl)rowTotalEl.textContent=rowSum.toFixed(2);
-    clearTimeout(ffbBlockYieldRowChanged._t);
-    ffbBlockYieldRowChanged._t=setTimeout(function(){
-        if(!_ffbBlocks.loaded||!_ffbBlocks.blocks.length)return;
-        var daysInMonth=new Date(_ffbBlockYieldYear,_ffbBlockYieldMonth,0).getDate();
-        _ffbBlockYieldUpdateAll(_ffbBlocks.blocks,daysInMonth);
-    },250);
-}
-ffbBlockYieldRowChanged._t = null;
-
-function _ffbBlockYieldUpdateAll(blocks, daysInMonth) {
-    if(!blocks||!blocks.length)return;
-    var totalHa=0; blocks.forEach(function(b){totalHa+=parseFloat(b.hectares)||0;});
-    var grandTotal=0;
-    blocks.forEach(function(b){
-        var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_'); var colSum=0;
-        for(var d=1;d<=daysInMonth;d++){var el=document.getElementById('ffbBY_'+d+'_'+colKey);if(el&&el.value!==''){var v=parseFloat(el.value);if(!isNaN(v))colSum+=v;}}
-        grandTotal+=colSum;
-        var ctEl=document.getElementById('ffbBYColTotal_'+colKey); if(ctEl)ctEl.textContent=colSum.toFixed(2);
-        var ha=parseFloat(b.hectares)||0; var yhEl=document.getElementById('ffbBYYieldHa_'+colKey); if(yhEl)yhEl.textContent=ha>0?(colSum/ha).toFixed(2):'0.00';
+    // month sums per block
+    var sum = {}; _ffbBYOrig = {}; _ffbBYPrevDec = {};
+    var prevSet = ffbSetForYear(year - 1), prevHa = {};
+    (prevSet ? prevSet.blocks : []).forEach(function(b) { prevHa[b.block_name] = parseFloat(b.hectares) || 0; });
+    yieldRows.forEach(function(r) {
+        var v = parseFloat(r.ffb_mt); if (isNaN(v)) return;
+        if (r.year === year) { var k = r.month + '|' + r.block_name; sum[k] = (sum[k] || 0) + v; }
+        else { var p = _ffbBYPrevDec[r.block_name] || (_ffbBYPrevDec[r.block_name] = { mt: 0, ha: prevHa[r.block_name] || 0 }); p.mt += v; }
     });
-    var gtEl=document.getElementById('ffbBYGrandTotal'); if(gtEl)gtEl.textContent=grandTotal.toFixed(2);
-    var gyEl=document.getElementById('ffbBYGrandYieldHa'); if(gyEl)gyEl.textContent=totalHa>0?(grandTotal/totalHa).toFixed(2):'0.00';
+    var totalHa = blocks.reduce(function(t, b) { return t + (parseFloat(b.hectares) || 0); }, 0);
+    var B = 'border:1px solid #99d5c9;', HB = 'background:#fff;', CB = 'background:#ecfdf5;';
+    var sticky0 = 'position:sticky;left:0;z-index:2;min-width:110px;', sticky1 = 'position:sticky;left:110px;z-index:2;min-width:100px;';
+    var html = _ffbBlocks.set ? '<p class="text-xs text-teal-700 mb-2" style="position:sticky;left:0;">Blocks and area for ' + year + ': Estate Info <b>' + _ffbEscHtml(ffbSetName(_ffbBlocks.set)) + '</b>. Change it in Harvesting Report &rarr; Area. <span class="text-red-600 font-semibold">Red</span> = yield lower than the month before.</p>' : '';
+    html += '<table class="text-xs" style="border-collapse:separate;border-spacing:0;white-space:nowrap;">';
+    // three header rows, like the estate's own report
+    var th = function(txt, style, extra) { return '<th ' + (extra || '') + ' class="px-2 py-1 text-center font-bold text-gray-900" style="' + B + HB + 'position:sticky;' + style + '">' + txt + '</th>'; };
+    html += '<thead><tr>' + th('Block', 'top:0;left:0;z-index:6;min-width:110px;', 'rowspan="3"') +
+        th('Planted Area<br><span id="ffbBYAreaHead">' + totalHa.toFixed(2) + '</span> Ha', 'top:0;left:110px;z-index:6;min-width:100px;', 'rowspan="3"');
+    _ffbBYMonths.forEach(function(m) { html += th(m, 'top:0;z-index:4;', 'colspan="2"'); });
+    html += th('Total ' + year, 'top:0;z-index:4;', 'colspan="2"') + '</tr><tr>';
+    for (var i = 0; i < 13; i++) html += th('Production', 'top:25px;z-index:4;min-width:78px;') + th('Yield', 'top:25px;z-index:4;min-width:64px;');
+    html += '</tr><tr>';
+    for (i = 0; i < 13; i++) html += th('MT', 'top:50px;z-index:4;') + th('MT/Ha', 'top:50px;z-index:4;');
+    html += '</tr></thead><tbody>';
+    blocks.forEach(function(b) {
+        var key = _ffbBYKey(b.block_name), ha = parseFloat(b.hectares) || 0;
+        html += '<tr><td class="px-2 py-0.5 text-center font-medium text-gray-800" style="' + B + CB + sticky0 + '">' + _ffbEscHtml(b.block_name) + '</td>' +
+            '<td class="px-2 py-0.5 text-center text-gray-800" style="' + B + CB + sticky1 + '">' + ha.toFixed(2) + '</td>';
+        for (var m = 1; m <= 12; m++) {
+            var k = m + '|' + b.block_name, v = sum[k];
+            var shown = v != null ? Math.round(v * 100) / 100 : null;
+            _ffbBYOrig[k] = shown;
+            html += '<td class="p-0" style="' + B + CB + '"><input type="number" min="0" step="0.01" id="ffbBY_' + m + '_' + key + '" value="' + (shown != null ? shown.toFixed(2) : '') + '" oninput="ffbBlockYieldChanged()" class="w-full px-1 py-0.5 text-center text-xs border-0 focus:outline-none focus:bg-white bg-transparent" style="min-width:72px;"></td>' +
+                '<td id="ffbBYY_' + m + '_' + key + '" class="px-2 py-0.5 text-center" style="' + B + CB + '"></td>';
+        }
+        html += '<td id="ffbBYT_' + key + '" class="px-2 py-0.5 text-center font-semibold text-gray-900" style="' + B + 'background:#d1fae5;"></td>' +
+            '<td id="ffbBYTY_' + key + '" class="px-2 py-0.5 text-center font-semibold text-gray-900" style="' + B + 'background:#d1fae5;"></td></tr>';
+    });
+    var TB = 'background:#a7f3d0;';
+    html += '<tr><td class="px-2 py-1 text-center font-bold text-gray-900" style="' + B + TB + sticky0 + '">Total</td>' +
+        '<td class="px-2 py-1 text-center font-bold text-gray-900" style="' + B + TB + sticky1 + '">' + totalHa.toFixed(2) + '</td>';
+    for (var m2 = 1; m2 <= 12; m2++) html += '<td id="ffbBYMT_' + m2 + '" class="px-2 py-1 text-center font-bold" style="' + B + TB + '"></td><td id="ffbBYMY_' + m2 + '" class="px-2 py-1 text-center font-bold" style="' + B + TB + '"></td>';
+    html += '<td id="ffbBYGrandTotal" class="px-2 py-1 text-center font-bold" style="' + B + TB + '"></td><td id="ffbBYGrandYieldHa" class="px-2 py-1 text-center font-bold" style="' + B + TB + '"></td></tr>';
+    html += '</tbody></table>';
+    container.innerHTML = html;
+    _ffbBlockYieldUpdateAll(blocks);
+}
+
+function ffbBlockYieldChanged() {
+    clearTimeout(ffbBlockYieldChanged._t);
+    ffbBlockYieldChanged._t = setTimeout(function() { if (_ffbBlocks.loaded && _ffbBlocks.blocks.length) _ffbBlockYieldUpdateAll(_ffbBlocks.blocks); }, 150);
+}
+ffbBlockYieldChanged._t = null;
+
+// A yield cell: 2 decimals, red when lower than the month before (both months must have production)
+function _ffbBYPaint(el, mt, ha, prevYield) {
+    if (!el) return null;
+    if (mt == null || !(ha > 0)) { el.textContent = mt == null ? '' : '—'; el.style.color = ''; return null; }
+    var y = Math.round(mt / ha * 100) / 100;
+    el.textContent = y.toFixed(2);
+    el.style.color = (prevYield != null && y < prevYield) ? '#dc2626' : '#111827';
+    return y;
+}
+function _ffbBlockYieldUpdateAll(blocks) {
+    if (!blocks || !blocks.length) return;
+    var totalHa = 0, monthMT = [], grand = null;
+    blocks.forEach(function(b) {
+        var key = _ffbBYKey(b.block_name), ha = parseFloat(b.hectares) || 0; totalHa += ha;
+        var pd = _ffbBYPrevDec[b.block_name];
+        var prevY = pd && pd.ha > 0 ? Math.round(pd.mt / pd.ha * 100) / 100 : null, blockSum = null;
+        for (var m = 1; m <= 12; m++) {
+            var el = document.getElementById('ffbBY_' + m + '_' + key);
+            var v = el && el.value !== '' ? parseFloat(el.value) : NaN;
+            var mt = isNaN(v) ? null : v;
+            if (mt != null) { blockSum = (blockSum || 0) + mt; monthMT[m] = (monthMT[m] || 0) + mt; }
+            prevY = _ffbBYPaint(document.getElementById('ffbBYY_' + m + '_' + key), mt, ha, prevY);
+        }
+        var t = document.getElementById('ffbBYT_' + key); if (t) t.textContent = blockSum == null ? '' : blockSum.toFixed(2);
+        var ty = document.getElementById('ffbBYTY_' + key); if (ty) ty.textContent = blockSum == null ? '' : (ha > 0 ? (blockSum / ha).toFixed(2) : '—');
+        if (blockSum != null) grand = (grand || 0) + blockSum;
+    });
+    // estate total row: compared with the estate's own month before
+    var pdMT = 0, pdHa = 0, anyPd = false;
+    Object.keys(_ffbBYPrevDec).forEach(function(n) { anyPd = true; pdMT += _ffbBYPrevDec[n].mt; });
+    var prevSet = ffbSetForYear(_ffbBlockYieldYear - 1); pdHa = prevSet ? prevSet.totalHa : 0;
+    var prevTot = anyPd && pdHa > 0 ? Math.round(pdMT / pdHa * 100) / 100 : null;
+    for (var m2 = 1; m2 <= 12; m2++) {
+        var mt2 = monthMT[m2] != null ? monthMT[m2] : null;
+        var c = document.getElementById('ffbBYMT_' + m2); if (c) c.textContent = mt2 == null ? '' : mt2.toFixed(2);
+        prevTot = _ffbBYPaint(document.getElementById('ffbBYMY_' + m2), mt2, totalHa, prevTot);
+    }
+    var g = document.getElementById('ffbBYGrandTotal'); if (g) g.textContent = grand == null ? '' : grand.toFixed(2);
+    var gy = document.getElementById('ffbBYGrandYieldHa'); if (gy) gy.textContent = grand == null ? '' : (totalHa > 0 ? (grand / totalHa).toFixed(2) : '—');
 }
 
 async function ffbSaveBlockYieldMonth() {
-    var estate=activeEstate; if(!estate)return;
-    var _coId=company?company.id:null;
-    var year=_ffbBlockYieldYear, month=_ffbBlockYieldMonth;
-    var blocks=await ffbLoadBlocks(estate);
-    if(!blocks||!blocks.length){alert('No blocks defined. Please set up blocks first.');return;}
-    var daysInMonth=new Date(year,month,0).getDate(); var toUpsert=[];
-    for(var d=1;d<=daysInMonth;d++){
-        blocks.forEach(function(b){
-            var colKey=b.block_name.replace(/[^a-zA-Z0-9]/g,'_');
-            var el=document.getElementById('ffbBY_'+d+'_'+colKey);
-            if(!el||el.value==='')return;
-            var v=parseFloat(el.value);
-            if(!isNaN(v))toUpsert.push({estate:estate,company_id:_coId,year:year,month:month,day:d,block_name:b.block_name,ffb_mt:v});
-        });
-    }
-    try {
-        if(toUpsert.length>0){
-            await api('port_ffb_block_yield?on_conflict=estate,year,month,day,block_name', {method:'POST', headers:Object.assign({},H,{Prefer:'resolution=merge-duplicates'}), body:JSON.stringify(toUpsert)});
+    var estate = activeEstate; if (!estate) return;
+    var _coId = company ? company.id : null, year = _ffbBlockYieldYear;
+    var blocks = await ffbLoadBlocks(estate, year);
+    if (!blocks || !blocks.length) { alert('No blocks defined. Please set up blocks first.'); return; }
+    var changed = [];
+    blocks.forEach(function(b) {
+        var key = _ffbBYKey(b.block_name);
+        for (var m = 1; m <= 12; m++) {
+            var el = document.getElementById('ffbBY_' + m + '_' + key); if (!el) continue;
+            var v = el.value === '' ? null : Math.round(parseFloat(el.value) * 100) / 100;
+            if (v != null && isNaN(v)) v = null;
+            var was = _ffbBYOrig[m + '|' + b.block_name];
+            if (v !== (was == null ? null : was)) changed.push({ month: m, block_name: b.block_name, ffb_mt: v });
         }
-        _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false};
-        var mn=['January','February','March','April','May','June','July','August','September','October','November','December'];
-        showSyncSuccess('Block Yield for '+mn[month-1]+' '+year+' saved.');
-    }catch(e){alert('Error saving block yield: '+e.message);}
+    });
+    if (!changed.length) { showSyncSuccess('Nothing changed in ' + year + '.'); return; }
+    try {
+        var E = encodeURIComponent(estate);
+        // a changed month replaces whatever was saved for that block and month (daily figures included)
+        for (var i = 0; i < changed.length; i++) {
+            var c = changed[i];
+            await api('port_ffb_block_yield?estate=eq.' + E + '&year=eq.' + year + '&month=eq.' + c.month + '&block_name=eq.' + encodeURIComponent(c.block_name), { method: 'DELETE' });
+        }
+        var ins = changed.filter(function(c) { return c.ffb_mt != null; }).map(function(c) {
+            return { estate: estate, company_id: _coId, year: year, month: c.month, day: 1, block_name: c.block_name, ffb_mt: c.ffb_mt };
+        });
+        if (ins.length) await api('port_ffb_block_yield?on_conflict=estate,year,month,day,block_name', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates' }), body: JSON.stringify(ins) });
+        showSyncSuccess('Yield by Block for ' + year + ' saved.');
+    } catch(e) { alert('Error saving block yield: ' + e.message); }
+    _ffbBlockYieldData = { estate: '', year: 0, month: 0, rows: [], loaded: false };
+    renderFfbBlockYieldTab();
 }
 
-function ffbBlockYieldPrevMonth() {
-    _ffbBlockYieldMonth--; if(_ffbBlockYieldMonth<1){_ffbBlockYieldMonth=12;_ffbBlockYieldYear--;}
-    _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false}; renderFfbBlockYieldTab();
-}
-function ffbBlockYieldNextMonth() {
-    _ffbBlockYieldMonth++; if(_ffbBlockYieldMonth>12){_ffbBlockYieldMonth=1;_ffbBlockYieldYear++;}
-    _ffbBlockYieldData={estate:'',year:0,month:0,rows:[],loaded:false}; renderFfbBlockYieldTab();
-}
+function ffbBlockYieldPrevYear() { _ffbBlockYieldYear--; renderFfbBlockYieldTab(); }
+function ffbBlockYieldNextYear() { _ffbBlockYieldYear++; renderFfbBlockYieldTab(); }
 /* ── Block Yield Summary ── */
 function ffbOpenBlockYieldSummaryPage() {
     var byPanel=document.getElementById('ffbPanel_blockyield'); if(byPanel)byPanel.style.display='none';
