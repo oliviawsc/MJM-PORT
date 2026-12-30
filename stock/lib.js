@@ -1084,15 +1084,57 @@ function saveItem() {
 }
 
 // Render existing items table
+/* ── Settings tables: click a header to sort (A → Z, Z → A, then back to normal) ──
+   Register Items' normal order is by Item ID (A → Z). */
+const SETTINGS_SORT_NORMAL = { items: 'code', ci: null };
+const settingsSort = { items: { key: 'code', dir: 1 }, ci: { key: null, dir: 1 } };
+const SETTINGS_SORT_VALUE = {
+    items: { code: x => x.it.itemCode || '', name: x => x.it.name || '', category: x => x.it.category || '' },
+    ci:    { name: x => x.name || '', item: x => x.itemName || '' },
+};
+function sortSettingsTable(table, key) {
+    const st = settingsSort[table];
+    const normal = SETTINGS_SORT_NORMAL[table];
+    if (st.key !== key) { st.key = key; st.dir = 1; }
+    else if (st.dir === 1) st.dir = -1;
+    else if (key === normal) st.dir = 1;          // the normal column just turns back to A → Z
+    else { st.key = normal; st.dir = 1; }
+    if (table === 'items') renderItemsTable(); else renderCiTable();
+}
+function _settingsSorted(table, list) {
+    const st = settingsSort[table];
+    if (st.key) {
+        const get = SETTINGS_SORT_VALUE[table][st.key];
+        list.sort((a, b) => st.dir * String(get(a)).localeCompare(String(get(b)), undefined, { numeric: true, sensitivity: 'base' }));
+    }
+    document.querySelectorAll('[data-sort-table="' + table + '"]').forEach(btn => {
+        const on = st.key === btn.dataset.sortKey;
+        const ico = btn.querySelector('.sort-ico'); if (!ico) return;
+        ico.style.color = on ? 'currentColor' : '#9ca3af';
+        ico.innerHTML = !on
+            ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg>'
+            : st.dir === 1
+                ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 2v12M1.5 11.5 4 14l2.5-2.5M9 4h6M9 8h4.5M9 12h3"/></svg>'
+                : '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V2M1.5 4.5 4 2l2.5 2.5M9 4h3M9 8h4.5M9 12h6"/></svg>';
+        btn.title = !on ? 'Sort A → Z' : st.dir === 1 ? 'Sorted A → Z (click for Z → A)' : 'Sorted Z → A (click for ' + (btn.dataset.sortKey === SETTINGS_SORT_NORMAL[table] ? 'A → Z)' : 'the normal order)');
+    });
+    return list;
+}
+
 function renderItemsTable() {
     const body = document.getElementById('itemsTableBody');
     if (!body) return;
     body.innerHTML = '';
     if (items.length === 0) {
+        _settingsSorted('items', []);
         body.innerHTML = '<tr><td colspan="9" class="px-3 py-4 text-center text-gray-500">No items yet.</td></tr>';
         return;
     }
+    // an item without a proper code gets ITM-<its place in the list>, whatever the sort
     items.forEach((it, idx) => {
+        if (!it.itemCode || typeof it.itemCode === 'number' || !String(it.itemCode).startsWith('ITM-')) it.itemCode = `ITM-${String(idx + 1).padStart(3, '0')}`;
+    });
+    _settingsSorted('items', items.map((it, idx) => ({ it, idx }))).forEach(({ it, idx }) => {
         const tr = document.createElement('tr');
         tr.className = 'border-b border-green-100 hover:bg-green-50';
 
@@ -7790,7 +7832,7 @@ const VIEW_LOCK_SAFE_ACTIONS = [
     'export', 'Export', 'print', 'Print', 'toggle', 'Toggle',
     'filter', 'Filter', 'logout', 'Logout', 'showUserProfile',
     'showChangePassword', 'submitChangePassword', 'closeChangePasswordModal',
-    'attemptLogin', 'onSidebarEstateChange', 'setLang',
+    'attemptLogin', 'onSidebarEstateChange', 'setLang', 'sortSettingsTable',
     // Tab / section navigation — these never mutate data, they only switch views
     'navigateToSection', 'navigateToFirst', 'switchToolsTab',
     // Field Operations table pages — only change which rows are shown
@@ -9054,10 +9096,11 @@ function renderCiTable() {
     if (!body) return;
     body.innerHTML = '';
     if (chemIngredients.length === 0) {
+        _settingsSorted('ci', []);
         body.innerHTML = '<tr><td colspan="5" class="px-3 py-3 text-center text-gray-400">No ingredients defined yet.</td></tr>';
         return;
     }
-    chemIngredients.forEach(ci => {
+    _settingsSorted('ci', chemIngredients.slice()).forEach(ci => {
         const tr = document.createElement('tr');
         tr.className = 'border-b border-blue-50 hover:bg-blue-50';
         tr.innerHTML = `
