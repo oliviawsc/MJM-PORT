@@ -1,5 +1,6 @@
 // Sign-in from MJM Intranet (Intranet "level 2: token redirect").
 //   { token, module: 'stock' | 'report' | 'mantap' } → { session, auth, module }
+//   { action: 'fork' } + the caller's sign-in → { auth }: a separate sign-in for MANTAP
 // The Intranet opens the app with ?gw_token=<60-second single-use token>.
 // We redeem it once with the Intranet's gw-check-access (server to server,
 // with that module's API key), then look the person up in port_users — and
@@ -162,7 +163,24 @@ function masterData(module: Module) {
   return md;
 }
 
-Deno.serve(handler(async (_req, body) => {
+Deno.serve(handler(async (req, body) => {
+  // A separate sign-in for another site of this system (MANTAP, on its own web
+  // address). Handing over this page's own sign-in made both sites renew the same
+  // key, and the database then ends the sign-in ("refresh token already used").
+  //   { action: 'fork' } with the caller's access token → { auth }
+  if (body.action === 'fork') {
+    const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    if (!jwt) throw new ApiError('err_unauthorized', 401);
+    const { data, error } = await serviceClient().auth.getUser(jwt);
+    const email = (data?.user?.email ?? '').toLowerCase();
+    if (error || !email) throw new ApiError('err_unauthorized', 401);
+    if (email !== SUPER_ADMIN_EMAIL) {
+      const row = await findUser(email);
+      if (!row || row.status === 'inactive') throw new ApiError('err_forbidden', 403);
+    }
+    return { auth: await issueSession({ email }) };
+  }
+
   const token = String(body.token ?? '');
   if (!token || token.length > 4000) throw new ApiError('err_sso_invalid', 400);
   const module: Module = body.module === 'report' || body.module === 'mantap' ? body.module : 'stock';

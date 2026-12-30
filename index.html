@@ -196,7 +196,9 @@
         return (MODULE_SECTIONS[m.module] || []).some((id) => p[id] === 'view' || p[id] === 'edit');
     }
 
-    let authTokens = null; // the Supabase Auth session behind this sign-in (set below)
+    // One sign-in client for the page: several clients would each renew the sign-in on their own
+    let _sb = null;
+    function sbClient() { if (!_sb) _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY); return _sb; }
     const params = new URLSearchParams(location.search);
     const fromIntranetNoToken = !params.get('gw_token') && /^https:\/\/(mjm\.opispro\.com|mjmelon\.github\.io)/.test(document.referrer || '');
     const ctx = {};
@@ -270,8 +272,7 @@
         const m = MODULES.find((x) => x.module === module);
         const u = new URL((m && m.href) || APP, location.href);
         if (m && /^https?:/.test(m.href || '')) {
-            // Another site of this system (Mantap): hand over this sign-in so no second login is needed
-            if ((m.module === 'mantap' || m.module === 'mantapusers') && authTokens) u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(authTokens.access_token) + '&pr=' + encodeURIComponent(authTokens.refresh_token);
+            // Another site of this system (Mantap): its own sign-in is added when the tile is clicked (openMantap)
             // ...and the chosen company, so MANTAP opens on that company
             if ((m.module === 'mantap' || m.module === 'mantapusers') && ctx.gw_company_id) u.hash += (u.hash.includes('?') ? '&' : '?') + 'co=' + encodeURIComponent(ctx.gw_company_id) + '&con=' + encodeURIComponent(ctx.gw_company_name || '');
             return u.toString();
@@ -284,6 +285,41 @@
         if (module === 'workers') u.searchParams.set('loc', ''); // Worker List opens on All locations
         return u.pathname + u.search;
     }
+    // MANTAP is on another web address: it gets a sign-in of its own (not this page's,
+    // which both sites would then renew, and the database ends a sign-in renewed twice)
+    function isMantapHref(href) {
+        return MODULES.some((x) => (x.module === 'mantap' || x.module === 'mantapusers') && x.href &&
+            String(href).indexOf(new URL(x.href).origin + new URL(x.href).pathname) === 0);
+    }
+    async function mantapLinkWithSignIn(href) {
+        try {
+            const { data } = await sbClient().auth.getSession();
+            const at = data && data.session && data.session.access_token;
+            if (!at) return href;
+            const res = await fetch(SUPABASE_URL + '/functions/v1/stock-sso', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + at },
+                body: JSON.stringify({ action: 'fork' }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || !j.auth || !j.auth.access_token) return href;
+            const u = new URL(href);
+            u.hash += (u.hash.includes('?') ? '&' : '?') + 'pt=' + encodeURIComponent(j.auth.access_token) + '&pr=' + encodeURIComponent(j.auth.refresh_token);
+            return u.toString();
+        } catch (e) { return href; }
+    }
+    document.addEventListener('click', async function (e) {
+        if (e.defaultPrevented || e.button !== 0) return;
+        const a = e.target.closest && e.target.closest('a.tile');
+        if (!a || !isMantapHref(a.href)) return;
+        e.preventDefault();
+        const newTab = e.ctrlKey || e.metaKey || e.shiftKey;
+        const w = newTab ? window.open('', '_blank') : null;
+        a.style.opacity = '.6';
+        const url = await mantapLinkWithSignIn(a.href);
+        a.style.opacity = '';
+        if (w) w.location.href = url; else location.href = url;
+    });
     function appLinkFresh(module) {
         const link = appLink(module);
         return link; // the Stock service worker always revalidates its pages: no time stamp needed
@@ -416,8 +452,7 @@
                 localStorage.setItem(SESSION_KEY, JSON.stringify(data.session));
                 if (data.auth && data.auth.access_token && window.supabase) {
                     try {
-                        const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-                        await sb.auth.setSession(data.auth);
+                        await sbClient().auth.setSession(data.auth);
                     } catch (e) {}
                 }
                 splash.style.display = 'none';
@@ -470,7 +505,7 @@
             session = handoff.data.session;
             const a = handoff.data.auth;
             if (a && a.access_token && window.supabase) {
-                try { await window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY).auth.setSession(a); } catch (e) {}
+                try { await sbClient().auth.setSession(a); } catch (e) {}
             }
         } else if (handoff && handoff.error) {
             localStorage.removeItem(SESSION_KEY);
@@ -485,7 +520,7 @@
         // Supabase sign-in is gone is not a session (sign in from the Intranet again)
         if (session && window.supabase) {
             try {
-                const { data } = await window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY).auth.getSession();
+                const { data } = await sbClient().auth.getSession();
                 if (!data || !data.session) { session = null; localStorage.removeItem(SESSION_KEY); }
             } catch (e) {}
         }
@@ -526,13 +561,6 @@
             }
         }
         document.documentElement.style.visibility = '';
-        if (session && window.supabase) {
-            try {
-                const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-                const { data } = await sb.auth.getSession();
-                if (data && data.session) authTokens = { access_token: data.session.access_token, refresh_token: data.session.refresh_token };
-            } catch (e) {}
-        }
         draw(session, error);
         enableDrag(document.getElementById('grid'));
         // On every stock-module tile click: clear any SW-cached stock/index.html entries
