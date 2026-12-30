@@ -985,7 +985,10 @@ var APP_BUILD = '20261211-135';
                             </div>
                             <div>
                                 <label class="block text-sm font-semibold mb-1"><span data-i18n="col_qty">Quantity</span> <span style="color:#dc2626;">*</span></label>
-                                <input type="number" id="toolsInStoreQty" min="1" value="1" oninput="_updateToolsTxnTotal()" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
+                                <div style="display:flex;align-items:center;gap:10px;">
+                                    <input type="number" id="toolsInStoreQty" min="1" value="1" oninput="_updateToolsTxnTotal()" style="flex:1;min-width:0;" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
+                                    <span id="toolsInStoreUnit" style="flex-shrink:0;max-width:40%;font-size:14px;font-weight:600;color:#64748B;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                                </div>
                             </div>
                         </div>
                         <!-- Worker Name (Out Store only) -->
@@ -1221,6 +1224,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261230a"></script>
+<script src="./lib.js?v=20261230b"></script>
 </body>
 </html>
