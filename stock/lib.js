@@ -1084,17 +1084,21 @@ function saveItem() {
 }
 
 // Render existing items table
-/* ── Settings tables: click a header to sort (A → Z, Z → A, then back to normal) ── */
-const settingsSort = { items: { key: null, dir: 1 }, ci: { key: null, dir: 1 } };
+/* ── Settings tables: click a header to sort (A → Z, Z → A, then back to normal) ──
+   Register Items' normal order is by Item ID (A → Z). */
+const SETTINGS_SORT_NORMAL = { items: 'code', ci: null };
+const settingsSort = { items: { key: 'code', dir: 1 }, ci: { key: null, dir: 1 } };
 const SETTINGS_SORT_VALUE = {
     items: { code: x => x.it.itemCode || '', name: x => x.it.name || '', category: x => x.it.category || '' },
     ci:    { name: x => x.name || '', item: x => x.itemName || '' },
 };
 function sortSettingsTable(table, key) {
     const st = settingsSort[table];
+    const normal = SETTINGS_SORT_NORMAL[table];
     if (st.key !== key) { st.key = key; st.dir = 1; }
     else if (st.dir === 1) st.dir = -1;
-    else st.key = null;
+    else if (key === normal) st.dir = 1;          // the normal column just turns back to A → Z
+    else { st.key = normal; st.dir = 1; }
     if (table === 'items') renderItemsTable(); else renderCiTable();
 }
 function _settingsSorted(table, list) {
@@ -1112,7 +1116,7 @@ function _settingsSorted(table, list) {
             : st.dir === 1
                 ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 2v12M1.5 11.5 4 14l2.5-2.5M9 4h6M9 8h4.5M9 12h3"/></svg>'
                 : '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V2M1.5 4.5 4 2l2.5 2.5M9 4h3M9 8h4.5M9 12h6"/></svg>';
-        btn.title = !on ? 'Sort A → Z' : st.dir === 1 ? 'Sorted A → Z (click for Z → A)' : 'Sorted Z → A (click for the normal order)';
+        btn.title = !on ? 'Sort A → Z' : st.dir === 1 ? 'Sorted A → Z (click for Z → A)' : 'Sorted Z → A (click for ' + (btn.dataset.sortKey === SETTINGS_SORT_NORMAL[table] ? 'A → Z)' : 'the normal order)');
     });
     return list;
 }
