@@ -11989,11 +11989,17 @@ function renderToolsRecord() {
 }
 function printToolsRecord() {
     var c = document.getElementById('toolsRecordContainer'); if (!c) return;
-    var s = document.getElementById('toolsRecSummary');
     var w = window.open('', '_blank'); if (!w) return;
+    // the paper report: title, estate and table only (no summary boxes), then the print date and signatures
+    var bm = currentLang === 'ms', now = new Date();
+    var printed = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
+    var sign = function(t) { return '<div style="flex:1;"><div style="height:48px;border-bottom:1px solid #374151;"></div><div style="font-size:12px;color:#374151;margin-top:6px;">' + t + '</div><div style="font-size:11px;color:#6B7280;margin-top:14px;">' + (bm ? 'Nama' : 'Name') + ':</div><div style="font-size:11px;color:#6B7280;margin-top:10px;">' + (bm ? 'Tarikh' : 'Date') + ':</div></div>'; };
+    var foot = '<div style="font-size:11px;color:#6B7280;margin-top:8px;">' + (bm ? 'Dicetak pada ' : 'Printed on ') + printed + '</div>' +
+        '<div style="display:flex;gap:40px;margin-top:36px;page-break-inside:avoid;">' +
+        sign(bm ? 'Disediakan oleh' : 'Prepared by') + sign(bm ? 'Disemak oleh' : 'Checked by') + sign(bm ? 'Diluluskan oleh' : 'Approved by') + '</div>';
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _toolsEsc(_toolsRecLabels().title) + '</title>' +
         '<style>body{font-family:Inter,Arial,sans-serif;margin:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}@page{size:A4 landscape;margin:12mm;}</style></head><body>' +
-        (s ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' + s.innerHTML + '</div>' : '') + c.innerHTML + '</body></html>');
+        c.innerHTML + foot + '</body></html>');
     w.document.close();
     w.focus();
     setTimeout(function() { w.print(); }, 300);
