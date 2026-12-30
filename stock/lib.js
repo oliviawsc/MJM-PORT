@@ -11995,11 +11995,14 @@ function printToolsRecord() {
     var printed = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
     var sign = function(t) { return '<div style="flex:1;"><div style="height:48px;border-bottom:1px solid #374151;"></div><div style="font-size:12px;color:#374151;margin-top:6px;">' + t + '</div><div style="font-size:11px;color:#6B7280;margin-top:14px;">' + (bm ? 'Nama' : 'Name') + ':</div><div style="font-size:11px;color:#6B7280;margin-top:10px;">' + (bm ? 'Tarikh' : 'Date') + ':</div></div>'; };
     var foot = '<div style="margin-top:36px;page-break-inside:avoid;"><div style="display:flex;gap:40px;">' +
-        sign(bm ? 'Disediakan oleh' : 'Prepared by') + sign(bm ? 'Disemak oleh' : 'Checked by') + sign(bm ? 'Diluluskan oleh' : 'Approved by') + '</div>' +
-        '<div style="font-size:11px;color:#6B7280;margin-top:24px;">' + (bm ? 'Dicetak pada ' : 'Printed on ') + printed + '</div></div>';
+        sign(bm ? 'Disediakan oleh' : 'Prepared by') + sign(bm ? 'Disemak oleh' : 'Checked by') + sign(bm ? 'Diluluskan oleh' : 'Approved by') + '</div></div>' +
+        // at the bottom of the page (of every page when the report runs over more than one)
+        '<div style="position:fixed;left:24px;right:24px;bottom:0;font-size:11px;color:#6B7280;">' + (bm ? 'Dicetak pada ' : 'Printed on ') + printed + '</div>';
+    // an empty footer row repeats at the foot of each printed page: the table never runs under the print date
+    var table = c.innerHTML.replace('</tbody></table>', '</tbody><tfoot><tr><td colspan="7" style="height:26px;border:0;padding:0;"></td></tr></tfoot></table>');
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _toolsEsc(_toolsRecLabels().title) + '</title>' +
         '<style>body{font-family:Inter,Arial,sans-serif;margin:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}@page{size:A4 landscape;margin:12mm;}</style></head><body>' +
-        c.innerHTML + foot + '</body></html>');
+        table + foot + '</body></html>');
     w.document.close();
     w.focus();
     setTimeout(function() { w.print(); }, 300);
