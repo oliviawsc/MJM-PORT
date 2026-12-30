@@ -1060,10 +1060,15 @@ var APP_BUILD = '20261211-135';
             <div id="toolsTabRecPanel" style="display:none;">
                 <!-- Mobile content heading — shown only when accessed from Peralatan mobile card -->
                 <div class="bg-white p-6 rounded-xl shadow">
-                    <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
-                        <label class="text-sm font-semibold text-gray-700" data-i18n="dash_lbl_year">Year:</label>
-                        <select id="toolsRecordYear" onchange="renderToolsRecord()" class="text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none font-semibold"></select>
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+                        <button type="button" id="toolsRecPrev" onclick="toolsRecShiftMonth(-1)" class="text-sm font-semibold bg-green-100 hover:bg-green-200 text-green-800 px-3 py-1.5 rounded-lg border border-green-300">‹ Prev</button>
+                        <span id="toolsRecMonthLabel" class="font-bold text-green-900 text-base text-center" style="min-width:130px;">-</span>
+                        <button type="button" id="toolsRecNext" onclick="toolsRecShiftMonth(1)" class="text-sm font-semibold bg-green-100 hover:bg-green-200 text-green-800 px-3 py-1.5 rounded-lg border border-green-300">Next ›</button>
+                        <select id="toolsRecWorker" onchange="renderToolsRecord()" class="text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none font-semibold" style="width:auto;flex:0 0 auto;max-width:220px;"></select>
+                        <select id="toolsRecType" onchange="renderToolsRecord()" class="text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none font-semibold" style="width:auto;flex:0 0 auto;max-width:220px;"></select>
+                        <button type="button" id="toolsRecPrint" onclick="printToolsRecord()" class="ml-auto text-sm font-semibold bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 rounded-lg">🖨 Print</button>
                     </div>
+                    <div id="toolsRecSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;"></div>
                     <div id="toolsRecordContainer" class="overflow-x-auto"></div>
                 </div>
             </div>
@@ -1224,6 +1229,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261230e"></script>
+<script src="./lib.js?v=20261230f"></script>
 </body>
 </html>
