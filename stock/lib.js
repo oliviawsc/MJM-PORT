@@ -5704,6 +5704,30 @@ const I18N = {
         tools_lbl_items:          'Tools Type',
         tools_lbl_items_hint:     'Choose the tools and fill in the quantity',
         tools_add_item:           '+ Add Item',
+        tools_add_worker:         '+ Add Worker',
+        tools_worker_ph:          'Worker name',
+        tools_issue_type:         'Issue Type',
+        tools_issue_free:         'New Worker — Free',
+        tools_issue_free_sub:     'Company subsidy',
+        tools_issue_salary:       'Salary Deduction',
+        tools_issue_salary_sub:   "Deducted from the worker's salary",
+        tools_repay:              'Repayment Period',
+        tools_month_1:            '1 month',
+        tools_month_2:            '2 months',
+        tools_month_3:            '3 months',
+        tools_other:              'Others',
+        tools_shared:             'Shared by {n} workers — deduction split equally',
+        tools_issue_remark:       'Remark',
+        tools_optional:           '(Optional)',
+        tools_remark_ph:          'e.g. deduct from the January salary',
+        tools_remark_required_hint: 'Required for Others',
+        tools_tag_free:           'New Worker · Free',
+        tools_tag_salary:         'Salary Deduction',
+        tools_n_workers:          '{n} workers',
+        tools_alert_worker:       'Please fill in the worker name.',
+        tools_alert_issue:        'Please choose the Issue Type.',
+        tools_alert_period:       'Please choose the Repayment Period.',
+        tools_alert_remark:       'Please fill in the Remark for Others.',
         tools_baki:               'Balance',
         tools_over_baki:          'quantity more than balance',
         tools_alert_qty:          'Please fill in the quantity for each tool.',
@@ -6253,6 +6277,30 @@ const I18N = {
         tools_lbl_items:          'Jenis Peralatan',
         tools_lbl_items_hint:     'Pilih peralatan dan isi kuantiti',
         tools_add_item:           '+ Tambah Barang',
+        tools_add_worker:         '+ Tambah Pekerja',
+        tools_worker_ph:          'Nama pekerja',
+        tools_issue_type:         'Jenis Pengeluaran',
+        tools_issue_free:         'Pekerja Baru — Percuma',
+        tools_issue_free_sub:     'Subsidi syarikat',
+        tools_issue_salary:       'Potongan Gaji',
+        tools_issue_salary_sub:   'Dipotong daripada gaji pekerja',
+        tools_repay:              'Tempoh Bayaran Balik',
+        tools_month_1:            '1 bulan',
+        tools_month_2:            '2 bulan',
+        tools_month_3:            '3 bulan',
+        tools_other:              'Lain-lain',
+        tools_shared:             'Dikongsi oleh {n} pekerja — potongan dibahagi sama rata',
+        tools_issue_remark:       'Catatan',
+        tools_optional:           '(Pilihan)',
+        tools_remark_ph:          'Contoh: potong mulai gaji Januari',
+        tools_remark_required_hint: 'Wajib diisi untuk Lain-lain',
+        tools_tag_free:           'Pekerja Baru · Percuma',
+        tools_tag_salary:         'Potongan Gaji',
+        tools_n_workers:          '{n} pekerja',
+        tools_alert_worker:       'Sila isi nama pekerja.',
+        tools_alert_issue:        'Sila pilih Jenis Pengeluaran.',
+        tools_alert_period:       'Sila pilih Tempoh Bayaran Balik.',
+        tools_alert_remark:       'Sila isi Catatan untuk Lain-lain.',
         tools_baki:               'Baki',
         tools_over_baki:          'kuantiti melebihi baki',
         tools_alert_qty:          'Sila isi kuantiti untuk setiap peralatan.',
@@ -11219,6 +11267,8 @@ function selectToolsTxnType(type) {
     if (outPanel)    outPanel.style.display    = type === 'Out Store' ? '' : 'none';
     if (inPanel)     inPanel.style.display     = type === 'In Store'  ? '' : 'none';
     if (workerField) workerField.style.display = type === 'Out Store' ? '' : 'none';
+    var issueField = document.getElementById('toolsIssueField');
+    if (issueField)  issueField.style.display  = type === 'Out Store' ? '' : 'none';
 }
 
 function rebuildToolsItemDropdown() {
@@ -11357,17 +11407,17 @@ function renderToolsTxns() {
     // Rebuild worker filter
     var workerSel = document.getElementById('toolsFilterWorker');
     if (workerSel) {
-        var workers = [...new Set(toolsTxns.map(function(t) { return t.remarks || ''; }).filter(Boolean))].sort();
+        var workers = [...new Set([].concat.apply([], toolsTxns.map(function(t) { return _toolsSplitWorkers(t.remarks); })))].sort();
         var curWorker = workerSel.value;
         workerSel.innerHTML = '<option value="">' + (d.opt_all_workers || 'All Workers') + '</option>' +
-            workers.map(function(w) { return '<option value="' + w + '">' + w + '</option>'; }).join('');
+            workers.map(function(w) { return '<option value="' + _toolsEsc(w) + '">' + _toolsEsc(w) + '</option>'; }).join('');
         if (curWorker) workerSel.value = curWorker;
     }
 
     var filtered = toolsTxns.filter(function(t) {
         if (typeFilter   && t.type    !== typeFilter)   return false;
         if (itemFilter   && t.itemName !== itemFilter)  return false;
-        if (workerFilter && (t.remarks || '') !== workerFilter) return false;
+        if (workerFilter && _toolsSplitWorkers(t.remarks).indexOf(workerFilter) < 0) return false;
         return true;
     });
 
@@ -11396,7 +11446,7 @@ function renderToolsTxns() {
             '<td class="px-3 py-2 border border-gray-100">' + typeBadge + '</td>' +
             '<td class="px-3 py-2 border border-gray-100">' + (t.itemName || '') + '</td>' +
             '<td class="px-3 py-2 border border-gray-100">' + (t.qty || '') + ' ' + (t.unit || '') + '</td>' +
-            '<td class="px-3 py-2 border border-gray-100">' + (t.remarks || '-') + '</td>' +
+            '<td class="px-3 py-2 border border-gray-100">' + (t.remarks ? _toolsEsc(t.remarks) : '-') + (t.type === 'Out Store' && (t.issueType || t.issueRemark || _toolsSplitWorkers(t.remarks).length > 1) ? '<div style="margin-top:4px;">' + _toolsIssueHtml(t) + '</div>' : '') + '</td>' +
             '<td class="px-3 py-2 border border-gray-100 text-right">' + balCell + '</td>' +
             '<td class="px-3 py-2 border border-gray-100 text-center">' + photoCell + '</td>' +
             '<td class="px-3 py-2 border border-gray-100" style="white-space:nowrap;">' +
@@ -11436,7 +11486,8 @@ function showToolsTxnForm(editId) {
         _toolsResetOutRows();
         if (txn) {
             document.getElementById('toolsTxnDate').value   = txn.date   || '';
-            document.getElementById('toolsTxnWorker').value = txn.remarks || '';
+            _toolsSetWorkers(txn.remarks || '');
+            _toolsSetIssue(txn.issueType || '', txn.repayPeriod || '', txn.issueRemark || '');
             selectToolsTxnType(txn.type || 'Out Store');
             if (txn.type === 'In Store') {
                 var inSel = document.getElementById('toolsInStoreItem');
@@ -11456,7 +11507,8 @@ function showToolsTxnForm(editId) {
         document.getElementById('toolsTxnEditId').value = '';
         var dateEl = document.getElementById('toolsTxnDate');
         if (!dateEl.value) dateEl.valueAsDate = new Date();
-        document.getElementById('toolsTxnWorker').value = '';
+        _toolsSetWorkers('');
+        _toolsSetIssue('', '', '');
         selectToolsTxnType('Out Store');
         _toolsEditOrig = null;
         _toolsResetOutRows();
@@ -11466,6 +11518,101 @@ function showToolsTxnForm(editId) {
         if (inQtyNew) inQtyNew.value = 1;
         clearToolsTxnPicture();
     }
+}
+
+// ── Tools Out Store: workers (one box each) and Jenis Pengeluaran ─────
+function _toolsSplitWorkers(v) { return String(v || '').split(',').map(function(x) { return x.trim(); }).filter(Boolean); }
+function _toolsEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function _toolsAddWorkerRow(name, focus) {
+    var box = document.getElementById('toolsWorkerRows');
+    if (!box) return;
+    var row = document.createElement('div');
+    row.className = 'tools-worker-row';
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:8px;';
+    row.innerHTML = '<input type="text" class="tools-worker-name" maxlength="80" style="flex:1;min-width:0;border:1.5px solid #86EFAC;border-radius:9px;padding:10px 12px;font-size:15px;font-family:Inter,sans-serif;color:#0F172A;background:#fff;outline:none;box-sizing:border-box;" />' +
+        '<button type="button" class="tools-worker-del" style="width:38px;height:42px;flex-shrink:0;border-radius:9px;border:1px solid #FECACA;background:#FEF2F2;color:#DC2626;font-size:16px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;">&#10005;</button>';
+    var inp = row.querySelector('input');
+    inp.value = name || '';
+    inp.placeholder = _toolsDict().tools_worker_ph || 'Nama pekerja';
+    inp.oninput = _toolsWorkersSync;
+    row.querySelector('button').onclick = function() {
+        row.remove();
+        if (!box.querySelector('.tools-worker-row')) _toolsAddWorkerRow('');
+        _toolsWorkersSync();
+    };
+    box.appendChild(row);
+    _toolsWorkersSync();
+    if (focus) inp.focus();
+}
+function _toolsSetWorkers(v) {
+    var box = document.getElementById('toolsWorkerRows');
+    if (!box) return;
+    box.innerHTML = '';
+    var names = _toolsSplitWorkers(v);
+    (names.length ? names : ['']).forEach(function(n) { _toolsAddWorkerRow(n); });
+}
+function _toolsGetWorkers() {
+    return Array.prototype.slice.call(document.querySelectorAll('#toolsWorkerRows .tools-worker-name'))
+        .map(function(i) { return i.value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+}
+function _toolsWorkersSync() {
+    var hid = document.getElementById('toolsTxnWorker');
+    if (hid) hid.value = _toolsGetWorkers().join(', ');
+    var rows = document.querySelectorAll('#toolsWorkerRows .tools-worker-row');
+    rows.forEach(function(r) { r.querySelector('.tools-worker-del').style.visibility = rows.length > 1 ? '' : 'hidden'; });
+    _toolsIssueSync();
+}
+function _toolsPickPeriod(p) {
+    var hid = document.getElementById('toolsRepayPeriod');
+    if (hid) hid.value = p;
+    _toolsIssueSync();
+}
+function _toolsSetIssue(type, period, remark) {
+    document.querySelectorAll('input[name="toolsIssueType"]').forEach(function(r) { r.checked = r.value === type; });
+    var hid = document.getElementById('toolsRepayPeriod'); if (hid) hid.value = period || '';
+    var ta = document.getElementById('toolsIssueRemark'); if (ta) ta.value = remark || '';
+    _toolsIssueSync();
+}
+function _toolsGetIssue() {
+    var r = document.querySelector('input[name="toolsIssueType"]:checked');
+    var type = r ? r.value : '';
+    return {
+        type: type,
+        period: type === 'salary' ? ((document.getElementById('toolsRepayPeriod') || {}).value || '') : '',
+        remark: ((document.getElementById('toolsIssueRemark') || {}).value || '').trim()
+    };
+}
+function _toolsIssueSync() {
+    var d = _toolsDict(), is = _toolsGetIssue();
+    document.querySelectorAll('.tools-issue-opt').forEach(function(o) { o.classList.toggle('on', o.dataset.issue === is.type); });
+    var wrap = document.getElementById('toolsRepayWrap');
+    if (wrap) wrap.style.display = is.type === 'salary' ? '' : 'none';
+    var pv = (document.getElementById('toolsRepayPeriod') || {}).value || '';
+    document.querySelectorAll('.tools-repay-chip').forEach(function(c) { c.classList.toggle('on', c.dataset.period === pv); });
+    var n = _toolsGetWorkers().length, note = document.getElementById('toolsSharedNote');
+    if (note) {
+        note.style.display = is.type === 'salary' && n > 1 ? '' : 'none';
+        note.textContent = '\uD83D\uDC65 ' + (d.tools_shared || 'Dikongsi oleh {n} pekerja — potongan dibahagi sama rata').replace('{n}', n);
+    }
+    var need = is.type === 'salary' && pv === 'other';
+    var req = document.getElementById('toolsIssueRemarkReq'), opt = document.getElementById('toolsIssueRemarkOpt'), hint = document.getElementById('toolsIssueRemarkHint');
+    if (req)  req.style.display  = need ? '' : 'none';
+    if (opt)  opt.style.display  = need ? 'none' : '';
+    if (hint) hint.style.display = need ? '' : 'none';
+}
+/** The tags on a Tools stock-out card: issue type (+ period), how many workers, and the remark. */
+function _toolsIssueHtml(t) {
+    if (t.type !== 'Out Store') return '';
+    var d = _toolsDict(), tags = [];
+    var pl = { '1': d.tools_month_1 || '1 bulan', '2': d.tools_month_2 || '2 bulan', '3': d.tools_month_3 || '3 bulan', other: d.tools_other || 'Lain-lain' };
+    var tg = 'display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:10px;margin:0 6px 4px 0;font-family:Inter,sans-serif;';
+    if (t.issueType === 'salary') tags.push('<span style="' + tg + 'background:#FEF3C7;color:#92400E;">' + _toolsEsc((d.tools_tag_salary || 'Potongan Gaji') + (pl[t.repayPeriod] ? ' \u00B7 ' + pl[t.repayPeriod] : '')) + '</span>');
+    if (t.issueType === 'free_new') tags.push('<span style="' + tg + 'background:#DBEAFE;color:#1E40AF;">' + _toolsEsc(d.tools_tag_free || 'Pekerja Baru \u00B7 Percuma') + '</span>');
+    var n = _toolsSplitWorkers(t.remarks).length;
+    if (n > 1) tags.push('<span style="' + tg + 'background:#EFF6FF;color:#1E40AF;">\uD83D\uDC65 ' + _toolsEsc((d.tools_n_workers || '{n} pekerja').replace('{n}', n)) + '</span>');
+    var out = tags.length ? '<div style="margin-bottom:4px;">' + tags.join('') + '</div>' : '';
+    if (t.issueRemark) out += '<div style="font-size:12px;color:#475569;margin-bottom:8px;font-family:Inter,sans-serif;white-space:pre-wrap;">' + _toolsEsc(t.issueRemark) + '</div>';
+    return out;
 }
 
 function cancelToolsTxnForm() {
@@ -11478,7 +11625,8 @@ function saveToolsTransaction() {
     var btn    = document.getElementById('toolsTxnSaveBtn');
     var date   = (document.getElementById('toolsTxnDate')   || {}).value || '';
     var type   = (document.getElementById('toolsTxnType')   || {}).value || 'Out Store';
-    var worker = ((document.getElementById('toolsTxnWorker') || {}).value || '').trim();
+    var worker = type === 'In Store' ? ((document.getElementById('toolsTxnWorker') || {}).value || '').trim() : _toolsGetWorkers().join(', ');
+    var issue  = _toolsGetIssue();
     var editId = (document.getElementById('toolsTxnEditId') || {}).value || '';
 
     // Out Store: the rows with a tool chosen (empty rows are left out)
@@ -11487,6 +11635,17 @@ function saveToolsTransaction() {
     if (!date) { alert('Please select a date.'); return; }
     if (type !== 'In Store' && !outRows.length) { alert('Please select at least one item.'); return; }
     if (outRows.some(function(r) { return !(r.qty > 0); })) { alert(_toolsDict().tools_alert_qty || 'Please fill in the quantity for each tool.'); return; }
+    if (type !== 'In Store') {
+        var _dI = _toolsDict();
+        // An older record (saved before Jenis Pengeluaran) can still be edited without choosing one
+        var _old = editId ? transactions.find(function(t) { return String(t.id) === String(editId); }) : null;
+        var _needIssue = !_old || !!_old.issueType;
+        if (!worker) { alert(_dI.tools_alert_worker || 'Sila isi nama pekerja.'); return; }
+        if (!issue.type && _needIssue) { alert(_dI.tools_alert_issue || 'Sila pilih Jenis Pengeluaran.'); return; }
+        if (issue.type === 'salary' && !issue.period) { alert(_dI.tools_alert_period || 'Sila pilih Tempoh Bayaran Balik.'); return; }
+        if (issue.type === 'salary' && issue.period === 'other' && !issue.remark) { alert(_dI.tools_alert_remark || 'Sila isi Catatan untuk Lain-lain.'); return; }
+    }
+    var issueFields = { issueType: issue.type || null, repayPeriod: issue.type === 'salary' ? (issue.period || null) : null, issueRemark: issue.remark ? issue.remark.slice(0, 500) : null };
 
     var session = (typeof loadSession === 'function') ? loadSession() : null;
     var username = session ? (session.username || '') : '';
@@ -11541,7 +11700,7 @@ function saveToolsTransaction() {
                             itemId: item ? item.id : transactions[idx].itemId,
                             qty: outRows[0].qty,
                             category: 'Tools', remarks: worker
-                        }, photoFieldsFor(transactions[idx]));
+                        }, issueFields, photoFieldsFor(transactions[idx]));
                     }
                 } else {
                     var baseId = Date.now();
@@ -11559,6 +11718,9 @@ function saveToolsTransaction() {
                             unit:     item ? (item.unit || '') : '',
                             location: activeEstate || '',
                             remarks:  worker,
+                            issueType:   issueFields.issueType,
+                            repayPeriod: issueFields.repayPeriod,
+                            issueRemark: issueFields.issueRemark,
                             picture:  pictureData,
                             pictures: photoFields.pictures,
                             _photoSync: toolsPhotos.length > 0,
