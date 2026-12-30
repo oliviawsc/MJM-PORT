@@ -7885,7 +7885,7 @@ function applyNavPermissions(session) {
 const VIEW_LOCK_SAFE_ACTIONS = [
     'cancel', 'Cancel', 'close', 'Close', 'clear', 'Clear',
     'export', 'Export', 'print', 'Print', 'toggle', 'Toggle',
-    'filter', 'Filter', 'logout', 'Logout', 'showUserProfile',
+    'filter', 'Filter', 'logout', 'Logout', 'showUserProfile', 'toolsRecShiftMonth',
     'showChangePassword', 'submitChangePassword', 'closeChangePasswordModal',
     'attemptLogin', 'onSidebarEstateChange', 'setLang', 'sortSettingsTable',
     // Tab / section navigation — these never mutate data, they only switch views
@@ -7899,6 +7899,8 @@ const VIEW_LOCK_SAFE_ACTIONS = [
 const VIEW_LOCK_ALLOWED_FIELD_IDS = [
     // Stock Summary filters
     'filterCategory', 'filterItem', 'filterType', 'filterFrom', 'filterTo',
+    // Tools Record filters
+    'toolsRecWorker', 'toolsRecType',
     // Stock Ledger filters
     'filterLedgerCategory', 'filterLedgerItem', 'ledgerFrom', 'ledgerTo',
     // Rainfall date filters
@@ -11861,129 +11863,143 @@ function deleteToolsTxn(id) {
     }
 }
 
+/* ── Tools Record: the tools issued out (Out Store) in one month ──
+   Date, item, quantity, worker(s), type of issuance and remark, with a summary. */
+var _toolsRecMonth = null;   // 'YYYY-MM'
+function toolsRecShiftMonth(n) {
+    var p = (_toolsRecMonth || new Date().toISOString().slice(0, 7)).split('-').map(Number);
+    var d = new Date(p[0], p[1] - 1 + n, 1);
+    _toolsRecMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    renderToolsRecord();
+}
+function _toolsRecLabels() {
+    var bm = currentLang === 'ms', d = _toolsDict();
+    return {
+        bm: bm, d: d,
+        months: bm ? ['Januari','Februari','Mac','April','Mei','Jun','Julai','Ogos','September','Oktober','November','Disember']
+                   : ['January','February','March','April','May','June','July','August','September','October','November','December'],
+        title: bm ? 'LAPORAN PENGELUARAN PERALATAN' : 'TOOLS ISSUANCE REPORT',
+        estate: bm ? 'Ladang' : 'Estate',
+        no: 'No.', date: bm ? 'Tarikh' : 'Date', item: bm ? 'Peralatan Dikeluarkan' : 'Item Issued', qty: bm ? 'Kuantiti' : 'Qty',
+        worker: bm ? 'Pekerja' : 'Worker', type: bm ? 'Jenis Pengeluaran' : 'Type of Issuance', remark: bm ? 'Catatan' : 'Remark',
+        allWorkers: d.opt_all_workers || (bm ? 'Semua Pekerja' : 'All Workers'), allTypes: bm ? 'Semua Jenis' : 'All issue types',
+        free: d.tools_issue_free || (bm ? 'Pekerja Baru — Percuma' : 'New Worker — Free'),
+        salary: d.tools_issue_salary || (bm ? 'Potongan Gaji' : 'Salary Deduction'),
+        noType: bm ? 'Tiada jenis' : 'No type given',
+        issuances: bm ? 'pengeluaran' : 'issuances', workers: bm ? 'pekerja' : 'workers', itemsIssued: bm ? 'Peralatan dikeluarkan' : 'Items issued',
+        none: bm ? 'Tiada peralatan dikeluarkan dalam bulan ini.' : 'No tools were issued in this month.',
+        print: bm ? 'Cetak' : 'Print', prev: bm ? '‹ Sebelum' : '‹ Prev', next: bm ? 'Seterusnya ›' : 'Next ›',
+    };
+}
+function _toolsRecFmtQty(q) { var n = parseFloat(q) || 0; return Math.round(n * 100) / 100; }
 function renderToolsRecord() {
     var container = document.getElementById('toolsRecordContainer');
     if (!container) return;
-    var d = I18N[currentLang] || I18N['en'];
-    var isBM = currentLang === 'ms';
-    // Language-aware labels (fallback when window.I18N is not accessible from this scope)
-    if (!d.toolsrecord_table_title) d.toolsrecord_table_title = isBM ? 'REKOD PERALATAN' : 'TOOLS RECORD';
-    if (!d.toolsrecord_col_worker)  d.toolsrecord_col_worker  = isBM ? 'Nama Pengguna Pekerja' : 'Worker Name';
-    if (!d.tools_lbl_items)         d.tools_lbl_items         = isBM ? 'Jenis Peralatan' : 'Tools Type';
-    if (!d.tools_no_record)         d.tools_no_record         = isBM ? 'Tiada rekod peralatan lagi.' : 'No tools records yet.';
+    var L = _toolsRecLabels(), d = L.d;
+    if (!_toolsRecMonth) _toolsRecMonth = new Date().toISOString().slice(0, 7);
+    var ym = _toolsRecMonth, y = +ym.slice(0, 4), m = +ym.slice(5, 7);
+    var monthName = L.months[m - 1] + ' ' + y;
 
-    // Robust cross-script variable access with try-catch guard
     var _txns = [], _items = [];
-    try { _txns = transactions; } catch(e) {}
+    try { _txns = transactions; } catch (e) {}
     if (!Array.isArray(_txns)) _txns = [];
-    try { _items = items; } catch(e) {}
-    if (!Array.isArray(_items) || !_items.length) _items = Array.isArray(window.items) ? window.items : [];
+    try { _items = items; } catch (e) {}
     if (!Array.isArray(_items)) _items = [];
+    var unitOf = {};
+    _items.forEach(function(i) { unitOf[i.name] = i.baseUnit || i.unit || ''; });
 
-    // Out Store tools transactions only (issuance records)
-    var toolsTxns = _txns.filter(function(t) { return t.category === 'Tools' && t.type === 'Out Store'; });
+    var monthTxns = _txns.filter(function(t) { return t.category === 'Tools' && t.type === 'Out Store' && String(t.date || '').slice(0, 7) === ym; });
 
-    // Populate year dropdown — include "All Years" option
-    var yearSel = document.getElementById('toolsRecordYear');
-    var selectedYear = 'all';
-    if (yearSel) {
-        var years = [];
-        toolsTxns.forEach(function(t) {
-            var y = t.date ? t.date.slice(0,4) : '';
-            if (y && !years.includes(y)) years.push(y);
-        });
-        years.sort(function(a,b){return b.localeCompare(a);});
-        var curVal = yearSel.value || 'all';
-        yearSel.innerHTML =
-            '<option value="all"' + (curVal === 'all' ? ' selected' : '') + '>' + (d.opt_all_years || 'All Years') + '</option>' +
-            years.map(function(y) {
-                return '<option value="' + y + '"' + (y === curVal ? ' selected' : '') + '>' + y + '</option>';
-            }).join('');
-        selectedYear = yearSel.value || 'all';
+    // filters: the workers and types found in this month
+    var wSel = document.getElementById('toolsRecWorker'), tSel = document.getElementById('toolsRecType');
+    var workerList = [];
+    monthTxns.forEach(function(t) { _toolsSplitWorkers(t.remarks).forEach(function(w) { if (workerList.indexOf(w) === -1) workerList.push(w); }); });
+    workerList.sort(function(a, b) { return a.localeCompare(b); });
+    var wVal = wSel ? wSel.value : '', tVal = tSel ? tSel.value : '';
+    if (wSel) {
+        if (wVal && workerList.indexOf(wVal) === -1) wVal = '';
+        wSel.innerHTML = '<option value="">' + _toolsEsc(L.allWorkers) + '</option>' +
+            workerList.map(function(w) { return '<option value="' + _toolsEsc(w) + '"' + (w === wVal ? ' selected' : '') + '>' + _toolsEsc(w) + '</option>'; }).join('');
+    }
+    if (tSel) {
+        tSel.innerHTML = [['', L.allTypes], ['free_new', L.free], ['salary', L.salary], ['none', L.noType]].map(function(o) {
+            return '<option value="' + o[0] + '"' + (o[0] === tVal ? ' selected' : '') + '>' + _toolsEsc(o[1]) + '</option>'; }).join('');
+    }
+    var label = document.getElementById('toolsRecMonthLabel'); if (label) label.textContent = monthName;
+    ['toolsRecPrev', 'toolsRecNext', 'toolsRecPrint'].forEach(function(id, i) { var b = document.getElementById(id); if (b) b.textContent = [L.prev, L.next, '🖨 ' + L.print][i]; });
+
+    var rows = monthTxns.filter(function(t) {
+        if (wVal && _toolsSplitWorkers(t.remarks).indexOf(wVal) === -1) return false;
+        if (tVal === 'none') return !t.issueType;
+        if (tVal && t.issueType !== tVal) return false;
+        return true;
+    }).sort(function(a, b) { return String(a.date).localeCompare(String(b.date)) || (Number(a.id) || 0) - (Number(b.id) || 0); });
+
+    // summary
+    var workersSeen = {}, nFree = 0, nSalary = 0, perItem = {}, itemOrder = [];
+    rows.forEach(function(t) {
+        _toolsSplitWorkers(t.remarks).forEach(function(w) { workersSeen[w] = 1; });
+        if (t.issueType === 'free_new') nFree++;
+        if (t.issueType === 'salary') nSalary++;
+        var n = t.itemName || '—';
+        if (!(n in perItem)) { perItem[n] = 0; itemOrder.push(n); }
+        perItem[n] += parseFloat(t.qty) || 0;
+    });
+    itemOrder.sort(function(a, b) { return perItem[b] - perItem[a] || a.localeCompare(b); });
+    var chip = function(num, txt) { return '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 12px;font-size:12px;color:#166534;"><b style="display:block;font-size:18px;color:#14532d;">' + num + '</b>' + _toolsEsc(txt) + '</div>'; };
+    var sum = document.getElementById('toolsRecSummary');
+    if (sum) {
+        sum.innerHTML = !rows.length ? '' :
+            chip(rows.length, L.issuances) + chip(Object.keys(workersSeen).length, L.workers) + chip(nFree, L.free) + chip(nSalary, L.salary) +
+            '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 12px;font-size:12px;color:#9a3412;max-width:620px;"><b style="display:block;font-size:13px;color:#7c2d12;margin-bottom:2px;">' + _toolsEsc(L.itemsIssued) + '</b>' +
+            itemOrder.map(function(n) { return _toolsEsc(n) + ' ' + _toolsRecFmtQty(perItem[n]) + (unitOf[n] ? ' ' + _toolsEsc(unitOf[n]) : ''); }).join(' · ') + '</div>';
     }
 
-    // Filter by selected year (or show all)
-    var yearTxns = selectedYear === 'all'
-        ? toolsTxns
-        : toolsTxns.filter(function(t) { return t.date && t.date.slice(0,4) === selectedYear; });
-
-    // All Tools category items (columns) — from items master list
-    var toolItemNames = _items.filter(function(i) { return i.category === 'Tools'; }).map(function(i) { return i.name; });
-    // Also include any items seen in transactions but not in items master
-    yearTxns.forEach(function(t) {
-        if (t.itemName && !toolItemNames.includes(t.itemName)) toolItemNames.push(t.itemName);
+    // the report
+    var pl = { '1': d.tools_month_1 || '1 month', '2': d.tools_month_2 || '2 months', '3': d.tools_month_3 || '3 months', other: d.tools_other || 'Others' };
+    var tg = 'display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap;';
+    var B = 'border:1px solid #D1D5DB;', th = 'background:#F5F0E8;color:#1F2937;font-weight:700;font-size:12px;text-align:left;padding:8px 10px;white-space:nowrap;' + B;
+    var td = 'padding:8px 10px;color:#1F2937;font-size:13px;vertical-align:top;' + B;
+    var html = '<div style="text-align:center;font-weight:800;font-size:15px;letter-spacing:.04em;color:#111827;">' + _toolsEsc(L.title) + ' — ' + _toolsEsc(monthName.toUpperCase()) + '</div>' +
+        (activeEstate ? '<div style="text-align:center;font-size:12px;color:#6B7280;margin:2px 0 10px;">' + _toolsEsc(L.estate) + ': ' + _toolsEsc(activeEstate) + '</div>' : '<div style="height:10px;"></div>');
+    html += '<table style="border-collapse:collapse;width:100%;min-width:760px;font-family:Inter,sans-serif;"><thead><tr>' +
+        '<th style="' + th + 'text-align:center;width:44px;">' + L.no + '</th><th style="' + th + '">' + L.date + '</th><th style="' + th + '">' + L.item + '</th>' +
+        '<th style="' + th + 'text-align:center;">' + L.qty + '</th><th style="' + th + '">' + L.worker + '</th><th style="' + th + '">' + L.type + '</th><th style="' + th + '">' + L.remark + '</th></tr></thead><tbody>';
+    if (!rows.length) {
+        html += '<tr><td colspan="7" style="' + td + 'text-align:center;padding:28px;color:#9CA3AF;">' + _toolsEsc(L.none) + '</td></tr>';
+    } else rows.forEach(function(t, i) {
+        var p = String(t.date || '').split('-');
+        var date = p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : _toolsEsc(t.date || '');
+        var unit = t.unit || unitOf[t.itemName] || '';
+        var type = t.issueType === 'salary'
+            ? '<span style="' + tg + 'background:#FEF3C7;color:#92400E;">' + _toolsEsc(L.salary + (pl[t.repayPeriod] ? ' · ' + pl[t.repayPeriod] : '')) + '</span>'
+            : t.issueType === 'free_new' ? '<span style="' + tg + 'background:#DBEAFE;color:#1E40AF;">' + _toolsEsc(L.free) + '</span>' : '<span style="color:#9CA3AF;">—</span>';
+        var workers = _toolsSplitWorkers(t.remarks);
+        html += '<tr' + (i % 2 ? ' style="background:#F9FAFB;"' : '') + '>' +
+            '<td style="' + td + 'text-align:center;">' + (i + 1) + '</td>' +
+            '<td style="' + td + 'white-space:nowrap;">' + date + '</td>' +
+            '<td style="' + td + '">' + _toolsEsc(t.itemName || '—') + '</td>' +
+            '<td style="' + td + 'text-align:center;white-space:nowrap;">' + _toolsRecFmtQty(t.qty) + (unit ? ' ' + _toolsEsc(unit) : '') + '</td>' +
+            '<td style="' + td + '">' + (workers.length ? workers.map(_toolsEsc).join('<br>') : '<span style="color:#9CA3AF;">—</span>') + '</td>' +
+            '<td style="' + td + '">' + type + '</td>' +
+            '<td style="' + td + 'color:#475569;font-size:12px;white-space:pre-wrap;">' + (t.issueRemark ? _toolsEsc(t.issueRemark) : '<span style="color:#9CA3AF;">—</span>') + '</td></tr>';
     });
-
-    // All unique workers (rows) — use 'N/A' for transactions with no worker name
-    var allWorkers = [...new Set(yearTxns.map(function(t) { return (t.remarks || '').trim() || 'N/A'; }))].sort();
-
-    // Pivot: { worker: { itemName: qty } }
-    var pivot = {};
-    allWorkers.forEach(function(w) { pivot[w] = {}; });
-    yearTxns.forEach(function(t) {
-        var w = (t.remarks || '').trim() || 'N/A';
-        var item = t.itemName || '';
-        if (!item) return;
-        if (!pivot[w]) pivot[w] = {};
-        pivot[w][item] = (pivot[w][item] || 0) + (t.qty || 1);
-    });
-
-    var totalCols = 2 + toolItemNames.length; // No. + Worker + items
-
-    // Styles
-    var borderStyle = 'border:1px solid #D1D5DB;';
-    var thTitle  = 'background:#fff;font-weight:800;font-size:14px;text-align:center;padding:10px 8px;' + borderStyle;
-    var thGroup  = 'background:#F5F0E8;color:#1F2937;font-weight:700;font-size:12px;text-align:center;padding:8px 6px;' + borderStyle;
-    var thItem   = 'background:#F5F0E8;color:#374151;font-weight:600;font-size:11px;text-align:center;padding:8px 6px;' + borderStyle + 'min-width:70px;white-space:normal;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;';
-    var thFixed  = 'background:#F9FAFB;color:#374151;font-weight:700;font-size:12px;text-align:left;padding:8px 10px;' + borderStyle + 'min-width:50px;white-space:normal;word-break:break-word;';
-    var tdNum    = 'text-align:center;padding:8px 6px;color:#374151;font-size:13px;' + borderStyle + 'white-space:normal;';
-    var tdWorker = 'text-align:left;padding:8px 10px;color:#111827;font-size:13px;font-weight:500;' + borderStyle + 'white-space:normal;word-break:break-word;min-width:100px;';
-    var tdCell   = 'text-align:center;padding:8px 6px;color:#374151;font-size:13px;' + borderStyle + 'white-space:normal;';
-
-    var html = '<table style="border-collapse:collapse;width:auto;min-width:100%;font-family:Inter,sans-serif;">';
-
-    // Title row
-    html += '<thead>';
-    html += '<tr><th colspan="' + totalCols + '" style="' + thTitle + '">' + (d.toolsrecord_table_title || 'TOOLS RECORD') + (selectedYear === 'all' ? '' : ' ' + selectedYear) + '</th></tr>';
-
-    // Group header row
-    html += '<tr>';
-    html += '<th rowspan="2" style="' + thFixed + 'text-align:center;">No.</th>';
-    html += '<th rowspan="2" style="' + thFixed + 'min-width:160px;">' + (d.toolsrecord_col_worker || 'Nama Pengguna Pekerja') + '</th>';
-    if (toolItemNames.length) {
-        html += '<th colspan="' + toolItemNames.length + '" style="' + thGroup + '">' + (d.tools_lbl_items || 'Jenis Peralatan') + '</th>';
-    }
-    html += '</tr>';
-
-    // Item name header row
-    html += '<tr>';
-    toolItemNames.forEach(function(name) {
-        html += '<th style="' + thItem + '">' + name + '</th>';
-    });
-    html += '</tr>';
-    html += '</thead>';
-
-    // Body
-    html += '<tbody>';
-    if (!allWorkers.length) {
-        html += '<tr><td colspan="' + totalCols + '" style="text-align:center;padding:32px;color:#9CA3AF;font-size:13px;">' + (d.tools_no_record || 'No tools records yet.') + '</td></tr>';
-    } else {
-        allWorkers.forEach(function(worker, idx) {
-            var rowBg = idx % 2 === 0 ? '' : 'background:#F9FAFB;';
-            html += '<tr style="' + rowBg + '">';
-            html += '<td style="' + tdNum + '">' + (idx + 1) + '</td>';
-            html += '<td style="' + tdWorker + '">' + worker + '</td>';
-            toolItemNames.forEach(function(item) {
-                var qty = pivot[worker][item] || 0;
-                html += '<td style="' + tdCell + '">' + (qty > 0 ? qty : '') + '</td>';
-            });
-            html += '</tr>';
-        });
-    }
     html += '</tbody></table>';
-
     container.innerHTML = html;
 }
+function printToolsRecord() {
+    var c = document.getElementById('toolsRecordContainer'); if (!c) return;
+    var s = document.getElementById('toolsRecSummary');
+    var w = window.open('', '_blank'); if (!w) return;
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _toolsEsc(_toolsRecLabels().title) + '</title>' +
+        '<style>body{font-family:Inter,Arial,sans-serif;margin:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}@page{size:A4 landscape;margin:12mm;}</style></head><body>' +
+        (s ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' + s.innerHTML + '</div>' : '') + c.innerHTML + '</body></html>');
+    w.document.close();
+    w.focus();
+    setTimeout(function() { w.print(); }, 300);
+}
+window.toolsRecShiftMonth = toolsRecShiftMonth;
+window.printToolsRecord   = printToolsRecord;
 
 window.renderToolsStockSummary  = renderToolsStockSummary;
 window.renderToolsPage          = renderToolsPage;
