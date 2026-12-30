@@ -61,6 +61,14 @@
 
         /* Home card grid */
         .home-card-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+        .tools-issue-opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #E2E8F0;border-radius:10px;padding:11px 12px;margin-bottom:8px;background:#F8FAFC;cursor:pointer;font-family:Inter,sans-serif;-webkit-tap-highlight-color:transparent}
+        .tools-issue-opt input{width:18px;height:18px;accent-color:#16A34A;margin-top:1px;flex-shrink:0}
+        .tools-issue-opt .tio-t{display:block;font-size:14px;font-weight:600;color:#1F2937}
+        .tools-issue-opt .tio-s{display:block;font-size:12px;color:#64748B;margin-top:2px}
+        .tools-issue-opt.on{border-color:#16A34A;background:#F0FDF4}
+        .tools-issue-opt.on .tio-t{color:#166534}
+        .tools-repay-chip{padding:8px 13px;border-radius:20px;border:1.5px solid #E2E8F0;background:#fff;font-size:13px;font-weight:600;color:#374151;cursor:pointer;font-family:Inter,sans-serif;-webkit-tap-highlight-color:transparent}
+        .tools-repay-chip.on{border-color:#16A34A;background:#16A34A;color:#fff}
         @media(max-width:640px){.home-card-grid{grid-template-columns:repeat(2,1fr);gap:14px}}
         .home-card{background:linear-gradient(145deg,#1B5E20 0%,#2E7D32 100%);border:none;border-radius:20px;padding:32px 20px 24px;display:flex;flex-direction:column;align-items:center;gap:14px;cursor:pointer;color:#fff;transition:transform .18s,box-shadow .18s;box-shadow:0 4px 20px rgba(27,94,32,.3);width:100%}
         .home-card:hover{transform:translateY(-4px);box-shadow:0 10px 30px rgba(27,94,32,.4)}
@@ -982,8 +990,31 @@ var APP_BUILD = '20261211-135';
                         </div>
                         <!-- Worker Name (Out Store only) -->
                         <div id="toolsWorkerField">
-                            <label class="block text-sm font-semibold mb-1" data-i18n="col_worker">Worker Name</label>
-                            <input type="text" id="toolsTxnWorker" placeholder="Enter worker name" class="w-full border border-green-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-green-600" />
+                            <label class="block text-sm font-semibold mb-1"><span data-i18n="col_worker">Worker Name</span> <span style="color:#dc2626;">*</span></label>
+                            <!-- One box per worker (tools shared by a few workers); saved together as "Name 1, Name 2" -->
+                            <input type="hidden" id="toolsTxnWorker" value="" />
+                            <div id="toolsWorkerRows"></div>
+                            <button type="button" id="toolsAddWorkerBtn" onclick="_toolsAddWorkerRow('', true)" style="width:100%;margin-top:2px;padding:10px;border-radius:9px;border:1.5px dashed #4ADE80;background:#F0FDF4;color:#166534;font-size:14px;font-weight:700;cursor:pointer;font-family:Inter,sans-serif;-webkit-tap-highlight-color:transparent;"><span data-i18n="tools_add_worker">+ Tambah Pekerja</span></button>
+                        </div>
+                        <!-- Jenis Pengeluaran (Out Store only): new worker (free) or salary deduction -->
+                        <div id="toolsIssueField">
+                            <label class="block text-sm font-semibold mb-2"><span data-i18n="tools_issue_type">Jenis Pengeluaran</span> <span style="color:#dc2626;">*</span></label>
+                            <label class="tools-issue-opt" data-issue="free_new"><input type="radio" name="toolsIssueType" value="free_new" onchange="_toolsIssueSync()" /><span><span class="tio-t" data-i18n="tools_issue_free">Pekerja Baru — Percuma</span><span class="tio-s" data-i18n="tools_issue_free_sub">Subsidi syarikat</span></span></label>
+                            <label class="tools-issue-opt" data-issue="salary"><input type="radio" name="toolsIssueType" value="salary" onchange="_toolsIssueSync()" /><span><span class="tio-t" data-i18n="tools_issue_salary">Potongan Gaji</span><span class="tio-s" data-i18n="tools_issue_salary_sub">Dipotong daripada gaji pekerja</span></span></label>
+                            <div id="toolsRepayWrap" style="display:none;margin:4px 0 4px 14px;padding-left:12px;border-left:3px solid #BBF7D0;">
+                                <label class="block text-sm font-semibold mb-2" style="margin-top:6px;"><span data-i18n="tools_repay">Tempoh Bayaran Balik</span> <span style="color:#dc2626;">*</span></label>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                                    <button type="button" class="tools-repay-chip" data-period="1" onclick="_toolsPickPeriod('1')" data-i18n="tools_month_1">1 bulan</button>
+                                    <button type="button" class="tools-repay-chip" data-period="2" onclick="_toolsPickPeriod('2')" data-i18n="tools_month_2">2 bulan</button>
+                                    <button type="button" class="tools-repay-chip" data-period="3" onclick="_toolsPickPeriod('3')" data-i18n="tools_month_3">3 bulan</button>
+                                    <button type="button" class="tools-repay-chip" data-period="other" onclick="_toolsPickPeriod('other')" data-i18n="tools_other">Lain-lain</button>
+                                </div>
+                                <input type="hidden" id="toolsRepayPeriod" value="" />
+                                <div id="toolsSharedNote" style="display:none;margin-top:10px;font-size:12px;font-weight:600;color:#1E40AF;background:#EFF6FF;border-radius:8px;padding:7px 10px;font-family:Inter,sans-serif;"></div>
+                            </div>
+                            <label class="block text-sm font-semibold mb-1" style="margin-top:12px;"><span data-i18n="tools_issue_remark">Catatan</span> <span id="toolsIssueRemarkReq" style="color:#dc2626;display:none;">*</span><span id="toolsIssueRemarkOpt" class="text-gray-400 font-normal text-xs ml-1" data-i18n="tools_optional">(Pilihan)</span></label>
+                            <textarea id="toolsIssueRemark" rows="2" maxlength="500" data-i18n-placeholder="tools_remark_ph" placeholder="Contoh: potong mulai gaji Januari" style="width:100%;box-sizing:border-box;border:1.5px solid #86EFAC;border-radius:9px;padding:10px 12px;font-size:14px;font-family:Inter,sans-serif;outline:none;resize:vertical;"></textarea>
+                            <div id="toolsIssueRemarkHint" style="display:none;font-size:11px;color:#64748B;margin-top:3px;font-family:Inter,sans-serif;" data-i18n="tools_remark_required_hint">Wajib diisi untuk Lain-lain</div>
                         </div>
                         <!-- Photo -->
                         <div>
@@ -1190,6 +1221,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261229a"></script>
+<script src="./lib.js?v=20261230a"></script>
 </body>
 </html>
