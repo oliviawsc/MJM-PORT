@@ -11494,6 +11494,7 @@ function showToolsTxnForm(editId) {
                 if (inSel) inSel.value = txn.itemName || '';
                 var inQtyEl = document.getElementById('toolsInStoreQty');
                 if (inQtyEl) inQtyEl.value = txn.qty || 1;
+                updateToolsInStoreBalance(); // balance + unit for the record's tool
             } else {
                 // The record's tool and quantity in one row (its own quantity counts back in the balance)
                 _toolsEditOrig = { itemName: txn.itemName || '', qty: txn.qty || 0 };
@@ -11516,6 +11517,7 @@ function showToolsTxnForm(editId) {
         if (inSelNew) inSelNew.value = '';
         var inQtyNew = document.getElementById('toolsInStoreQty');
         if (inQtyNew) inQtyNew.value = 1;
+        updateToolsInStoreBalance(); // clears the balance + unit
         clearToolsTxnPicture();
     }
 }
@@ -11928,10 +11930,13 @@ function updateToolsInStoreBalance() {
     var balEl = document.getElementById('toolsInStoreBalance');
     if (!balEl) return;
     var itemName = sel ? sel.value : '';
-    if (!itemName) { balEl.textContent = ''; return; }
     var _items = (typeof items !== 'undefined' ? items : (window.items || []));
     if (!Array.isArray(_items)) _items = [];
-    var item = _items.find(function(i) { return i.name === itemName; });
+    var item = itemName ? _items.find(function(i) { return i.name === itemName; }) : null;
+    // The item's unit beside Quantity (empty until an item is chosen)
+    var unitEl = document.getElementById('toolsInStoreUnit');
+    if (unitEl) unitEl.textContent = item ? (item.unit || '') : '';
+    if (!itemName) { balEl.textContent = ''; return; }
     var bal = calcToolsBalance(itemName);
     balEl.textContent = 'Baki: ' + bal + ' ' + (item ? (item.unit || '') : '');
     balEl.style.color = bal < 0 ? '#DC2626' : '#16a34a';
