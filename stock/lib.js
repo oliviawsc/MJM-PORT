@@ -251,26 +251,65 @@ function _saveSyncQueue(q) {
     try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); } catch (_e) {}
 }
 
-function _queueSync(key, estate) {
+// why: 'offline' (no internet), 'signin' (the sign-in has ended) or 'error' (the
+// server refused for another reason: its own error message is already shown)
+function _queueSync(key, estate, why) {
     const q = _loadSyncQueue();
     if (!q.find(e => e.key === key && e.estate === estate)) {
         q.push({ key, estate });
         _saveSyncQueue(q);
     }
-    showSyncQueued();
+    if (why === 'signin') showSignInEnded();
+    else if (why !== 'error') showSyncQueued();
+}
+
+/* ── The sign-in behind the database ─────────────────────────────
+   Without it the database refuses every save ("permission denied"). That is not
+   being offline: the changes stay on this device and are saved once the person
+   signs in again from MJM Intranet (loadFromSupabase sends them first). */
+let _lastFailWasSignIn = false;
+function _isSignInError(err) {
+    if (!err) return false;
+    const msg = String(err.message || err.msg || err);
+    return err.code === '42501' || err.code === 'PGRST301' || err.code === 'PGRST303' || err.status === 401 ||
+        /permission denied|jwt|not authorized|unauthorized|row-level security/i.test(msg);
+}
+async function _hasSignIn() {
+    try {
+        const { data } = await supabaseClient.auth.getSession();
+        return !!(data && data.session);
+    } catch (_e) { return true; } // could not check (network): let the save try and say what happened
+}
+function showSignInEnded() {
+    const q = document.getElementById('syncQueuedToast'); if (q) q.remove();
+    if (document.getElementById('signInEndedBar')) return;
+    const n = _loadSyncQueue().length;
+    const bar = document.createElement('div');
+    bar.id = 'signInEndedBar';
+    bar.style.cssText = 'position:fixed;top:16px;right:16px;z-index:10000;max-width:380px;background:#7f1d1d;color:#fff;font-size:13px;line-height:1.45;padding:12px 14px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.3);';
+    bar.innerHTML = '<div style="font-weight:700;margin-bottom:4px;">🔒 Your sign-in has ended</div>' +
+        '<div>' + (n ? 'Your changes were <b>not saved to the server yet</b>. They are kept on this device and will be saved after you sign in again.' : 'Please sign in again to keep working.') + '</div>' +
+        '<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">' +
+        '<button type="button" id="signInEndedLater" style="background:transparent;color:#fecaca;border:1px solid #fca5a5;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;">Later</button>' +
+        '<button type="button" id="signInEndedGo" style="background:#fff;color:#7f1d1d;border:0;border-radius:6px;padding:4px 12px;font-weight:700;cursor:pointer;">Sign in again</button></div>';
+    document.body.appendChild(bar);
+    bar.querySelector('#signInEndedLater').onclick = () => bar.remove();
+    // the queue and the changes on this device are kept: they are sent after the new sign-in
+    bar.querySelector('#signInEndedGo').onclick = () => { clearSession(); window.location.href = 'https://mjm.opispro.com/'; };
 }
 
 let _drainInProgress = false;
 
-async function drainSyncQueue() {
+async function drainSyncQueue(opts) {
     if (_drainInProgress) return;
     if (_loadSyncQueue().length === 0) return;
+    if (navigator.onLine && !(await _hasSignIn())) { showSignInEnded(); return; }
 
     _drainInProgress = true;
     // Three attempts: immediately, then after 4 s, then after 10 s.
     // This handles the common case where the browser fires 'online' a
     // second or two before the network is stable enough for Supabase.
-    const retryDelays = [0, 4000, 10000];
+    const retryDelays = opts && opts.once ? [0] : [0, 4000, 10000];
     try {
         for (let attempt = 0; attempt < retryDelays.length; attempt++) {
             if (retryDelays[attempt] > 0) {
@@ -282,17 +321,20 @@ async function drainSyncQueue() {
             if (current.length === 0) return; // already cleared (e.g. another tab)
 
             const remaining = [];
+            let signInEnded = false;
             for (const entry of current) {
                 const estateKey = `${entry.key}::${entry.estate}`;
                 let data;
                 try { data = JSON.parse(localStorage.getItem(estateKey)) || []; } catch (_e) { data = []; }
                 const ok = await _executeSyncForEstate(entry.key, entry.estate, data);
-                if (!ok) remaining.push(entry);
+                if (!ok) { remaining.push(entry); if (_lastFailWasSignIn) signInEnded = true; }
             }
             _saveSyncQueue(remaining);
+            if (signInEnded) { showSignInEnded(); return; } // retrying cannot help until a new sign-in
 
             if (remaining.length === 0) {
-                showSyncSuccess('Offline data has been saved to the server.');
+                const bar = document.getElementById('signInEndedBar'); if (bar) bar.remove();
+                showSyncSuccess('Your saved changes have been sent to the server.');
                 return;
             }
             // Some failed — loop back and retry after delay
@@ -385,6 +427,7 @@ function _photoKeepLocalPhotos(sbRows, localRows) {
 // when draining the queue after an estate switch).
 async function _executeSyncForEstate(key, estate, data) {
     const table = key;
+    _lastFailWasSignIn = false;
     try {
         const currentIds  = new Set(data.map(r => r.id));
         const previousIds = lastKnownIds[table] || new Set();
@@ -395,6 +438,7 @@ async function _executeSyncForEstate(key, estate, data) {
                 .from(table).delete().in('id', removedIds);
             if (delErr) {
                 if (!navigator.onLine) return false;
+                if (_isSignInError(delErr)) { _lastFailWasSignIn = true; return false; }
                 console.error(`[Supabase] delete ${table}`, delErr);
                 showSyncError(`Delete failed on ${table}: ${delErr.message}`);
                 return false;
@@ -419,6 +463,7 @@ async function _executeSyncForEstate(key, estate, data) {
                 .from(table).upsert(tagged, { onConflict: 'id', defaultToNull: false });
             if (upErr) {
                 if (!navigator.onLine) return false;
+                if (_isSignInError(upErr)) { _lastFailWasSignIn = true; return false; }
                 console.error(`[Supabase] upsert ${table}`, upErr);
                 showSyncError(`Save failed on ${table}: ${upErr.message}`);
                 return false;
@@ -446,14 +491,20 @@ async function syncToSupabase(key, data) {
 
     // Immediately queue without attempting if we know we're offline
     if (!navigator.onLine) {
-        _queueSync(key, activeEstate);
+        _queueSync(key, activeEstate, 'offline');
+        return;
+    }
+
+    // No sign-in: the database would refuse. Keep the change for after the new sign-in.
+    if (!(await _hasSignIn())) {
+        _queueSync(key, activeEstate, 'signin');
         return;
     }
 
     const ok = await _executeSyncForEstate(key, activeEstate, data);
     if (!ok) {
-        // Could be a transient network failure — queue for retry
-        _queueSync(key, activeEstate);
+        // keep it for a retry, and say why it was not saved
+        _queueSync(key, activeEstate, _lastFailWasSignIn ? 'signin' : (navigator.onLine ? 'error' : 'offline'));
     }
 }
 
@@ -669,8 +720,12 @@ async function loadFromSupabase() {
             // Session is gone — show the banner manually since the normal flow hasn't started yet
             _showSyncBanner();
             _hideSyncBanner(undefined, 'permission denied');
+            showSignInEnded();
             return;
         }
+        // Changes kept on this device while the sign-in was gone: send them first,
+        // or the server's copy loaded below would replace them on this device
+        if (navigator.onLine && _loadSyncQueue().length) await drainSyncQueue({ once: true });
     } catch (_se) { /* network error — proceed anyway, query will surface a real error */ }
     const _seq = ++_loadSeq;
     const _estAtStart = activeEstate;
