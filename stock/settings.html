@@ -896,9 +896,9 @@ var APP_BUILD = '20261211-135';
                             <table class="min-w-full text-sm">
                                 <thead class="bg-green-100 text-green-800">
                                     <tr>
-                                        <th class="px-3 py-2 text-left">Item ID</th>
-                                        <th class="px-3 py-2 text-left">Item Name</th>
-                                        <th class="px-3 py-2 text-left">Category</th>
+                                        <th class="px-3 py-2 text-left"><button type="button" data-sort-table="items" data-sort-key="code" onclick="sortSettingsTable('items','code')" class="inline-flex items-center gap-1.5 font-semibold hover:underline" style="background:none;border:0;padding:0;color:inherit;text-transform:inherit;letter-spacing:inherit;font-size:inherit;cursor:pointer;">Item ID <span class="sort-ico inline-flex" style="color:#9ca3af;"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg></span></button></th>
+                                        <th class="px-3 py-2 text-left"><button type="button" data-sort-table="items" data-sort-key="name" onclick="sortSettingsTable('items','name')" class="inline-flex items-center gap-1.5 font-semibold hover:underline" style="background:none;border:0;padding:0;color:inherit;text-transform:inherit;letter-spacing:inherit;font-size:inherit;cursor:pointer;">Item Name <span class="sort-ico inline-flex" style="color:#9ca3af;"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg></span></button></th>
+                                        <th class="px-3 py-2 text-left"><button type="button" data-sort-table="items" data-sort-key="category" onclick="sortSettingsTable('items','category')" class="inline-flex items-center gap-1.5 font-semibold hover:underline" style="background:none;border:0;padding:0;color:inherit;text-transform:inherit;letter-spacing:inherit;font-size:inherit;cursor:pointer;">Category <span class="sort-ico inline-flex" style="color:#9ca3af;"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg></span></button></th>
                                         <th class="px-3 py-2 text-left">Base Unit</th>
                                         <th class="px-3 py-2 text-left">Package Unit</th>
                                         <th class="px-3 py-2 text-left">Qty / Package</th>
@@ -990,8 +990,8 @@ var APP_BUILD = '20261211-135';
                             <table class="min-w-full text-sm">
                                 <thead class="bg-blue-50 text-blue-800">
                                     <tr>
-                                        <th class="px-3 py-2 text-left">Ingredient</th>
-                                        <th class="px-3 py-2 text-left">Linked Chemical</th>
+                                        <th class="px-3 py-2 text-left"><button type="button" data-sort-table="ci" data-sort-key="name" onclick="sortSettingsTable('ci','name')" class="inline-flex items-center gap-1.5 font-semibold hover:underline" style="background:none;border:0;padding:0;color:inherit;text-transform:inherit;letter-spacing:inherit;font-size:inherit;cursor:pointer;">Ingredient <span class="sort-ico inline-flex" style="color:#9ca3af;"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg></span></button></th>
+                                        <th class="px-3 py-2 text-left"><button type="button" data-sort-table="ci" data-sort-key="item" onclick="sortSettingsTable('ci','item')" class="inline-flex items-center gap-1.5 font-semibold hover:underline" style="background:none;border:0;padding:0;color:inherit;text-transform:inherit;letter-spacing:inherit;font-size:inherit;cursor:pointer;">Linked Chemical <span class="sort-ico inline-flex" style="color:#9ca3af;"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10m-2.5-2.5L11 13l2.5-2.5"/></svg></span></button></th>
                                         <th class="px-3 py-2 text-left">Unit</th>
                                         <th class="px-3 py-2 text-right">Max Dosage / Ha</th>
                                         <th class="px-3 py-2 text-left">Action</th>
@@ -1199,6 +1199,6 @@ var APP_BUILD = '20261211-135';
     </div>
 </div>
 
-<script src="./lib.js?v=20261230b"></script>
+<script src="./lib.js?v=20261230c"></script>
 </body>
 </html>
