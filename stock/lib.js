@@ -11995,7 +11995,7 @@ function printToolsRecord() {
     var printed = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
     var sign = function(t) { return '<div style="flex:1;"><div style="height:48px;border-bottom:1px solid #374151;"></div><div style="font-size:12px;color:#374151;margin-top:6px;">' + t + '</div><div style="font-size:11px;color:#6B7280;margin-top:14px;">' + (bm ? 'Nama' : 'Name') + ':</div><div style="font-size:11px;color:#6B7280;margin-top:10px;">' + (bm ? 'Tarikh' : 'Date') + ':</div></div>'; };
     var foot = '<div style="margin-top:36px;page-break-inside:avoid;"><div style="display:flex;gap:40px;">' +
-        sign(bm ? 'Disediakan oleh' : 'Prepared by') + sign(bm ? 'Disemak oleh' : 'Checked by') + sign(bm ? 'Diluluskan oleh' : 'Approved by') + '</div></div>' +
+        sign(bm ? 'Disediakan oleh' : 'Prepared by') + sign(bm ? 'Disahkan oleh' : 'Verified by') + sign(bm ? 'Diluluskan oleh' : 'Approved by') + '</div></div>' +
         // at the bottom of the page (of every page when the report runs over more than one)
         '<div style="position:fixed;left:24px;right:24px;bottom:0;font-size:11px;color:#6B7280;">' + (bm ? 'Dicetak pada ' : 'Printed on ') + printed + '</div>';
     // an empty footer row repeats at the foot of each printed page: the table never runs under the print date
