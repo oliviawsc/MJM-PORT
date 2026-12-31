@@ -452,6 +452,11 @@ async function _executeSyncForEstate(key, estate, data) {
                 delete rec.picture;
                 delete rec.pictures;       // photos are sent separately (_photoSyncPhotos)
                 delete rec._photoSync;
+                // Never send back the "last changed" time loaded with the row: the database skips
+                // a row whose updated_at is older than the saved one (port_keep_newer_row), and this
+                // page sends the whole estate on every save, so the second save would be dropped.
+                // Without it the database stamps now() and the save always goes through.
+                delete rec.updated_at;
                 if (rec.created_at == null) delete rec.created_at;
                 if (_syncCoId) rec.company_id = _syncCoId;
                 return rec;
