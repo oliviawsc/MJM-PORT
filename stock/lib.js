@@ -9636,13 +9636,15 @@ function _fertRoundLedger(round, roundBlocks, fromFilter, toFilter, useBase) {
                 if (!isRound(t)) return;
                 if (fromFilter && dt < fromFilter) return;
                 if (toFilter && dt > toFilter) return;
+                // Adjustments are not shown: no row, not in Quantity In. The balance still counts them.
+                if (t.type === 'Adj') { if (byDate[dt]) byDate[dt].lastBal = bal; return; }
                 let row = byDate[dt];
                 if (!row) {
                     row = byDate[dt] = { dt, itemId: f.id, itemName: f.name, order: f.order, qtyInKg: 0, blockOuts: {}, lastBal: 0 };
                     roundBlocks.forEach(b => { row.blockOuts[b] = 0; });
                     rows.push(row); f.days[dt] = 1;
                 }
-                if (t.type === 'In' || t.type === 'Adj') row.qtyInKg += q;
+                if (t.type === 'In') row.qtyInKg += q;
                 if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(row.blockOuts, t.location || '')) row.blockOuts[t.location] += q;
                 row.lastBal = bal;
             });
@@ -10159,11 +10161,13 @@ function renderChemRecord() {
     const dateMap = {};
     display.forEach(t => {
         const dt = t.date || '';
+        // Adjustments are not shown: no row, not in Quantity In. The balance still counts them.
+        if (t.type === 'Adj') { if (dateMap[dt]) dateMap[dt].lastBal = t._bal; return; }
         if (!dateMap[dt]) {
             dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 };
             dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
         }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'In') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
         if (t.type === 'Out') {
             const b = t.location || '';
             if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b))
@@ -10289,8 +10293,10 @@ function exportChemRecord() {
     const dateMap = {};
     display.forEach(t => {
         const dt = t.date || '';
+        // Adjustments are not shown: no row, not in Quantity In. The balance still counts them.
+        if (t.type === 'Adj') { if (dateMap[dt]) dateMap[dt].lastBal = t._bal; return; }
         if (!dateMap[dt]) { dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 }; dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; }); }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'In') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
         if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, t.location || ''))
             dateMap[dt].blockOuts[t.location] += parseFloat(t.qty) || 0;
         dateMap[dt].lastBal = t._bal;
@@ -10452,11 +10458,13 @@ function renderPlantRecord() {
     const dateMap = {};
     display.forEach(t => {
         const dt = t.date || '';
+        // Adjustments are not shown: no row, not in Quantity In. The balance still counts them.
+        if (t.type === 'Adj') { if (dateMap[dt]) dateMap[dt].lastBal = t._bal; return; }
         if (!dateMap[dt]) {
             dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 };
             dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; });
         }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'In') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
         if (t.type === 'Out') {
             const b = t.location || '';
             if (Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, b))
@@ -10577,8 +10585,10 @@ function exportPlantRecord() {
     const dateMap = {};
     display.forEach(t => {
         const dt = t.date || '';
+        // Adjustments are not shown: no row, not in Quantity In. The balance still counts them.
+        if (t.type === 'Adj') { if (dateMap[dt]) dateMap[dt].lastBal = t._bal; return; }
         if (!dateMap[dt]) { dateMap[dt] = { dt, qtyIn: 0, blockOuts: {}, lastBal: 0 }; dynamicBlocks.forEach(b => { dateMap[dt].blockOuts[b] = 0; }); }
-        if (t.type === 'In' || t.type === 'Adj') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
+        if (t.type === 'In') dateMap[dt].qtyIn += parseFloat(t.qty) || 0;
         if (t.type === 'Out' && Object.prototype.hasOwnProperty.call(dateMap[dt].blockOuts, t.location || ''))
             dateMap[dt].blockOuts[t.location] += parseFloat(t.qty) || 0;
         dateMap[dt].lastBal = t._bal;
